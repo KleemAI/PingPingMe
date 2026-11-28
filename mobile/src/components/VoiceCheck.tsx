@@ -21,7 +21,7 @@ export function VoiceSwitch({ onChange }: { onChange?: (on: boolean) => void }) 
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <View style={{ flex: 1 }}>
         <T size={14} weight="600">Say the to-do's title when it rings</T>
-        <T muted size={12.5}>{on ? "On: you hear the title, e.g. “दूध लाना”." : "Off: only the normal notification sound."}</T>
+        <T muted size={12.5}>{on ? "On: you hear the title, e.g. “Call the supplier”." : "Off: only the normal notification sound."}</T>
       </View>
       <Switch value={on} onValueChange={(v) => { setVoiceEnabled(v); onChange?.(v); }} accessibilityLabel="Say the to-do's title when it rings" />
     </View>
