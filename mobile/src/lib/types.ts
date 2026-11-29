@@ -102,6 +102,7 @@ export type Message = {
   editedAt?: number; // "Edited"
   deleted?: boolean; // "This message was deleted"
   fromChat?: boolean; // inbox: a chat reply typed by the team (quotes, order updates and notices are records and never change)
+  call?: CallLog; // personal chats / groups: a voice or video call that ended (shown as a compact call row)
 };
 
 export type ResellerStatus = "pending" | "active" | "suspended";
@@ -427,6 +428,7 @@ export type PersonalMessage = {
   replyTo?: string; // id of the message this one answers (same chat; the app shows a quote of it)
   forwarded?: boolean; // shown as "Forwarded"
   editedAt?: number; deleted?: boolean; // "Edited" / "This message was deleted"
+  call?: CallLog; // a call between you two ended (the row is written by the server)
 };
 export type PersonalChat = { id: string; with: Person; lastMessageAt: number; unread: number; theirReadAt?: number; disappearSeconds?: number; messages: PersonalMessage[];
   blocked?: boolean; // you blocked this person: they can't message you, you can't message them until you unblock
@@ -445,6 +447,7 @@ export type GroupMessage = {
   e2e?: E2EEnvelope; // encrypted: text is empty, the app decrypts this
   replyTo?: string; forwarded?: boolean; // reply quote / "Forwarded", as in personal chats
   editedAt?: number; deleted?: boolean;
+  call?: CallLog; // a group call ended (system row)
 };
 export type GroupChat = {
   id: string; name: string; members: GroupMember[]; admin: boolean; lastMessageAt: number; unread: number; disappearSeconds?: number; messages: GroupMessage[];
@@ -465,3 +468,22 @@ export type Community = {
   id: string; name: string; description?: string; admin: boolean; announcementGroupId: string; memberCount: number;
   groups: { id: string; name: string; member: boolean; announcement: boolean; memberCount: number }[];
 };
+
+/** Calls (LiveKit). Same shapes as the backend's /calls API. */
+export type CallMedia = "audio" | "video";
+export type CallState = "ringing" | "active" | "ended";
+export type CallEndReason = "completed" | "missed" | "declined" | "cancelled" | "busy" | "failed" | "no_answer";
+export type CallPartState = "ringing" | "accepted" | "declined" | "missed" | "busy" | "left";
+export type CallView = {
+  id: string; kind: "personal" | "group"; media: CallMedia; state: CallState; endReason?: CallEndReason;
+  createdBy: { id: string; name: string };
+  personalChatId?: string; peer?: { id: string; name: string }; // personal: the other person, from your side
+  groupId?: string; groupName?: string;
+  participants: { userId: string; name: string; state: CallPartState }[];
+  createdAt: number; answeredAt?: number; endedAt?: number; durationMs?: number;
+};
+/** What the phone needs to connect to the call's LiveKit room (token lives 2 minutes, for connecting only). */
+export type CallJoin = { url: string; token: string; room: string; identity: string };
+export type CallTarget = { type: "personal"; userId: string } | { type: "group"; groupId: string };
+/** The chat row written when a call ends. participants = how many people took part. */
+export type CallLog = { callId: string; media: CallMedia; outcome: CallEndReason; durationMs: number; participants: number };

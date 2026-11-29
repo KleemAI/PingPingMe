@@ -8,6 +8,9 @@ import { shrinkPhoto } from "./media";
 import { emitOrder, type NewOrder } from "./orderAlerts";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
 import { ConfirmHost } from "@/components/Confirm";
+import { CallProvider } from "@/components/calls/CallProvider";
+import { emitCallEvent } from "./calls/events";
+import type { CallView } from "../types";
 
 
 /** NestJS backend address for Socket.IO (set from API_URL in next.config.mjs). Empty = built-in server, polling only. */
@@ -84,9 +87,13 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     let live = false;
     if (REALTIME_URL) {
       socket = io(realtimeOrigin(), { withCredentials: true, transports: ["websocket", "polling"] });
-      socket.on("ready", () => { live = true; refresh(); });
+      socket.on("ready", () => { live = true; refresh(); emitCallEvent({ type: "ready" }); });
       socket.on("changed", () => refresh());
       socket.on("p2p_order", (o: NewOrder) => emitOrder(o)); // someone ordered on my P2P ad → ring
+      // voice / video calls: the call manager (components/calls/CallProvider) rings, updates and closes calls
+      socket.on("call:incoming", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "incoming", call: p.call }); });
+      socket.on("call:update", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "update", call: p.call }); });
+      socket.on("call:ended", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "ended", call: p.call }); });
       socket.on("disconnect", () => { live = false; });
       socket.on("auth_error", () => router.replace("/login"));
     }
@@ -135,10 +142,10 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
 
   return (
     <StoreCtx.Provider value={{ state, act, refresh, toast, upload, now }}>
-      {children}
+      <CallProvider>{children}</CallProvider>
       <NewOrderAlert />
       <ConfirmHost />
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-[100] flex -translate-x-1/2 flex-col items-center gap-2">
+      <div className="pointer-events-none fixed bottom-4 left-1/2 z-[220] flex -translate-x-1/2 flex-col items-center gap-2">
         {toasts.map((t) => (
           <div key={t.id} className={`animate-pop rounded-[14px] border border-white/12 px-4 py-2.5 text-sm text-white shadow-lg ${t.kind === "error" ? "bg-[#d93a4a]" : "bg-[#1b1e23]"}`}>
             {t.text}

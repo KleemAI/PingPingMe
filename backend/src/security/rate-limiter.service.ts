@@ -37,6 +37,12 @@ export class RateLimiter implements OnModuleDestroy {
     if (retry > 0) throw tooMany(what, retry);
   }
 
+  /** Takes back one hit (e.g. a call that was answered doesn't count as ringing someone again and again). */
+  refund(key: string) {
+    const w = this.windows.get(key);
+    if (w && w.count > 0) w.count--;
+  }
+
   /** Login: is this account locked after too many wrong passwords? */
   lockedFor(key: string, now = Date.now()) {
     const until = this.locks.get(key) ?? 0;

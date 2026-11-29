@@ -8,6 +8,7 @@ import { AttachmentChip, useClickAway } from "./ui";
 import { useStore } from "@/lib/client/store";
 import { uploadEncrypted, useFileUrl } from "@/lib/client/e2e";
 import { VoiceRecorder } from "./VoiceRecorder";
+import { CallLogRow } from "./calls/CallButtons";
 import { EmojiPanel, FormatBar, RichText, isBare } from "./RichText";
 import { MAX_MESSAGE, plain, wrapSelection } from "@/lib/chatFormat";
 
@@ -34,9 +35,9 @@ export const disappearLabel = (s?: number) => DISAPPEAR_CHOICES.find((c) => c.va
 export function DisappearingPicker({ value, onChange }: { value?: number; onChange: (seconds: number) => unknown }) {
   return (
     <label title="Disappearing messages: new messages leave this chat after the chosen time (admins keep them for the audit log)"
-      className={`flex items-center gap-1 rounded-full px-2 py-1 text-[12px] ${value ? "bg-[var(--accent)]/15 text-[var(--accent-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
-      <Timer size={15} />
-      <select value={value ?? 0} onChange={(e) => onChange(Number(e.target.value))} aria-label="Disappearing messages" className="cursor-pointer bg-transparent outline-none">
+      className={`flex min-w-0 shrink items-center gap-1 rounded-full px-2 py-1 text-[12px] ${value ? "bg-[var(--accent)]/15 text-[var(--accent-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
+      <Timer size={15} className="shrink-0" />
+      <select value={value ?? 0} onChange={(e) => onChange(Number(e.target.value))} aria-label="Disappearing messages" className="min-w-0 max-w-full cursor-pointer bg-transparent outline-none">
         {DISAPPEAR_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.value ? c.label : "Disappearing: off"}</option>)}
       </select>
     </label>
@@ -223,7 +224,7 @@ function BubbleMenu({ m, tools, mine, up, onSelect, onClose, onDelete }: { m: Me
   );
 }
 
-export function MessageList({ messages: all, side, onRetry, wallpaper = true, viewer = "team", openAction = "message.open", tools }: {
+export function MessageList({ messages: all, side, onRetry, wallpaper = true, viewer = "team", openAction = "message.open", tools, onCallClick }: {
   messages: Message[];
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
@@ -233,6 +234,8 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
   openAction?: string;
   /** reply / forward / star / pin / select (personal chats and groups) */
   tools?: MessageTools;
+  /** a call log row was clicked: call back (personal) or join the call (group). Without it the rows can't be clicked. */
+  onCallClick?: (m: Message) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const { act, toast } = useStore();
@@ -323,6 +326,17 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
         const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
         const s = side(m);
         const tail = newDay || !prev || side(prev) !== s || prev.audience !== m.audience;
+        if (m.call && !m.deleted) {
+          // a call log line ("Missed voice call", "Video call · 3 people · 25:03"): group ones centred like notices
+          return (
+            <Fragment key={m.id}>
+              {newDay && <DayDivider ts={m.createdAt} />}
+              <div data-msg={m.id} className={flash === m.id ? "bg-[var(--accent)]/10" : ""}>
+                <CallLogRow log={m.call} mine={s === "right"} group={!!m.system} time={time(m.createdAt)} onClick={onCallClick ? () => onCallClick(m) : undefined} />
+              </div>
+            </Fragment>
+          );
+        }
         if (m.system) {
           return (
             <Fragment key={m.id}>

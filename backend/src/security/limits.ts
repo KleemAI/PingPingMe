@@ -49,6 +49,10 @@ export const LIMITS = {
   },
   /** an account younger than this counts as "new" (smaller upload allowance) */
   get newAccountMs() { return num("NEW_ACCOUNT_HOURS", 24) * HOUR; },
+  /** calls started per user per minute, and calls from one caller to the same person (or group) per 10 minutes */
+  get callStart() { return { limit: Math.round(num("CALL_START_PER_MIN", 10) * scale()), windowMs: MIN }; },
+  get callTarget() { return { limit: Math.round(num("CALL_TARGET_PER_10MIN", 3) * scale()), windowMs: 10 * MIN }; },
+
   /** uploads running at the same time, per user */
   get parallelUploads() { return num("UPLOAD_PARALLEL", 3); },
 };

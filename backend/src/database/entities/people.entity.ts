@@ -2,6 +2,7 @@ import { Column, Entity, Generated, Index, PrimaryColumn } from "typeorm";
 import type { E2EEnvelope } from "../../common/contract";
 import { TS, TS_NULL } from "../transformers";
 import type { Attachment } from "../../common/contract";
+import type { CallLog } from "../../common/contract";
 
 /**
  * Personal chats: one-to-one chats between customers and the team (people find each other by name or phone).
@@ -51,6 +52,8 @@ export class PersonalMessageEntity {
   /** Edit (own text, within EDIT_WINDOW) and "Delete for everyone" (own, within EDIT_WINDOW: the content is wiped) */
   @Column({ name: "edited_at", ...TS_NULL }) editedAt: number | null;
   @Column({ name: "deleted_at", ...TS_NULL }) deletedAt: number | null;
+  /** a call log line ("Missed voice call", "Video call · 4:12"), written when a call in this chat ends */
+  @Column({ type: "jsonb", nullable: true }) call: CallLog | null;
 }
 
 /**
@@ -131,6 +134,8 @@ export class GroupMessageEntity {
   /** Edit (own text, within EDIT_WINDOW) and "Delete for everyone" (own, within EDIT_WINDOW: the content is wiped) */
   @Column({ name: "edited_at", ...TS_NULL }) editedAt: number | null;
   @Column({ name: "deleted_at", ...TS_NULL }) deletedAt: number | null;
+  /** a call log line ("Missed voice call", "Video call · 4:12"), written when a call in this chat ends */
+  @Column({ type: "jsonb", nullable: true }) call: CallLog | null;
 }
 
 /** View once in a group: each member may open it one time (a row each — up to 200,000 per message). */

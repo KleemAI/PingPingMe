@@ -16,6 +16,10 @@ import { fuzzyScore } from "@/lib/fuzzy";
 import { E2E_GROUP_LIMIT, LOCKED_TEXT, convertForForward, filesOf, openMessage, sealTo, useE2E } from "@/lib/client/e2e";
 import type { MyDevice } from "@/lib/e2eCore";
 import { ask } from "@/components/Confirm";
+import { CallHeaderButtons, GroupCallBanner } from "./calls/CallButtons";
+import { useCalls } from "./calls/CallProvider";
+import { callLogText } from "@/lib/client/calls/format";
+import type { CallLog } from "@/lib/types";
 
 /**
  * What to send: encrypted ({ e2e }) when the chat is encrypted, else plain ({ text }). Files uploaded encrypted can
@@ -36,6 +40,10 @@ export function msgText(m: { id: string; text: string; e2e?: Parameters<typeof o
   if (!m.e2e) return m.text;
   const b = openMessage(m.id, m.e2e, dev);
   return b ? b.text : dev ? LOCKED_TEXT : "🔒 Encrypted message";
+}
+/** Chat list preview of a call log line ("Missed voice call", "Voice call · 4:12"), or null for other messages. */
+export function callPreview(m: { call?: CallLog; authorId: string; deleted?: boolean } | undefined, meId: string | undefined, group: boolean) {
+  return m?.call && !m.deleted ? callLogText(m.call, m.authorId === meId, group) : null;
 }
 const versionOf = (s: unknown) => (s as { db?: { version?: number }; version?: number } | null)?.db?.version ?? (s as { version?: number } | null)?.version ?? 0;
 /** Groups can have up to 200,000 members (like Telegram); above E2E_GROUP_LIMIT they are "large" and not encrypted. */
@@ -267,7 +275,8 @@ type Open = { kind: "pm"; chatId?: string; person: Person } | { kind: "group"; i
 
 /** Chats page: personal chats and groups. Search anyone (customers and our team) by name, email or phone. */
 export default function People() {
-  const { state, act } = useStore();
+  const { state, act, toast } = useStore();
+  const calls = useCalls();
   const router = useRouter();
   const me = (state as { me?: { id: string; name: string; role?: string } } | null)?.me;
   const { chats, groups, communities, blocked, starred, reload } = usePersonalChats();
@@ -334,7 +343,7 @@ export default function People() {
       const last = c.messages.at(-1);
       return {
         key: c.id, name: c.with.name, at: c.lastMessageAt, unread: c.unread, group: false, active: chat?.id === c.id,
-        sub: last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : "📎 Attachment"}` : "",
+        sub: callPreview(last, me?.id, false) ?? (last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : "📎 Attachment"}` : ""),
         onClick: () => setOpen({ kind: "pm", chatId: c.id, person: c.with }),
       };
     }),
@@ -342,8 +351,8 @@ export default function People() {
       const last = g.messages.at(-1);
       return {
         key: g.id, name: g.name, at: g.lastMessageAt, unread: g.unread, group: true, announcement: !!g.announcement, active: group?.id === g.id,
-        sub: !last ? `${num(memberCountOf(g))} members` : last.system ? last.text
-          : `${last.authorId === me?.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : "📎 Attachment"}`,
+        sub: !last ? `${num(memberCountOf(g))} members` : callPreview(last, me?.id, true) ?? (last.system ? last.text
+          : `${last.authorId === me?.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : "📎 Attachment"}`),
         onClick: () => setOpen({ kind: "group", id: g.id }),
       };
     }),
@@ -357,7 +366,8 @@ export default function People() {
         const body = m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null;
         return {
           id: m.id, audience: "customer", direction: mine ? "out" : "in", authorId: m.authorId, authorName: mine ? me?.name ?? "You" : chat.with.name,
-          text: msgText(m, e2e.me), attachments: m.e2e ? filesOf(body, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
+          text: callPreview(m, me?.id, false) ?? msgText(m, e2e.me), call: m.deleted ? undefined : m.call,
+          attachments: m.e2e ? filesOf(body, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
           status: mine ? (m.undelivered ? "sent" : chat.theirReadAt && chat.theirReadAt >= m.createdAt ? "read" : "delivered") : undefined,
           replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
         } as Message;
@@ -475,14 +485,15 @@ export default function People() {
           <div className="flex flex-1 items-center justify-center"><Empty icon={MessagesSquare} title="Chats" text="Search someone on the left and say hello — or make a group." /></div>
         ) : (
           <>
-            <header className="glass-bar flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
+            <header className="glass-bar @container flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
               <button onClick={() => setOpen(null)} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)] md:hidden" aria-label="Back"><ArrowLeft size={19} /></button>
               <Avatar name={header.name} size={40} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[88px] flex-1">
                 <div className="truncate text-[15px] font-medium">{header.name}</div>
                 <div className="truncate text-[12px] text-[var(--muted)]">{header.sub}</div>
               </div>
-              {e2e.enabled && <span title="End-to-end encrypted: only the two of you can read these messages" className="flex items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /> Encrypted</span>}
+              {e2e.enabled && <span title="End-to-end encrypted: only the two of you can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
+              <CallHeaderButtons target={{ type: "personal", userId: pmPerson?.id ?? "" }} blockedText={isBlocked ? `Unblock ${header.name} to call` : undefined} />
               {chat && !isBlocked && <DisappearingPicker value={chat.disappearSeconds} onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
               <div ref={menuRef} className="relative">
                 <button onClick={() => setMenu((x) => !x)} title="More" aria-label="More" aria-expanded={menu} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MoreVertical size={19} /></button>
@@ -498,7 +509,12 @@ export default function People() {
                 )}
               </div>
             </header>
-            <MessageList messages={pmEdits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined} />
+            <MessageList messages={pmEdits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
+              onCallClick={calls.available ? (m) => {
+                if (!m.call || !pmPerson) return;
+                if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }
+                void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media);
+              } : undefined} />
             <Composer
               allowViewOnce
               replyTo={replyTo}
@@ -601,9 +617,15 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
   starred?: Set<string>;
 }) {
   const { act } = useStore();
+  const calls = useCalls();
+  const { refreshActive } = calls;
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const edits = usePendingEdits();
+  // the "Join call" bar: look again when the group opens and whenever a new line arrives (a call started / ended)
+  const lastLine = group.messages.at(-1)?.id;
+  useEffect(() => { refreshActive(); }, [group.id, lastLine, refreshActive]);
+  const liveCall = calls.groupCalls.find((c) => c.groupId === group.id && c.state !== "ended");
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
   const tools = useMessageTools({
     starred: starred ?? new Set(), pinned: group.pinned, canPin: group.canSend !== false, reload, onReply: (m) => { setEditing(null); setReplyTo(m); }, onForward: setForwarding,
@@ -624,14 +646,15 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
   }, [group.id, group.unread]); // eslint-disable-line react-hooks/exhaustive-deps
   const messages: Message[] = useMemo(() => group.messages.map((m) => ({
     id: m.id, audience: "customer", direction: m.authorId === meId ? "out" : "in", authorId: m.authorId, authorName: m.authorName,
-    text: msgText(m, e2e.me), attachments: m.e2e ? filesOf(m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
+    text: callPreview(m, meId, true) ?? msgText(m, e2e.me), call: m.deleted ? undefined : m.call,
+    attachments: m.e2e ? filesOf(m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
     opened: m.opened, system: m.system, replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
   } as Message)), [group, meId, e2e.me]);
   return (
     <>
-      <header className="glass-bar flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
+      <header className="glass-bar @container flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
         <button onClick={onBack} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)] md:hidden" aria-label="Back"><ArrowLeft size={19} /></button>
-        <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={openInfo}>
+        <button className="flex min-w-[128px] flex-1 items-center gap-3 text-left" onClick={openInfo}>
           <Avatar name={group.name} size={40} group announcement={group.announcement} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[15px] font-medium">{group.name}</div>
@@ -643,10 +666,13 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
         </button>
         {group.canSend !== false && <DisappearingPicker value={group.disappearSeconds} onChange={(v) => act("group.disappearing", { groupId: group.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {large && <span title={LARGE_GROUP_TEXT} className="shrink-0 rounded-full bg-[var(--panel-2)] px-2 py-1 text-[11.5px] text-[var(--muted)]">Large group · not encrypted</span>}
-        {e2e.enabled && <span title="End-to-end encrypted: only the members can read these messages" className="flex items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /> Encrypted</span>}
+        {e2e.enabled && <span title="End-to-end encrypted: only the members can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
+        {group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
         <button onClick={openInfo} title="Group info" aria-label="Group info" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><Info size={19} /></button>
       </header>
-      <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools} />
+      <GroupCallBanner groupId={group.id} />
+      <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
+        onCallClick={liveCall ? () => { void calls.joinGroup(liveCall.id); } : undefined} />
       <Composer
         allowViewOnce
         replyTo={replyTo}

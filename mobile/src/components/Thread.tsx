@@ -13,6 +13,8 @@ import * as Sharing from "expo-sharing";
 import { EmojiPanel, FormatBar, RichText, isBare } from "./RichText";
 import { MAX_MESSAGE, plain, wrapSelection } from "@/lib/chatFormat";
 import { useGlass } from "./p2p/glass";
+import { CallLogRow } from "./calls/CallButtons";
+import { callLogText } from "@/lib/calls/format";
 
 export function Ticks({ m, size = 15 }: { m: Message; size?: number }) {
   const { c } = useTheme();
@@ -192,8 +194,9 @@ function Deleted({ mine }: { mine: boolean }) {
 const isMine = (m: Pick<Message, "direction" | "authorId">, meId?: string) => (meId ? m.authorId === meId : m.direction === "out");
 
 /** One line about a message, for reply quotes and the pinned bar. */
-export function snippet(m: Pick<Message, "text" | "attachments" | "viewOnce" | "deleted">) {
+export function snippet(m: Pick<Message, "text" | "attachments" | "viewOnce" | "deleted"> & Partial<Pick<Message, "call" | "direction" | "system">>) {
   if (m.deleted) return `🚫 ${DELETED_TEXT}`;
+  if (m.call) return callLogText(m.call, m.direction === "out", !!m.system);
   if (m.viewOnce) return "📷 View-once photo";
   const t = plain(m.text ?? "").trim();
   if (t) return t.length > 140 ? `${t.slice(0, 140)}…` : t;
@@ -203,7 +206,7 @@ export function snippet(m: Pick<Message, "text" | "attachments" | "viewOnce" | "
 }
 
 /** Customer, reseller and internal messages each get a distinct look. */
-export function MessageList({ messages: all, side, onRetry, viewer = "team", wallpaper = true, openAction = "message.open", tools }: {
+export function MessageList({ messages: all, side, onRetry, viewer = "team", wallpaper = true, openAction = "message.open", tools, onCallPress }: {
   messages: Message[];
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
@@ -213,6 +216,8 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
   openAction?: string;
   /** reply / forward / star / pin / select (personal chats and groups) */
   tools?: MessageTools;
+  /** a call row was tapped: call back (personal chats) or join a group call still going on */
+  onCallPress?: (m: Message) => void;
 }) {
   const { c } = useTheme();
   const { glows } = useGlass();
@@ -338,6 +343,17 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
             <View style={{ backgroundColor: c.bubbleIn, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}><T size={12} muted>{dayDivider(m.createdAt)}</T></View>
           </View>
         );
+        if (m.call) {
+          // a finished call: a compact row (group rows are system rows, centred)
+          return (
+            <Fragment key={m.id}>
+              {divider}
+              <View onLayout={(e) => { ys.current.set(m.id, e.nativeEvent.layout.y); }}>
+                <CallLogRow log={m.call} mine={m.direction === "out"} group={!!m.system} time={time(m.createdAt)} onPress={onCallPress ? () => onCallPress(m) : undefined} />
+              </View>
+            </Fragment>
+          );
+        }
         if (m.system) {
           return (
             <Fragment key={m.id}>

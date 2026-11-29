@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <application>
+    <!-- higher priority than expo-notifications' service (-1): every push comes here first, calls are shown like a phone call -->
+    <service android:name="expo.modules.callnotify.CallMessagingService" android:exported="false">
+      <intent-filter android:priority="10">
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
+    <receiver android:name="expo.modules.callnotify.CallActionReceiver" android:exported="false" />
+  </application>
+</manifest>

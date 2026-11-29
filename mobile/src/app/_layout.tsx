@@ -10,6 +10,8 @@ import { ThemeProvider, useTheme } from "@/lib/theme";
 import { Toasts } from "@/components/ui";
 import { ConfirmHost } from "@/components/Confirm";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
+import { CallProvider } from "@/components/calls/CallProvider";
+import { IncomingCall } from "@/components/calls/IncomingCall";
 
 function Root() {
   const { c, dark } = useTheme();
@@ -21,6 +23,8 @@ function Root() {
   // new messages → push notifications (installed app only, not Expo Go)
   usePushNotifications();
   return (
+    // calls: rings for incoming calls and keeps the call this phone is in (call/[id] is its screen)
+    <CallProvider>
     <View style={{ flex: 1, backgroundColor: c.screen }}>
       <StatusBar style={dark ? "light" : "dark"} />
       <Stack
@@ -39,6 +43,8 @@ function Root() {
         <Stack.Screen name="shop" options={{ headerShown: false }} />
         <Stack.Screen name="reminders" options={{ title: "Reminders" }} />
         <Stack.Screen name="todo" options={{ title: "To-Do" }} />
+        <Stack.Screen name="call-test" options={{ title: "Call test" }} />
+        <Stack.Screen name="call/[id]" options={{ headerShown: false, presentation: "fullScreenModal", gestureEnabled: false, animation: "fade" }} />
         <Stack.Screen name="devices" options={{ title: "Linked devices" }} />
         <Stack.Screen name="people/index" options={{ title: "Chats" }} />
         <Stack.Screen name="people/[id]" options={{ title: "Chat" }} />
@@ -54,8 +60,10 @@ function Root() {
       </Stack>
       <Toasts />
       <NewOrderAlert />
+      <IncomingCall />
       <ConfirmHost />
     </View>
+    </CallProvider>
   );
 }
 

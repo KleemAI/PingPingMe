@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Modal, Platform, Pressable, Text, Vibration, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { inr } from "@/lib/p2p";
 import { subscribeOrderAlerts, type OrderAlert } from "@/lib/orderAlerts";
+import { inCallRoom, subscribeCallRoom } from "@/lib/calls/events";
 import { Glows, useGlass } from "./p2p/glass";
 
 const AUTO_CLOSE = 60_000;
@@ -32,12 +33,18 @@ export function NewOrderAlert() {
   const order = token ? queue[0] : undefined;
   const more = queue.length - 1;
   const showing = !!order;
+  // re-run the ring effect when a call's room opens or closes, so a ring that started before the call stops
+  const onCall = useSyncExternalStore(subscribeCallRoom, inCallRoom, inCallRoom);
 
   // ring + vibrate while the alert is up
   useEffect(() => {
     if (!showing) return;
-    setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
-    try { player.loop = true; player.seekTo(0); player.play(); } catch {}
+    // on a call: vibrate and show it, but no ring — setAudioModeAsync would take the call out of its echo-cancelling
+    // mode onto the loudspeaker, and the ring would go into the microphone
+    if (!onCall) {
+      setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
+      try { player.loop = true; player.seekTo(0); player.play(); } catch {}
+    }
     if (Platform.OS !== "web") Vibration.vibrate([0, 600, 400, 600], true);
     const anim = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== "web" }),
@@ -49,7 +56,7 @@ export function NewOrderAlert() {
       try { player.pause(); } catch {}
       if (Platform.OS !== "web") Vibration.cancel();
     };
-  }, [showing, player, pulse]);
+  }, [showing, onCall, player, pulse]);
 
   // the whole queue counts as seen together, so "Later" closes it all
   const close = useCallback(() => setQueue([]), []);

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
-import { ForwardDialog, GroupView, NewGroup, memberCountOf, msgText, useMessageTools, usePersonalChats } from "./People";
+import { ForwardDialog, GroupView, NewGroup, callPreview, memberCountOf, msgText, useMessageTools, usePersonalChats } from "./People";
 import { useE2E } from "@/lib/client/e2e";
 import { NewCommunity } from "./Community";
 import { SearchChips, SearchResults, useGlobalSearch, type SearchHit, type SearchType } from "./GlobalSearch";
@@ -20,6 +20,7 @@ import { CONV_STATUS, PRIORITY, REQ_STATUS, ORDER_STATUS, CASE_STATUS, isUnanswe
 import { Avatar, Button, Card, Empty, Field, Modal, Pill, StatusPill, Tabs, inputCls, useClickAway } from "./ui";
 import { Composer, MessageList, Ticks, DisappearingPicker, disappearLabel, usePendingEdits } from "./Thread";
 import { CreateRequestModal, OpenCaseModal, ReminderModal } from "./forms";
+import { CallHeaderButtons } from "./calls/CallButtons";
 import { plain } from "@/lib/chatFormat";
 
 /** Team-wide block of a customer / contact: their new messages never reach the inbox. Any team member can block or unblock. */
@@ -220,7 +221,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                         <span className={`shrink-0 text-[11.5px] ${pc.unread ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(pc.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
-                        <span className="truncate">{last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}` : ""}</span>
+                        <span className="truncate">{callPreview(last, me.id, false) ?? (last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}` : "")}</span>
                         {pc.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{pc.unread}</span>}
                       </div>
                       <div className="mt-1 flex items-center gap-1"><span className="rounded-full border border-[var(--border)] bg-[var(--input)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{pc.with.role === "team" ? "Personal · our team" : "Personal"}</span></div>
@@ -242,7 +243,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                         <span className={`shrink-0 text-[11.5px] ${g.unread ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(g.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
-                        <span className="truncate">{!last ? `${memberCountOf(g).toLocaleString("en-US")} members` : last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}`}</span>
+                        <span className="truncate">{!last ? `${memberCountOf(g).toLocaleString("en-US")} members` : callPreview(last, me.id, true) ?? (last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}`)}</span>
                         {g.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{g.unread}</span>}
                       </div>
                       <div className="mt-1 flex items-center gap-1"><span className="rounded-full border border-[var(--border)] bg-[var(--input)] px-2 py-0.5 text-[11px] text-[var(--muted)]">Group · {memberCountOf(g).toLocaleString("en-US")}</span></div>
@@ -361,6 +362,9 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
   const owner = db.users.find((u) => u.id === conv.assigneeId);
   const channel = { whatsapp: "WhatsApp", web: "Web chat", email: "Email" }[conv.channel];
   const blocked = !!ct.blockedAt;
+  // calls reach customers who use our app (their account is linked to this contact); WhatsApp / email contacts can't be called
+  const appCustomer = (db.customers ?? []).find((u) => u.contactId === ct.id);
+  const noCall = blocked ? `Unblock ${ct.name} to call` : !appCustomer ? `${ct.name} isn't on our app. Calls work only with customers who use the app.` : undefined;
   const { block, unblock } = useContactBlock();
   const [menu, setMenu] = useState(false);
   const menuRef = useClickAway<HTMLDivElement>(menu, () => setMenu(false));
@@ -382,10 +386,10 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
   return (
     <div className="flex min-w-0 flex-1">
       <section className="flex min-w-0 flex-1 flex-col">
-        <header className="glass-bar relative z-[6] flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
+        <header className="glass-bar @container relative z-[6] flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
           <button onClick={onBack} className="rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--active)] md:hidden"><ArrowLeft size={20} /></button>
           <Avatar name={co?.name ?? ct.name} size={40} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[96px] flex-1">
             <div className="truncate font-medium">{co ? `${co.name} · ${ct.name}` : ct.name}</div>
             <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--muted)]">
               {blocked && <BlockedPill />}
@@ -395,6 +399,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
           <select value={conv.status} onChange={(e) => act("conv.update", { id: conv.id, status: e.target.value }, "Status updated")} className="hidden rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-2.5 py-1.5 text-[13px] outline-none focus:border-[var(--accent)] sm:block">
             {Object.entries(CONV_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
+          <CallHeaderButtons target={{ type: "personal", userId: appCustomer?.id ?? "" }} blockedText={noCall} />
           {!blocked && <DisappearingPicker value={conv.disappearSeconds} onChange={(v) => act("conv.disappearing", { conversationId: conv.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
           <div ref={menuRef} className="relative">
             <button onClick={() => setMenu((x) => !x)} title="More" aria-label="More" aria-expanded={menu} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--active)]"><MoreVertical size={19} /></button>

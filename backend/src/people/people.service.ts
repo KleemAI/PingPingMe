@@ -148,6 +148,7 @@ export class PeopleService {
           replyTo: m.replyTo ?? undefined, forwarded: m.forwarded || undefined,
           editedAt: m.editedAt ?? undefined, deleted: m.deletedAt ? true : undefined,
           undelivered: m.hiddenForRecipient || undefined, // only ever your own message here: a single tick
+          call: m.call ?? undefined,
         })),
       });
     }

@@ -9,6 +9,11 @@ import { AuthService } from "../auth/auth.service";
 
 const TOKEN_RE = /^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]{10,}\]$/;
 const SEND_URL = () => process.env.EXPO_PUSH_URL ?? "https://exp.host/--/api/v2/push/send";
+// Expo reports what FCM / APNs did with a message only in its receipt (a bad FCM V1 key → "ok" ticket, receipt InvalidCredentials).
+// A custom EXPO_PUSH_URL (a test's fake Expo) gets receipts only when EXPO_RECEIPTS_URL says where.
+const RECEIPTS_URL = () => process.env.EXPO_RECEIPTS_URL ?? (/\/push\/send$/.test(SEND_URL()) ? SEND_URL().replace(/\/send$/, "/getReceipts") : "");
+const RECEIPT_DELAY = 20_000; // Expo: receipts are ready a little after the send
+const RECEIPT_BATCH = 1_000; // ids per getReceipts request
 const CHANNEL = "messages"; // created by the app (Android notification channel)
 const EXPO_BATCH = 100; // messages per Expo request
 const PARALLEL = 4; // Expo requests in flight at once (a 200,000-member group is 2,000+ requests)
@@ -17,9 +22,14 @@ const RATE = 500; // notifications per second to Expo, across everything this se
 const RETRIES = 4; // HTTP 429 / 5xx: tries per batch, backing off 1 s, 2 s, 4 s…
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type GroupJob = { senderId: string; push: Push; n: number };
+type Ticket = { status: string; id?: string; message?: string; details?: { error?: string } };
 
-/** channelId / sound: optional, for alerts louder than a message (e.g. a new P2P order → "orders" + "new_order.wav"). */
-export type Push = { title: string; body: string; data: Record<string, string>; channelId?: string; sound?: string };
+/**
+ * channelId / sound: optional, for alerts louder than a message (e.g. a new P2P order → "orders" + "new_order.wav").
+ * ttl (seconds): drop it if the phone can't be reached in time (an incoming call is worthless once it stopped ringing).
+ */
+// silent: data only (no title, body or sound): the app's own code reads it and nothing is shown
+export type Push = { title: string; body: string; data: Record<string, string>; channelId?: string; sound?: string; ttl?: number; silent?: boolean };
 
 /** Short text for a notification: the message (folded to one line) or what was attached. */
 export function preview(text: string, attachments: Attachment[] = [], viewOnce = false) {
@@ -151,7 +161,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     if (process.env.EXPO_ACCESS_TOKEN) headers.authorization = `Bearer ${process.env.EXPO_ACCESS_TOKEN}`;
     const batches: string[][] = [];
     for (let i = 0; i < tokens.length; i += EXPO_BATCH) batches.push(tokens.slice(i, i + EXPO_BATCH));
-    const body = (batch: string[]) => JSON.stringify(batch.map((to) => ({ to, title: push.title, body: push.body, data: push.data, sound: push.sound ?? "default", channelId: push.channelId ?? CHANNEL, priority: "high" })));
+    const body = (batch: string[]) => JSON.stringify(batch.map((to) => ({ to, ...(push.silent ? {} : { title: push.title, body: push.body, sound: push.sound ?? "default", channelId: push.channelId ?? CHANNEL }), data: push.data, priority: "high", ...(push.ttl ? { ttl: push.ttl } : {}) })));
     const one = async (batch: string[]) => {
       let res: Response | undefined;
       for (let attempt = 0; attempt < RETRIES; attempt++) {
@@ -162,13 +172,50 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         const wait = Math.max(Number(res.headers.get("retry-after")) * 1000 || 0, 1000 * 2 ** attempt);
         this.nextSlot = Math.max(this.nextSlot, Date.now() + wait);
       }
-      if (!res?.ok) { this.log.warn(`Expo push: HTTP ${res?.status}`); return; }
-      const out = (await res.json().catch(() => ({}))) as { data?: { status: string; details?: { error?: string } }[] };
-      const gone = (out.data ?? []).map((d, j) => (d.status === "error" && d.details?.error === "DeviceNotRegistered" ? batch[j] : null)).filter((x): x is string => !!x);
+      if (!res?.ok) { this.log.warn(`Expo push: HTTP ${res?.status} ${(await res?.text().catch(() => "")) ?? ""}`.slice(0, 1000)); return; }
+      const out = (await res.json().catch(() => ({}))) as { data?: Ticket[]; errors?: unknown };
+      if (out.errors) this.log.warn(`Expo push: ${JSON.stringify(out.errors).slice(0, 1000)}`);
+      const gone: string[] = [];
+      const sent = new Map<string, string>(); // ticket id → token, for the receipt check
+      (out.data ?? []).forEach((d, j) => {
+        if (d.status === "ok" && d.id) sent.set(d.id, batch[j]);
+        if (d.status !== "error") return;
+        this.log.warn(`Expo push ticket error ${d.details?.error ?? "?"}: ${d.message ?? ""} (${batch[j]?.slice(0, 30)}…)`);
+        if (d.details?.error === "DeviceNotRegistered") gone.push(batch[j]);
+      });
       if (gone.length) await this.uow.manager.delete(PushTokenEntity, { token: In(gone) });
+      if (sent.size) this.checkReceipts(sent, headers);
     };
     for (let i = 0; i < batches.length; i += PARALLEL) {
       await Promise.all(batches.slice(i, i + PARALLEL).map((b) => one(b).catch((e) => this.log.warn(`Expo push: ${e?.message ?? e}`))));
     }
+  }
+
+  /** Later, asks Expo what FCM / APNs did with these messages: logs every failure, drops tokens no longer registered. */
+  private checkReceipts(sent: Map<string, string>, headers: Record<string, string>) {
+    const url = RECEIPTS_URL();
+    if (!url) return;
+    const t = setTimeout(() => {
+      void (async () => {
+        const ids = [...sent.keys()];
+        const gone: string[] = [];
+        for (let i = 0; i < ids.length; i += RECEIPT_BATCH) {
+          const res = await fetch(url, { method: "POST", headers, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ ids: ids.slice(i, i + RECEIPT_BATCH) }) });
+          if (!res.ok) { this.log.warn(`Expo receipts: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 1000)}`); continue; }
+          const out = (await res.json().catch(() => ({}))) as { data?: Record<string, Ticket>; errors?: unknown };
+          if (out.errors) this.log.warn(`Expo receipts: ${JSON.stringify(out.errors).slice(0, 1000)}`);
+          for (const [id, r] of Object.entries(out.data ?? {})) {
+            if (r.status !== "error") continue;
+            const token = sent.get(id) ?? "";
+            const e = r.details?.error ?? "?";
+            // InvalidCredentials / MismatchSenderId: the FCM V1 key on Expo doesn't fit this app's Firebase project → nothing is delivered
+            this.log.warn(`Expo push receipt error ${e}: ${r.message ?? ""} (${token.slice(0, 30)}…)`);
+            if (e === "DeviceNotRegistered" && token) gone.push(token);
+          }
+        }
+        if (gone.length) await this.uow.manager.delete(PushTokenEntity, { token: In(gone) });
+      })().catch((e) => this.log.warn(`Expo receipts: ${e?.message ?? e}`));
+    }, RECEIPT_DELAY);
+    t.unref?.();
   }
 }

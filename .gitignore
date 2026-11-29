@@ -29,3 +29,6 @@ tts/samples/
 
 # local Gradle output of the app's own native modules
 mobile/modules/*/android/build/
+
+# LiveKit server binary (downloaded by livekit\start-livekit.bat)
+livekit/bin/

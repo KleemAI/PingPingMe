@@ -16,6 +16,7 @@
       }
     },
     "android": {
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#2f7fe0",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -23,7 +24,12 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM", "android.permission.USE_EXACT_ALARM"],
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM", "android.permission.USE_EXACT_ALARM",
+        "android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.BLUETOOTH_CONNECT", "android.permission.ACCESS_NETWORK_STATE", "android.permission.CHANGE_NETWORK_STATE",
+        "android.permission.WAKE_LOCK"
+      ],
       "package": "com.yourcompany.businessmessaging"
     },
     "web": {
@@ -33,19 +39,21 @@
     },
     "plugins": [
       "expo-router",
+      ["@livekit/react-native-expo-plugin", { "android": { "audioType": "communication" } }],
       "expo-secure-store",
       "expo-sharing",
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow $(PRODUCT_NAME) to record voice notes for your chats."
+          "microphonePermission": "Allow $(PRODUCT_NAME) to use the microphone for voice notes and calls."
         }
       ],
       [
         "expo-notifications",
         {
+          "icon": "./assets/android-icon-monochrome.png",
           "color": "#2f7fe0",
-          "sounds": ["./assets/sounds/new_order.wav"]
+          "sounds": ["./assets/sounds/new_order.wav", "./assets/sounds/ringtone.wav"]
         }
       ],
       [
@@ -60,7 +68,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Allow $(PRODUCT_NAME) to add your photos to notes.",
-          "cameraPermission": "Allow $(PRODUCT_NAME) to take photos for your notes."
+          "cameraPermission": "Allow $(PRODUCT_NAME) to take photos for your notes and use the camera in video calls."
         }
       ]
     ],

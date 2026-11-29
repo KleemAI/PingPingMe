@@ -11,6 +11,8 @@ import { Avatar, Empty, T } from "@/components/ui";
 import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEdits } from "@/components/Thread";
 import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
+import { CallHeaderButtons, GroupCallBanner } from "@/components/calls/CallButtons";
+import { useCalls } from "@/components/calls/CallProvider";
 
 /** A group chat. Tap the title for group info (members, add / remove, admins, rename, leave). */
 export default function GroupChatScreen() {
@@ -25,6 +27,10 @@ export default function GroupChatScreen() {
   const [editing, setEditing] = useState<Message | null>(null);
   const edits = usePendingEdits();
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
+  const { groupCalls, joinGroup, refreshActive } = useCalls();
+  const liveCall = groupCalls.find((x) => x.groupId === id && x.state !== "ended");
+  // a call may have started here (bigger groups don't ring everyone): look again when the chat opens or moves
+  useEffect(() => { refreshActive(); }, [id, group?.lastMessageAt, refreshActive]);
   const tools = useMessageTools({
     starred, pinned: group?.pinned, canPin: group?.canSend !== false, reload, onReply: (m) => { setEditing(null); setReplyTo(m); }, onForward: setForwarding,
     mine: (m) => m.authorId === me?.id, onEdit: (m) => { setReplyTo(null); setEditing(m); },
@@ -42,7 +48,7 @@ export default function GroupChatScreen() {
   const messages: Message[] = useMemo(() => (group?.messages ?? []).map((m) => ({
     id: m.id, audience: "customer", direction: m.authorId === me?.id ? "out" : "in", authorId: m.authorId, authorName: m.authorName,
     text: msgText(m, e2e.me), attachments: m.e2e ? filesOf(openMessage(m.id, m.e2e, e2e.me), m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
-    opened: m.opened, system: m.system, replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
+    opened: m.opened, system: m.system, replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e, call: m.call,
   } as Message)), [group, me?.id, e2e.me]);
 
   if (!group) return chats ? <Empty icon="people-outline" title="Group not found" text="You may have left it or been removed." /> : null;
@@ -62,9 +68,16 @@ export default function GroupChatScreen() {
             </View>
           </Pressable>
         ),
-        headerRight: () => <Pressable onPress={info} hitSlop={10} accessibilityLabel="Group info"><Ionicons name="information-circle-outline" size={25} color={c.text} /></Pressable>,
+        headerRight: () => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
+            {/* announcement groups: only community admins (who can post there) start calls */}
+            {group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
+            <Pressable onPress={info} hitSlop={10} accessibilityLabel="Group info"><Ionicons name="information-circle-outline" size={25} color={c.text} /></Pressable>
+          </View>
+        ),
       }} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
+        <GroupCallBanner groupId={group.id} />
         {group.canSend !== false && <DisappearingButton row value={group.disappearSeconds}
           onChange={(v) => act("group.disappearing", { groupId: group.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {large && (
@@ -73,7 +86,8 @@ export default function GroupChatScreen() {
             <T size={12} muted numberOfLines={1}>{LARGE_GROUP_TEXT}</T>
           </View>
         )}
-        <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools} />
+        <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
+          onCallPress={liveCall ? () => joinGroup(liveCall.id) : undefined} />
         <Composer
           allowViewOnce
           replyTo={replyTo}

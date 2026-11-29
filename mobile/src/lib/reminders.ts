@@ -43,6 +43,8 @@ function setHandler() {
     // while the app is open ours show as an in-app pop-up (see below) instead of a second banner
     handleNotification: async (n) => {
       const d = n.request.content.data ?? {};
+      // an incoming call while the app is open: the full-screen incoming call rings instead
+      if (d.type === "call") return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
       const ours = typeof d.planId === "string" || !!d.voiceTest || !!d.snoozeOf;
       // a spoken one: the app plays the saved clip itself (received listener); it still goes in the notification list,
       // but silently (no sound + no vibration → expo posts it with setSilent), so the title isn't played twice
@@ -58,12 +60,22 @@ function hasClip(d: Record<string, unknown>) {
   try { return new File(d.voiceUri).exists; } catch { return false; }
 }
 
-/** Ask once; returns whether we may show notifications. */
-export async function notificationsAllowed(ask = true) {
+let asking: Promise<boolean> | null = null;
+let askedOnce = false;
+/**
+ * Whether we may show notifications, asking when allowed: true = ask (a button the person pressed), "once" = ask at most
+ * once per app run (automatic checks: reminders sync, push sign-up), false = never ask.
+ * One system dialog at a time: callers that ask together share it (two dialogs in a row made a "Don't allow" permanent).
+ */
+export async function notificationsAllowed(ask: boolean | "once" = "once"): Promise<boolean> {
   if (Platform.OS === "web") return false;
+  if (asking) return asking;
   const cur = await Notifications.getPermissionsAsync();
-  if (cur.granted || !ask || !cur.canAskAgain) return cur.granted;
-  return (await Notifications.requestPermissionsAsync()).granted;
+  if (cur.granted || !ask || !cur.canAskAgain || (ask === "once" && askedOnce)) return cur.granted;
+  if (asking) return asking; // someone started asking while we looked
+  askedOnce = true;
+  asking = Notifications.requestPermissionsAsync().then((r) => r.granted).finally(() => { asking = null; });
+  return asking;
 }
 
 async function scheduledOurs() {

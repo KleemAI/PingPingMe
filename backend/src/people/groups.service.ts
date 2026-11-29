@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { lockedPreview, readEnvelope } from "../common/e2e";
 import { In, type EntityManager } from "typeorm";
-import type { Attachment, E2EEnvelope, GroupChat, GroupMember, GroupMembersPage, User } from "../common/contract";
+import type { Attachment, CallLog, E2EEnvelope, GroupChat, GroupMember, GroupMembersPage, User } from "../common/contract";
 import { badRequest, conflict, forbidden, notFound } from "../common/errors";
 import { MAX_MESSAGE, newId, optStr, str, type Payload } from "../common/util";
 import { CommunityEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, UserEntity } from "../database/entities";
@@ -39,7 +39,7 @@ type MemberRow = { group_id: string; user_id: string; role: string; joined_at: D
 type MessageRow = {
   id: string; group_id: string; author_id: string; text: string; attachments: Attachment[]; system: boolean; created_at: Date; seq: string;
   expires_at: Date | null; view_once: boolean; e2e: E2EEnvelope | null; viewed_at: Date | null; opened: number | null;
-  reply_to: string | null; forwarded: boolean; edited_at: Date | null; deleted_at: Date | null;
+  reply_to: string | null; forwarded: boolean; edited_at: Date | null; deleted_at: Date | null; call: CallLog | null;
 };
 const ms = (d: Date | string) => new Date(d).getTime();
 const chunks = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
@@ -113,7 +113,7 @@ export class GroupsService implements OnModuleInit {
     const count = await memberCounts(em, groups);
     const large = ids.filter((id) => (count.get(id) ?? 0) > E2E_GROUP_LIMIT);
     const small = ids.filter((id) => (count.get(id) ?? 0) <= E2E_GROUP_LIMIT);
-    const msgCols = `m.id, m.group_id, m.author_id, m.text, m.attachments, m.system, m.created_at, m.seq, m.expires_at, m.view_once, m.reply_to, m.forwarded, m.edited_at, m.deleted_at,
+    const msgCols = `m.id, m.group_id, m.author_id, m.text, m.attachments, m.system, m.created_at, m.seq, m.expires_at, m.view_once, m.reply_to, m.forwarded, m.edited_at, m.deleted_at, m.call,
         CASE WHEN m.e2e IS NOT NULL THEN (m.e2e - 'keys') || jsonb_build_object('keys',
           CASE WHEN m.e2e -> 'keys' ? $3::text THEN jsonb_build_object($3::text, m.e2e -> 'keys' -> $3::text) ELSE '{}'::jsonb END) END AS e2e,
         CASE WHEN m.view_once THEN (SELECT v.viewed_at FROM group_message_views v WHERE v.message_id = m.id AND v.user_id = $1::text) END AS viewed_at,
@@ -183,6 +183,7 @@ export class GroupsService implements OnModuleInit {
             e2e: m.e2e ?? undefined,
             replyTo: m.reply_to ?? undefined, forwarded: m.forwarded || undefined,
             editedAt: m.edited_at ? ms(m.edited_at) : undefined, deleted: m.deleted_at ? true : undefined,
+            call: m.call ?? undefined,
           };
         }),
       };

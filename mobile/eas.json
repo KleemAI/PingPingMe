@@ -16,7 +16,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://listings-extensive-simultaneously-upc.trycloudflare.com"
+        "EXPO_PUBLIC_API_URL": "http://192.168.0.128:4000"
       }
     },
     "production": {

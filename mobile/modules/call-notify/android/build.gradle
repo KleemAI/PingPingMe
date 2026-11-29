@@ -1,0 +1,29 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.yourcompany.businessmessaging'
+version = '1.0.0'
+
+expoModule {
+  v2 true
+}
+
+android {
+  namespace "expo.modules.callnotify"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.13.1'
+  // CallMessagingService takes over expo-notifications' own FCM service (which is open for this: priority -1)
+  // the app ships expo-notifications itself (as a source project, or prebuilt from its local-maven-repo): compile against it only
+  def notifications = rootProject.findProject(':expo-notifications')
+  if (notifications != null) compileOnly notifications
+  else compileOnly 'host.exp.exponent:expo.modules.notifications:+'
+  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+}

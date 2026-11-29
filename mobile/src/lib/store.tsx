@@ -2,11 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { AppState, Platform } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import type { AppState as ServerState, Attachment, CustomerState, ResellerState, TeamState } from "./types";
+import type { AppState as ServerState, Attachment, CallView, CustomerState, ResellerState, TeamState } from "./types";
 import { io, type Socket } from "socket.io-client";
 import { storage } from "./storage";
 import { formFile, shrinkPhoto } from "./media";
 import { emitOrderAlert, type OrderAlert } from "./orderAlerts";
+import { emitCallEvent } from "./calls/events";
+import { flushLogout, queueLogout } from "./pushToken";
 
 /** A sign-up code was emailed. `devCode` only while the server has no email set up (testing). */
 export type CodeSent = { email: string; retryIn: number; devCode?: string };
@@ -146,9 +148,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const origin = serverRef.current.replace(/:3000$/, ":4000");
     if (origin) {
       socket = io(origin, { auth: { token }, transports: ["websocket"], reconnectionDelayMax: 10_000 });
-      socket.on("ready", () => { live = true; refresh(); });
+      socket.on("ready", () => { live = true; refresh(); emitCallEvent({ type: "ready" }); });
       socket.on("changed", () => { if (active) refresh(); });
       socket.on("p2p_order", (o: OrderAlert) => emitOrderAlert(o));
+      // calls: ringing, answered / declined elsewhere, ended (the call manager in components/calls handles them)
+      socket.on("call:incoming", (d: { call: CallView }) => emitCallEvent({ type: "incoming", call: d?.call }));
+      socket.on("call:update", (d: { call: CallView }) => emitCallEvent({ type: "update", call: d?.call }));
+      socket.on("call:ended", (d: { call: CallView }) => emitCallEvent({ type: "ended", call: d?.call }));
       socket.on("disconnect", () => { live = false; });
       socket.on("auth_error", (e: { message?: string }) => { toast(e?.message ?? "Session expired — please sign in again", "error"); clearSession(); });
     }
@@ -239,9 +245,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [authPost]);
 
   const logout = useCallback(async () => {
-    call(`${API}/auth/logout`, { method: "POST" }).catch(() => {}); // don't wait: the server may be unreachable
+    // remembered until the server confirms it: otherwise (server unreachable) this phone keeps getting the old account's
+    // calls and message pushes. Don't wait for the server here: it may be unreachable.
+    if (tokenRef.current) { await queueLogout(serverRef.current, tokenRef.current); void flushLogout(); }
     await clearSession();
-  }, [call, clearSession]);
+  }, [clearSession]);
+
+  // a sign-out the server didn't hear about yet: tell it at launch and whenever the app comes back
+  useEffect(() => {
+    void flushLogout();
+    const sub = AppState.addEventListener("change", (s) => { if (s === "active") void flushLogout(); });
+    return () => sub.remove();
+  }, []);
 
   const act = useCallback(async (type: string, payload: Record<string, unknown> = {}, okText?: string) => {
     let res: Response;

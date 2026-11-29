@@ -35,6 +35,7 @@ export default function Account() {
       </Card>
       <Card title="Reminders" icon="alarm-outline">
         <Row title="My To-Do" subtitle="Your own tasks, with date, time and repeat" onPress={() => router.push("/todo")} />
+        {Platform.OS !== "web" && <Row title="Call test (P0)" subtitle="Voice and video between two phones (LiveKit)" onPress={() => router.push("/call-test")} />}
         <Row title="Reminders from us" subtitle={`${(cs.broadcasts ?? []).filter((b) => b.dueAt > Date.now()).length} upcoming · we notify you on this phone`} onPress={() => router.push("/reminders")} />
       </Card>
       <Card title="Contact us" icon="call-outline">

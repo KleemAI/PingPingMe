@@ -1,4 +1,5 @@
 /** Typed access to environment variables (backend/.env). */
+const posNum = (v: string | undefined, d: number) => { const n = Number(v); return v && Number.isFinite(n) && n > 0 ? n : d; };
 const bool = (v: string | undefined, d: boolean) => (v === undefined || v === "" ? d : ["1", "true", "yes", "on"].includes(v.toLowerCase()));
 
 export const env = {
@@ -57,6 +58,22 @@ export const env = {
    */
   get ttsUrl() { return (process.env.TTS_URL ?? "http://127.0.0.1:4100").replace(/\/$/, ""); },
   get ttsSecret() { return process.env.TTS_SECRET ?? ""; },
+  /**
+   * Calls (open-source LiveKit, self-hosted). URL the phones connect to; empty outside production = the API's own host
+   * on port 7880 (livekit\start-livekit.bat on this computer). Dev server keys are devkey/secret.
+   */
+  get livekitUrl() { return (process.env.LIVEKIT_URL ?? "").trim().replace(/\/$/, ""); },
+  get livekitApiKey() { return process.env.LIVEKIT_API_KEY?.trim() || (env.isProd ? "" : "devkey"); },
+  get livekitApiSecret() { return process.env.LIVEKIT_API_SECRET?.trim() || (env.isProd ? "" : "secret"); },
+  /** All three LiveKit settings are there (outside production the dev server's defaults count). */
+  get callsEnabled() { return !!(env.livekitApiKey && env.livekitApiSecret && (env.livekitUrl || !env.isProd)); },
+  /** How long a call rings before it counts as missed. */
+  get callRingSeconds() { return posNum(process.env.CALL_RING_SECONDS, 45); },
+  /** Groups up to this many members ring everyone; bigger groups only show "Join call". */
+  get callRingGroupMax() { return posNum(process.env.CALL_RING_GROUP_MAX, 32); },
+  /** Most people in one call (video costs far more bandwidth than voice). */
+  get callMaxVideo() { return posNum(process.env.CALL_MAX_VIDEO, 16); },
+  get callMaxVoice() { return posNum(process.env.CALL_MAX_VOICE, 32); },
   get corsOrigins() {
     return (process.env.CORS_ORIGINS ?? process.env.WEB_ORIGIN ?? "http://localhost:3000").split(",").map((s) => s.trim()).filter(Boolean);
   },

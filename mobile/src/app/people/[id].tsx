@@ -12,6 +12,8 @@ import { confirm } from "@/components/Confirm";
 import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEdits } from "@/components/Thread";
 import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
+import { CallHeaderButtons } from "@/components/calls/CallButtons";
+import { useCalls } from "@/components/calls/CallProvider";
 
 /** One personal chat (`id` = chat id, or "new" with the person found by search). */
 export default function PersonalChatScreen() {
@@ -26,6 +28,7 @@ export default function PersonalChatScreen() {
   const edits = usePendingEdits();
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
   const [menu, setMenu] = useState(false);
+  const { startCall } = useCalls();
   const [chatId, setChatId] = useState(params.id !== "new" ? params.id : undefined);
   const chat = chats?.find((c) => c.id === chatId || (!chatId && c.with.id === params.userId)) ?? null;
   const person: Person | null = chat?.with ?? (params.userId ? { id: params.userId, name: params.name ?? "", role: params.role === "team" ? "team" : "customer", hint: params.hint || undefined } : null);
@@ -57,7 +60,7 @@ export default function PersonalChatScreen() {
       text: msgText(m, e2e.me), attachments: m.e2e ? filesOf(openMessage(m.id, m.e2e, e2e.me), m.attachments) : m.attachments, createdAt: m.createdAt,
       expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
       status: mine ? (m.undelivered ? "sent" : chat!.theirReadAt && chat!.theirReadAt >= m.createdAt ? "read" : "delivered") : undefined,
-      replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
+      replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e, call: m.call,
     } as Message;
   }), [chat, me?.id, me?.name, e2e.me]);
 
@@ -80,14 +83,20 @@ export default function PersonalChatScreen() {
             </View>
           </View>
         ) : null,
-        headerRight: () => person ? <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Chat options"><Ionicons name="ellipsis-vertical" size={22} color={c.text} /></Pressable> : null,
+        headerRight: () => person ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
+            <CallHeaderButtons target={{ type: "personal", userId: person.id }} blockedText={blocked ? `Unblock ${person.name} to call` : undefined} />
+            <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Chat options"><Ionicons name="ellipsis-vertical" size={22} color={c.text} /></Pressable>
+          </View>
+        ) : null,
       }} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         {chat && !blocked && <DisappearingButton row value={chat.disappearSeconds}
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {!chat && chatId && chats === null
           ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={c.muted} /></View> /* loading, not "no messages" */
-          : <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? tools : undefined} />}
+          : <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? tools : undefined}
+              onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio") : undefined} />}
         {person && (
           <Composer
             allowViewOnce

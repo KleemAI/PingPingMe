@@ -4,6 +4,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import * as Notifications from "expo-notifications";
 import { createAudioPlayer } from "expo-audio";
 import { ReminderVoice } from "../../modules/reminder-voice";
+import { callBusy } from "./calls/events";
 
 /**
  * Spoken to-do titles (KittenTTS 2, Hindi + English) for reminder notifications.
@@ -214,6 +215,8 @@ export async function pinTitle(title: string, ms = 30 * 60_000) {
 
 /** Play a saved clip inside the app (app open when the reminder rings, or the in-app check). */
 export function playClip(uri: string) {
+  // ringing or on a call: don't talk over it (the reminder still shows as a pop-up and in the notification list)
+  if (callBusy()) return false;
   try {
     if (!new File(uri).exists) return false;
     const player = createAudioPlayer(uri);

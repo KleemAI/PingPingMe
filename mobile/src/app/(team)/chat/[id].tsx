@@ -12,6 +12,7 @@ import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEd
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
 import { usePersonalChats } from "@/lib/people";
 import type { Message } from "@/lib/types";
+import { CallHeaderButtons } from "@/components/calls/CallButtons";
 
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -51,6 +52,9 @@ export default function Chat() {
   // team-wide block on the contact: their new messages never reach the inbox, and nobody can message them until unblocked
   const blocked = !!ct.blockedAt;
   const blockedBy = db.users.find((u) => u.id === ct.blockedBy);
+  // calls reach customers who use our app (their account is linked to this contact); WhatsApp / email contacts can't be called
+  const appCustomer = (db.customers ?? []).find((u) => u.contactId === ct.id);
+  const noCall = blocked ? `Unblock ${ct.name} to call` : !appCustomer ? `${ct.name} isn't on our app. Calls work only with customers who use the app.` : undefined;
   const openInfo = () => { setMenu(false); router.push({ pathname: "/chat/info", params: { id: conv.id } }); };
   const block = async () => {
     setMenu(false);
@@ -66,7 +70,7 @@ export default function Chat() {
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{
         headerTitle: () => (
-          <Pressable onPress={() => router.push({ pathname: "/chat/info", params: { id: conv.id } })} style={{ flexDirection: "row", alignItems: "center", gap: 10, maxWidth: Math.min(260, width - 170) /* leaves room for the header buttons */ }}>
+          <Pressable onPress={() => router.push({ pathname: "/chat/info", params: { id: conv.id } })} style={{ flexDirection: "row", alignItems: "center", gap: 10, maxWidth: Math.min(260, width - 250) /* leaves room for the header buttons */ }}>
             <Avatar name={co?.name ?? ct.name} size={36} />
             <View style={{ flexShrink: 1 }}>
               <T weight="600" numberOfLines={1}>{co ? co.name : ct.name}</T>
@@ -76,6 +80,7 @@ export default function Chat() {
         ),
         headerRight: () => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+            <CallHeaderButtons target={{ type: "personal", userId: appCustomer?.id ?? "" }} blockedText={noCall} />
             {!blocked && <DisappearingButton value={conv.disappearSeconds}
               onChange={(v) => act("conv.disappearing", { conversationId: conv.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
             <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Chat options">

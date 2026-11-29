@@ -1,0 +1,397 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, PermissionsAndroid, Platform } from "react-native";
+import { router } from "expo-router";
+import { useStore } from "@/lib/store";
+import { canUsePeople } from "@/lib/people";
+import { callsAvailable } from "@/lib/calls/globals";
+import { CallApiError, callsApi } from "@/lib/calls/api";
+import { callScreenOpen, setCallBusy, subscribeCallEvents } from "@/lib/calls/events";
+import { callEndText } from "@/lib/calls/format";
+import { dismissCallNotices } from "@/lib/push";
+import { CallNotify } from "../../../modules/call-notify";
+import type { CallJoin, CallMedia, CallTarget, CallView } from "@/lib/types";
+import { notice } from "@/components/Confirm";
+
+/** The call this phone is in: the room to connect to and what we send (a video call answered as voice sends audio only). */
+export type CurrentCall = { call: CallView; join: CallJoin; media: CallMedia };
+export type CallPhase = "idle" | "outgoing" | "incoming" | "in_call";
+
+type Ctx = {
+  phase: CallPhase;
+  meId?: string;
+  /** Ringing for me right now (the full-screen incoming overlay). */
+  incoming: CallView | null;
+  current: CurrentCall | null;
+  /** The call this phone was in, once it ended (the call screen shows how it ended before closing). */
+  ended: CallView | null;
+  /** Calls going on in my groups (for the "Join call" banner). */
+  groupCalls: CallView[];
+  startCall: (target: CallTarget, media: CallMedia) => Promise<void>;
+  accept: (asVoice?: boolean) => Promise<void>;
+  decline: () => Promise<void>;
+  joinGroup: (callId: string) => Promise<void>;
+  /** Group: leave (the call goes on). Personal: same as end. */
+  leave: () => Promise<void>;
+  /** Personal: hang up for both. Group: end for everyone (creator / group admin). */
+  end: () => Promise<void>;
+  /** The room connection dropped for good: get a fresh token for the same call. */
+  rejoin: () => Promise<boolean>;
+  /** Ask the server how the call I'm in stands (the room closed on me): true = it has ended (the ended view shows). */
+  settle: () => Promise<boolean>;
+  refreshActive: () => void;
+};
+
+const CallCtx = createContext<Ctx | null>(null);
+
+export const NO_CALLS_TEXT = "Install the latest app version to make calls";
+/** My row in a call. */
+export const myPart = (call: CallView, meId?: string) => call.participants.find((p) => p.userId === meId);
+
+/**
+ * Microphone (and camera for video) before a call starts or is answered; Bluetooth so headsets work on Android 12+.
+ * iOS asks by itself the first time the call uses them.
+ */
+async function askPermissions(video: boolean): Promise<{ ok: boolean; video: boolean }> {
+  if (Platform.OS !== "android") return { ok: true, video };
+  const P = PermissionsAndroid.PERMISSIONS;
+  const want = [P.RECORD_AUDIO, ...(video ? [P.CAMERA] : []), ...(Number(Platform.Version) >= 31 ? [P.BLUETOOTH_CONNECT] : [])];
+  try {
+    const got = await PermissionsAndroid.requestMultiple(want);
+    if (got[P.RECORD_AUDIO] !== "granted") return { ok: false, video };
+    return { ok: true, video: video && got[P.CAMERA] === "granted" };
+  } catch {
+    return { ok: false, video };
+  }
+}
+
+/**
+ * The call manager, mounted once at the root: rings for incoming calls (socket while the app is open, push taps
+ * otherwise), keeps the one call this phone is in and talks to the /calls API. Works on every build: LiveKit itself
+ * is only loaded by the call screen, and only where the app has its native code (callsAvailable).
+ */
+/** How long the server rings a call (CALL_RING_SECONDS, 45 s by default). */
+const RING_MS = 45_000;
+
+export function CallProvider({ children }: { children: React.ReactNode }) {
+  const { api, token, state, toast } = useStore();
+  const me = (state as { me?: { id: string; role?: string } } | null)?.me;
+  const meId = me?.id;
+  const enabled = !!token && Platform.OS !== "web" && canUsePeople(me?.role);
+  const calls = useMemo(() => callsApi(api), [api]);
+  const [incoming, setIncoming] = useState<CallView | null>(null);
+  const [current, setCurrent] = useState<CurrentCall | null>(null);
+  const [groupCalls, setGroupCalls] = useState<CallView[]>([]);
+  const [ended, setEnded] = useState<CallView | null>(null);
+  // events arrive in listeners set up once, so they read the latest values from refs
+  const incomingRef = useRef(incoming);
+  const currentRef = useRef(current);
+  const meRef = useRef(meId);
+  incomingRef.current = incoming;
+  currentRef.current = current;
+  meRef.current = meId;
+  const busyAction = useRef(false);
+
+  const fail = useCallback((e: unknown) => {
+    toast(e instanceof CallApiError ? e.message : "Something went wrong", "error");
+  }, [toast]);
+
+  const putIncoming = useCallback((v: CallView | null) => { incomingRef.current = v; setIncoming(v); }, []);
+  const putCurrent = useCallback((v: CurrentCall | null) => { currentRef.current = v; setCurrent(v); }, []);
+
+  /** Keep the group banner list in step with what we hear. */
+  const upsertGroup = useCallback((call: CallView) => {
+    if (call.kind !== "group") return;
+    setGroupCalls((list) => {
+      const rest = list.filter((x) => x.id !== call.id);
+      return call.state === "ended" ? rest : [call, ...rest];
+    });
+  }, []);
+
+  const ring = useCallback((call: CallView) => {
+    const mine = myPart(call, meRef.current);
+    if (call.state === "ended" || call.createdBy.id === meRef.current || mine?.state !== "ringing") return;
+    const cur = currentRef.current;
+    const inc = incomingRef.current;
+    if (cur?.call.id === call.id) return; // already answered here
+    if (inc?.id === call.id) { putIncoming(call); return; }
+    // already ringing or in a call: the second caller hears "busy" instead of waiting
+    if (cur || inc) { calls.decline(call.id).catch(() => {}); return; }
+    putIncoming(call);
+  }, [calls, putIncoming]);
+
+  const changed = useCallback((call: CallView) => {
+    upsertGroup(call);
+    const inc = incomingRef.current;
+    // answered on another device, declined, timed out or cancelled → stop ringing
+    if (inc?.id === call.id && (call.state === "ended" || myPart(call, meRef.current)?.state !== "ringing")) putIncoming(null);
+    else if (inc?.id === call.id) putIncoming(call);
+    const cur = currentRef.current;
+    if (cur?.call.id === call.id) {
+      if (call.state === "ended") setEnded(call);
+      putCurrent(call.state === "ended" ? null : { ...cur, call });
+    }
+  }, [upsertGroup, putIncoming, putCurrent]);
+
+  const refreshActive = useCallback(() => {
+    if (!enabled) return;
+    calls.active().then((r) => {
+      setGroupCalls(r.groups.filter((g) => g.state !== "ended"));
+      for (const c of r.incoming) ring(c);
+      // the overlay rings for a call that stopped ringing for me while the app wasn't listening (no socket replay):
+      // look it up and let changed() clear it; can't look it up → clear it anyway
+      const inc = incomingRef.current;
+      if (inc && !r.incoming.some((c) => c.id === inc.id)) {
+        calls.get(inc.id).then(changed).catch(() => { if (incomingRef.current?.id === inc.id) putIncoming(null); });
+      }
+      // the call we're in ended while the app wasn't listening (a personal call isn't in either list)
+      const cur = currentRef.current;
+      if (cur && (cur.call.kind === "personal" || !r.groups.some((g) => g.id === cur.call.id))) {
+        calls.get(cur.call.id).then((c) => { if (c.state === "ended") changed(c); }).catch(() => {});
+      }
+    }).catch(() => {});
+  }, [enabled, calls, ring, changed, putIncoming]);
+
+  // a push for a call: still ringing → show it; over → say so (taps only)
+  const acceptRef = useRef<(asVoice?: boolean) => Promise<void>>(async () => {});
+  const fromPush = useCallback(async (callId: string, missed: boolean, quiet: boolean, answer = false) => {
+    try {
+      const call = await calls.get(callId);
+      if (!missed && call.state !== "ended" && myPart(call, meRef.current)?.state === "ringing") {
+        // "Answer" on the call notification: answer this call straight away. Not through ring(), which would decline it
+        // as "busy" if an older overlay (unseen while the app was in the background) were still up.
+        if (answer && !currentRef.current) {
+          putIncoming(call);
+          await acceptRef.current();
+          return;
+        }
+        ring(call);
+        return;
+      }
+      CallNotify?.cancel(callId);
+      if (!incomingRef.current && !currentRef.current) CallNotify?.clearLockScreen();
+      if (quiet) return;
+      if (missed || call.state === "ended") {
+        if (call.kind === "personal" && call.personalChatId) router.push({ pathname: "/people/[id]", params: { id: call.personalChatId } });
+        else if (call.kind === "group" && call.groupId) router.push({ pathname: "/people/group/[id]", params: { id: call.groupId } });
+        // an old "Incoming call" notice for a call I answered or declined just opens the chat; "Missed" only if I missed it
+        const st = myPart(call, meRef.current)?.state;
+        if (!missed && (st === "missed" || st === "ringing")) toast("Missed call");
+      }
+    } catch {
+      // couldn't look it up (no connection…): the ring stops and the app doesn't stay over the lock screen
+      CallNotify?.cancel(callId);
+      if (!incomingRef.current && !currentRef.current) CallNotify?.clearLockScreen();
+      if (!quiet) toast(answer ? "Couldn't answer: no connection to the server" : "Missed call", answer ? "error" : "ok");
+    }
+  }, [calls, ring, toast, putIncoming]);
+
+  useEffect(() => subscribeCallEvents((e) => {
+    if (!enabled) return;
+    if (e.type === "incoming") { upsertGroup(e.call); ring(e.call); }
+    else if (e.type === "update" || e.type === "ended") changed(e.call);
+    else if (e.type === "ready") refreshActive();
+    else if (e.type === "push") fromPush(e.callId, !!e.missed, !!e.quiet, !!e.answer);
+  }), [enabled, ring, changed, refreshActive, fromPush, upsertGroup]);
+
+  // on start, and each time the app comes back to the front
+  useEffect(() => {
+    if (!enabled) { putIncoming(null); putCurrent(null); setGroupCalls([]); return; }
+    refreshActive();
+    const sub = AppState.addEventListener("change", (s) => {
+      // left the app while its incoming screen rang: the phone-style notification rings on in the background
+      const inc = incomingRef.current;
+      if (s === "background" && inc && !currentRef.current) {
+        const left = Math.min(RING_MS, inc.createdAt + RING_MS - Date.now());
+        try { CallNotify?.show?.(inc.id, inc.media, inc.kind === "group" ? `${inc.createdBy.name} · ${inc.groupName ?? "Group"}` : inc.createdBy.name, left); } catch { /* older build */ }
+      }
+      if (s !== "active") return;
+      refreshActive();
+      if (incomingRef.current) CallNotify?.cancel(incomingRef.current.id); // the overlay is on screen now
+    });
+    return () => sub.remove();
+  }, [enabled, refreshActive, putIncoming, putCurrent]);
+
+  // the overlay stopped ringing (answered, declined, over): its "Incoming call" notice leaves the tray too
+  const lastIncoming = useRef<string | null>(null);
+  useEffect(() => {
+    const was = lastIncoming.current;
+    lastIncoming.current = incoming?.id ?? null;
+    if (was && was !== incoming?.id) void dismissCallNotices(was);
+  }, [incoming]);
+
+  // the phone-style call notification (Android, app closed): the overlay rings now, so its ringtone stops; once
+  // nothing rings and no call is on, the app stops showing over the lock screen
+  const hadCall = useRef(false);
+  useEffect(() => {
+    // (in the background the socket may ring the overlay too, but nobody sees it: the notification keeps ringing)
+    if (incoming && AppState.currentState === "active") CallNotify?.cancel(incoming.id);
+    // only after a call (at start the app may have just been put over the lock screen for one)
+    if (incoming || current) hadCall.current = true;
+    else if (hadCall.current) { hadCall.current = false; CallNotify?.clearLockScreen(); }
+  }, [incoming, current]);
+
+  // the app was opened from that notification (tap, full screen, or "Answer"), also when that started the app
+  useEffect(() => {
+    if (!enabled || !CallNotify) return;
+    const take = () => {
+      const a = CallNotify?.takePendingAction();
+      if (!a) return;
+      // the ring stops once the call is looked up (the overlay rings instead, or it's over); "Answer" stopped it already
+      fromPush(a.callId, false, false, a.action === "answer");
+    };
+    take();
+    const sub = CallNotify.addListener("onCallAction", take);
+    return () => sub.remove();
+  }, [enabled, fromPush]);
+
+  // spoken reminders stay quiet while a call rings or is on
+  useEffect(() => { setCallBusy(!!incoming || !!current); }, [incoming, current]);
+  useEffect(() => () => setCallBusy(false), []);
+
+  /**
+   * Into the call screen with a room token. No token, or the call already over (the person called is busy on another
+   * call): no room to open — say how it ended instead, and this phone isn't "in a call".
+   */
+  const open = (call: CallView, join: CallJoin | undefined, media: CallMedia) => {
+    if (!join || call.state === "ended") {
+      setEnded(call);
+      upsertGroup(call);
+      toast(callEndText(call.endReason, call.createdBy.id === meRef.current), "error");
+      return;
+    }
+    setEnded(null);
+    putCurrent({ call, join, media });
+    router.push({ pathname: "/call/[id]", params: { id: call.id } });
+  };
+
+  /** One call action at a time (a double tap must not start two calls). */
+  const guard = async (fn: () => Promise<void>) => {
+    if (busyAction.current) return;
+    busyAction.current = true;
+    try { await fn(); } finally { busyAction.current = false; }
+  };
+
+  const startCall = useCallback((target: CallTarget, media: CallMedia) => guard(async () => {
+    if (Platform.OS === "web") return;
+    if (!callsAvailable) { await notice("Calls need the new app", NO_CALLS_TEXT, "call-outline"); return; }
+    if (currentRef.current) { toast("You're already in a call", "error"); return; }
+    const perm = await askPermissions(media === "video");
+    if (!perm.ok) { toast("Allow the microphone to make calls", "error"); return; }
+    try {
+      const r = await calls.start(target, media);
+      open(r.call, r.join, perm.video ? media : "audio");
+    } catch (e) { fail(e); }
+  }), [calls, fail, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const accept = useCallback((asVoice?: boolean) => guard(async () => {
+    const inc = incomingRef.current;
+    if (!inc) return;
+    if (!callsAvailable) return;
+    const perm = await askPermissions(inc.media === "video" && !asVoice);
+    if (!perm.ok) { toast("Allow the microphone to answer calls", "error"); return; }
+    try {
+      const r = await calls.accept(inc.id);
+      putIncoming(null);
+      open(r.call, r.join, perm.video ? inc.media : "audio");
+    } catch (e) {
+      putIncoming(null);
+      fail(e);
+    }
+  }), [calls, fail, toast, putIncoming]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  acceptRef.current = accept;
+
+  const decline = useCallback(async () => {
+    const inc = incomingRef.current;
+    if (!inc) return;
+    putIncoming(null);
+    calls.decline(inc.id).catch(() => {});
+  }, [calls, putIncoming]);
+
+  const joinGroup = useCallback((callId: string) => guard(async () => {
+    if (Platform.OS === "web") return;
+    if (!callsAvailable) { await notice("Calls need the new app", NO_CALLS_TEXT, "call-outline"); return; }
+    const cur = currentRef.current;
+    if (cur?.call.id === callId) {
+      // its screen is already open (under this one): go back to it — a second screen would connect a second room
+      // and the call would be heard twice
+      if (callScreenOpen(callId)) router.dismissTo({ pathname: "/call/[id]", params: { id: callId } });
+      else router.push({ pathname: "/call/[id]", params: { id: callId } });
+      return;
+    }
+    if (cur) { toast("You're already in a call", "error"); return; }
+    const known = groupCalls.find((g) => g.id === callId) ?? incomingRef.current;
+    const media = known?.media ?? "audio";
+    const perm = await askPermissions(media === "video");
+    if (!perm.ok) { toast("Allow the microphone to join calls", "error"); return; }
+    try {
+      const r = await calls.join(callId);
+      if (incomingRef.current?.id === callId) putIncoming(null);
+      open(r.call, r.join, perm.video ? r.call.media : "audio");
+    } catch (e) { fail(e); refreshActive(); }
+  }), [calls, fail, toast, groupCalls, putIncoming, refreshActive]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const leave = useCallback(async () => {
+    const cur = currentRef.current;
+    if (!cur) return;
+    putCurrent(null);
+    // a personal call is between two people: leaving it hangs up for both
+    const r = await (cur.call.kind === "personal" ? calls.end(cur.call.id) : calls.leave(cur.call.id)).catch(() => null);
+    if (r?.call) upsertGroup(r.call);
+  }, [calls, putCurrent, upsertGroup]);
+
+  const end = useCallback(async () => {
+    const cur = currentRef.current;
+    if (!cur) return;
+    putCurrent(null);
+    const r = await calls.end(cur.call.id).catch((e) => { fail(e); return null; });
+    if (r?.call) upsertGroup(r.call);
+  }, [calls, putCurrent, upsertGroup, fail]);
+
+  const rejoin = useCallback(async () => {
+    const cur = currentRef.current;
+    if (!cur) return false;
+    try {
+      const r = await calls.join(cur.call.id);
+      if (currentRef.current?.call.id !== cur.call.id) return false;
+      if (!r.join || r.call.state === "ended") { changed(r.call); return false; }
+      putCurrent({ ...cur, call: r.call, join: r.join });
+      return true;
+    } catch {
+      // "This call has ended" and the like: find out how it stands so the screen can say how it ended
+      await settleCall(cur.call.id);
+      return false;
+    }
+  }, [calls, putCurrent, changed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Looks the call up and passes it to changed(): true = it is over (current cleared, ended view set). */
+  const settleCall = async (callId: string) => {
+    try {
+      const c = await calls.get(callId);
+      changed(c);
+      return c.state === "ended";
+    } catch {
+      return false;
+    }
+  };
+  const settle = useCallback(async () => {
+    const cur = currentRef.current;
+    return cur ? settleCall(cur.call.id) : true;
+  }, [calls, changed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const phase: CallPhase = current
+    ? (current.call.state === "ringing" && current.call.createdBy.id === meId ? "outgoing" : "in_call")
+    : incoming ? "incoming" : "idle";
+
+  return (
+    <CallCtx.Provider value={{ phase, meId, incoming, current, ended, groupCalls, startCall, accept, decline, joinGroup, leave, end, rejoin, settle, refreshActive }}>
+      {children}
+    </CallCtx.Provider>
+  );
+}
+
+export function useCalls() {
+  const c = useContext(CallCtx);
+  if (!c) throw new Error("CallProvider missing");
+  return c;
+}
