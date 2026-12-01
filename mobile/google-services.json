@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "176118897390",
+    "project_id": "business-messaging-59833",
+    "storage_bucket": "business-messaging-59833.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:176118897390:android:04d56e02cd5480ecda71ff",
+        "android_client_info": {
+          "package_name": "com.yourcompany.businessmessaging"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdudN9kNlc6QWVNHPiC7lHQN0xTQWQuSM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
