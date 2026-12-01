@@ -109,6 +109,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const { hits, searching, unavailable } = useGlobalSearch(stype === "business" ? "" : q, serverType);
   const extraHits = (hits ?? []).filter((h) => stype === "all"
     ? h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:"))
+      || (h.type === "person" && h.target.role === "team") // teammates (customers come from this inbox's own list)
     : true);
   const localOnly = !term.text || stype === "all" || stype === "business" || unavailable;
   const openHit = (h: SearchHit) => {

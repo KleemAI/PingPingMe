@@ -69,7 +69,7 @@ export default function Inbox() {
   const searchingNow = term.text.replace(/\s/g, "").length >= 2;
   const { hits, searching } = useGlobalSearch(stype === "business" ? "" : q, stype);
   const serverOnly = searchingNow && stype !== "all" && stype !== "business";
-  const extra = searchingNow && stype === "all" ? (hits ?? []).filter((h) => h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:"))) : [];
+  const extra = searchingNow && stype === "all" ? (hits ?? []).filter((h) => h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:")) || (h.type === "person" && h.target.role === "team")) : [];
   const shownGroups = kind !== "customer" || (searchingNow && stype === "business") ? [] : groups.filter((g) => term.text
     ? fuzzyScore(term.text, g.name) >= 0.55 || g.members.some((m) => fuzzyScore(term.text, m.name) >= 0.6) /* large groups list only a page of members */
     : filter === "open" || filter === "all" || (filter === "unread" && g.unread > 0));
