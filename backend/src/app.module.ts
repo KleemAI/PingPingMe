@@ -47,6 +47,7 @@ import { PeopleService } from "./people/people.service";
 import { GroupsService } from "./people/groups.service";
 import { CommunitiesService } from "./people/communities.service";
 import { ScheduledService } from "./people/scheduled.service";
+import { ChatPrefsService } from "./people/chat-prefs.service";
 import { ScheduledWorker } from "./people/scheduled.worker";
 import { ScheduledController } from "./people/scheduled.controller";
 import { SearchController } from "./search/search.controller";
@@ -81,7 +82,7 @@ import { OpsController } from "./ops/ops.controller";
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     RealtimeGateway, AlertBus,
     ConversationsService, ContactsService, RequestsService, ResellersService, QuotesService, OrdersService, ExportService,
-    CasesService, WorkspaceService, SettingsService, UsersService, PortalService, StateService, QueryService, ActionsService, P2PService, PeopleService, PushService, GroupsService, CommunitiesService, SearchService, CatalogService, CustomerService, BroadcastsService, TasksService, TtsService, CallsService, ScheduledService, ScheduledWorker,
+    CasesService, WorkspaceService, SettingsService, UsersService, PortalService, StateService, QueryService, ActionsService, P2PService, PeopleService, PushService, GroupsService, CommunitiesService, SearchService, CatalogService, CustomerService, BroadcastsService, TasksService, TtsService, CallsService, ScheduledService, ScheduledWorker, ChatPrefsService,
   ],
 })
 export class AppModule {}

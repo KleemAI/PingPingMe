@@ -144,7 +144,7 @@ export class ConversationsService {
     return m;
   }
 
-  /** conv.pin { conversationId, messageId, on } — pin / unpin a message for the team (at most 3; the oldest pin drops off). */
+  /** conv.pin { conversationId, messageId, on } — pin / unpin a message for the team (at most 50; the oldest pin drops off). */
   async pin(tx: Tx, p: Payload) {
     const conv = need(await tx.em.findOne(ConversationEntity, { where: { id: str(p.conversationId, "conversationId", 40) } }), "Conversation");
     const m = await tx.em.findOne(MessageEntity, { where: { id: str(p.messageId, "messageId", 40), conversationId: conv.id } });

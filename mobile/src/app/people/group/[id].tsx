@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useClearUnreadMark } from "@/components/ChatFolders";
 import { KeyboardAvoidingView, Pressable, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -39,6 +40,7 @@ export default function GroupChatScreen() {
     pin: (messageId, on) => act("group.pin", { groupId: id, messageId, on }, on ? "Pinned" : "Unpinned"),
   });
 
+  useClearUnreadMark(group ? { kind: "group", id: group.id } : null); // opening it takes off "marked unread"
   useEffect(() => {
     if (group?.unread) act("group.read", { groupId: group.id }).then(reload).catch(() => {});
   }, [group?.id, group?.unread]); // eslint-disable-line react-hooks/exhaustive-deps

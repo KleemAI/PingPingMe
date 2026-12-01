@@ -21,6 +21,8 @@ import { useCalls } from "./calls/CallProvider";
 import { callLogText } from "@/lib/client/calls/format";
 import type { CallLog, ScheduledMessage } from "@/lib/types";
 import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
+import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
+import { ALL, arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 
 /** Scheduled messages of a personal / group chat: the words (opened here if encrypted) and saving a change (sealed again). */
 function scheduledHelpers(e2e: ReturnType<typeof useE2E>, act: ReturnType<typeof useStore>["act"]) {
@@ -257,7 +259,7 @@ export function useMessageTools({ starred, pinned, canPin, pin, reload, onReply,
 }
 
 /** Block / unblock a person in personal chats (themed confirm before blocking). */
-function useBlocking(reload: () => Promise<void>) {
+export function useBlocking(reload: () => Promise<void>) {
   const { act } = useStore();
   const block = async (p: Person) => {
     if (!(await ask({ title: `Block ${p.name}?`, message: "They won't be able to message you. They won't be told.", ok: "Block", danger: true }))) return;
@@ -353,13 +355,23 @@ export default function People() {
     if (chat?.unread) act("pm.read", { chatId: chat.id }).then(reload).catch(() => {});
   }, [chat?.id, chat?.unread]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // pinned chats and folders (yours only; the phone shows the same)
+  const ix = useChatPrefs();
+  const [tab, setTab] = useFolderTab(ix);
+  const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
+  useClearUnreadMark(ix, chat ? { kind: "pm", id: chat.id } : group ? { kind: "group", id: group.id } : null);
+
   const t = q.trim().toLowerCase();
-  type Item = { key: string; name: string; at: number; unread: number; sub: string; group: boolean; announcement?: boolean; onClick: () => void; active: boolean };
-  const items: Item[] = [
+  type Item = { key: string; name: string; at: number; unread: number; sub: string; group: boolean; announcement?: boolean; onClick: () => void; active: boolean; ref: ChatRef; menu: MenuChat };
+  const allItems: Item[] = [
     ...(chats ?? []).filter((c) => !t || fuzzyScore(t, c.with.name) >= 0.55).map((c) => {
       const last = c.messages.at(-1);
       return {
-        key: c.id, name: c.with.name, at: c.lastMessageAt, unread: c.unread, group: false, active: chat?.id === c.id,
+        key: c.id, name: c.with.name, at: c.lastMessageAt, unread: c.unread, group: false, active: chat?.id === c.id, ref: { kind: "pm" as const, id: c.id },
+        menu: { kind: "pm" as const, id: c.id, name: c.with.name, unread: c.unread, canClear: true, block: (() => {
+          const isOff = !!c.blocked || blocked.some((p) => p.id === c.with.id);
+          return { blocked: isOff, run: () => (isOff ? unblock(c.with) : block(c.with)) };
+        })() },
         sub: callPreview(last, me?.id, false) ?? (last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : "📎 Attachment"}` : ""),
         onClick: () => setOpen({ kind: "pm", chatId: c.id, person: c.with }),
       };
@@ -368,12 +380,16 @@ export default function People() {
       const last = g.messages.at(-1);
       return {
         key: g.id, name: g.name, at: g.lastMessageAt, unread: g.unread, group: true, announcement: !!g.announcement, active: group?.id === g.id,
+        ref: { kind: "group" as const, id: g.id }, menu: { kind: "group" as const, id: g.id, name: g.name, unread: g.unread, canClear: true },
         sub: !last ? `${num(memberCountOf(g))} members` : callPreview(last, me?.id, true) ?? (last.system ? last.text
           : `${last.authorId === me?.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : "📎 Attachment"}`),
         onClick: () => setOpen({ kind: "group", id: g.id }),
       };
     }),
-  ].sort((a, b) => b.at - a.at);
+  ];
+  // a search lists every match newest first; otherwise the folder tab's chats, pinned on top
+  const items = t ? allItems.sort((a, b) => b.at - a.at) : arrange(allItems, ix, tab, (i) => i.ref, (i) => i.at);
+  const folderUnread = (f: string) => unreadChats(allItems, ix, f, (i) => i.ref, (i) => i.unread);
   const newPeople = (found ?? []).filter((p) => !(chats ?? []).some((c) => c.with.id === p.id));
 
   const messages: Message[] = useMemo(() => {
@@ -422,15 +438,16 @@ export default function People() {
     pin: (messageId, on) => act("pm.pin", { chatId: chat?.id, messageId, on }, on ? "Pinned" : "Unpinned"),
   });
 
-  const row = (key: string, name: string, sub: React.ReactNode, right: React.ReactNode, onClick: () => void, active: boolean, isGroup = false, kind?: "community" | "announcement") => (
-    <li key={key}>
-      <button onClick={onClick} className={`flex w-full items-center gap-3 px-3 text-left transition ${active ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
+  const row = (key: string, name: string, sub: React.ReactNode, right: React.ReactNode, onClick: () => void, active: boolean, isGroup = false, kind?: "community" | "announcement", menu?: MenuChat) => (
+    <li key={key} className="group relative">
+      <button onClick={onClick} onContextMenu={menu ? (e) => setMenuAt(menuFrom(menu, e)) : undefined} className={`flex w-full items-center gap-3 px-3 text-left transition ${active ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
         <Avatar name={name} size={46} group={isGroup} community={kind === "community"} announcement={kind === "announcement"} />
         <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
           <div className="flex items-baseline justify-between gap-2"><span className="truncate text-[15px]">{name}</span>{right}</div>
           <div className="truncate text-[13px] text-[var(--muted)]">{sub}</div>
         </div>
       </button>
+      {menu && <RowMenuButton onOpen={(e) => setMenuAt(menuFrom(menu, e))} />}
     </li>
   );
 
@@ -473,25 +490,29 @@ export default function People() {
           </label>
         </div>
         {t && !unavailable && <SearchChips value={type} onChange={setType} />}
+        {!t && <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />}
         {t && !unavailable ? (
           <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} onOpen={openHit} /></ul>
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
           {!chats && <li className="flex justify-center py-10"><Loader2 className="animate-spin text-[var(--muted)]" /></li>}
-          {!t && communities.map((c) => row(`cm:${c.id}`, c.name,
+          {!t && tab === ALL && communities.map((c) => row(`cm:${c.id}`, c.name,
             <span className="flex items-center gap-1"><Megaphone size={12} className="shrink-0" /> <span className="truncate">Community · {c.groups.length - 1} group{c.groups.length === 2 ? "" : "s"} · {c.memberCount} members</span></span>,
             <span className="shrink-0 text-[11.5px] text-[var(--muted)]">Community</span>, () => setCommunityId(c.id), communityId === c.id, true, "community"))}
           {chats && !items.length && !newPeople.length && (
-            <Empty icon={Users} title={t ? (searching ? "Searching…" : "Nobody found") : "No chats yet"}
-              text={t ? "Type at least 2 letters of a name, or 6 digits of a phone number." : "Search a name or phone number above, or make a group."} />
+            tab !== ALL && !t
+              ? <Empty icon={Users} title="No chats in this folder" text="Right-click a chat in All (or use its ⋮) and pick Add to folder." />
+              : <Empty icon={Users} title={t ? (searching ? "Searching…" : "Nobody found") : "No chats yet"}
+                  text={t ? "Type at least 2 letters of a name, or 6 digits of a phone number." : "Search a name or phone number above, or make a group."} />
           )}
           {items.map((i) => row(i.key, i.name,
             <span className="flex items-center gap-1">
               <span className="flex-1 truncate">{i.sub}</span>
+              <RowMarks ix={ix} chat={i.ref} unread={i.unread} />
               {i.unread > 0 && <span className="min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{i.unread}</span>}
             </span>,
-            <span className={`shrink-0 text-[11.5px] ${i.unread ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(i.at)}</span>,
-            i.onClick, i.active, i.group, i.announcement ? "announcement" : undefined))}
+            <span className={`shrink-0 text-[11.5px] ${i.unread || isMarkedUnread(ix, i.ref) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(i.at)}</span>,
+            i.onClick, i.active, i.group, i.announcement ? "announcement" : undefined, i.menu))}
           {newPeople.length > 0 && (
             <>
               <li className="px-4 pt-3 pb-1 text-[12px] font-semibold uppercase tracking-wide text-[var(--accent-strong)]">Start a new chat</li>
@@ -557,6 +578,7 @@ export default function People() {
           </>
         )}
       </section>
+      {menuAt && <ChatMenu at={menuAt} ix={ix} folder={tab} onClose={() => setMenuAt(null)} />}
       {newCommunity && <NewCommunity groups={groups} onClose={() => setNewCommunity(false)} onCreated={async (id) => { setNewCommunity(false); await reload(); setCommunityId(id); }} />}
       {community && <CommunityInfo community={community} groups={groups} onClose={() => setCommunityId(null)} reload={reload} onOpenGroup={(id) => { setCommunityId(null); setOpen({ kind: "group", id }); }} />}
       {newGroup && <NewGroup onClose={() => setNewGroup(false)} onCreated={async (id) => { setNewGroup(false); await reload(); setOpen({ kind: "group", id }); }} />}

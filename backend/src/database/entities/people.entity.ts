@@ -24,7 +24,7 @@ export class PersonalChatEntity {
   /** A timer picked by someone the other person has blocked: applies to their own view and sends only, never to the blocker. */
   @Column({ name: "hidden_disappear_by", type: "varchar", length: 40, nullable: true }) hiddenDisappearBy: string | null;
   @Column({ name: "hidden_disappear_seconds", type: "int", nullable: true }) hiddenDisappearSeconds: number | null;
-  /** pinned messages, newest first (at most 3, like WhatsApp) — everyone in the chat sees them */
+  /** pinned messages, newest first (at most 50) — everyone in the chat sees them */
   @Column({ type: "text", array: true, default: () => "'{}'" }) pinned: string[];
 }
 
@@ -77,7 +77,7 @@ export class GroupChatEntity {
    * stale entity never overwrites it). Spares a count(*) over up to 200,000 rows per GET /people. NULL = not counted yet.
    */
   @Column({ name: "member_count", type: "int", nullable: true, update: false }) memberCount: number | null;
-  /** pinned messages, newest first (at most 3, like WhatsApp) — everyone in the chat sees them */
+  /** pinned messages, newest first (at most 50) — everyone in the chat sees them */
   @Column({ type: "text", array: true, default: () => "'{}'" }) pinned: string[];
 }
 

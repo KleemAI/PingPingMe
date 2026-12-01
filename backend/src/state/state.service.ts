@@ -16,6 +16,7 @@ import { UnitOfWork } from "../database/unit-of-work.service";
 import { CustomerService } from "../customer/customer.service";
 import { BroadcastsService } from "../broadcasts/broadcasts.service";
 import { TasksService } from "../tasks/tasks.service";
+import { ChatPrefsService } from "../people/chat-prefs.service";
 
 const ACTIVITY_WINDOW = 5000;
 
@@ -26,18 +27,19 @@ const ACTIVITY_WINDOW = 5000;
  */
 @Injectable()
 export class StateService {
-  constructor(private readonly uow: UnitOfWork, private readonly customer: CustomerService, private readonly broadcasts: BroadcastsService, private readonly tasks: TasksService) {}
+  constructor(private readonly uow: UnitOfWork, private readonly customer: CustomerService, private readonly broadcasts: BroadcastsService, private readonly tasks: TasksService, private readonly chatPrefs: ChatPrefsService) {}
 
   version() { return this.uow.version(); }
 
   async forUser(user: User): Promise<TeamState | ResellerState | CustomerState> {
-    const [state, broadcasts, shared, tasks] = await Promise.all([
+    const [state, broadcasts, shared, tasks, chatPrefs] = await Promise.all([
       user.role === "customer" ? this.customer.state(user) : isTeam(user) ? this.team(user) : this.reseller(user),
       this.broadcasts.list(), // reminders for everyone
       this.tasks.sharedAsBroadcasts(), // tasks the team shared with everyone also show as reminders
       this.tasks.forUser(user),
+      this.chatPrefs.forUser(user), // pinned chats, folders (customers and the team)
     ]);
-    return { ...state, broadcasts: [...broadcasts, ...shared].sort((a, b) => a.dueAt - b.dueAt), ...tasks };
+    return { ...state, broadcasts: [...broadcasts, ...shared].sort((a, b) => a.dueAt - b.dueAt), ...tasks, ...chatPrefs };
   }
 
   async team(user: User): Promise<Omit<TeamState, "broadcasts" | "tasks" | "taskLists">> {

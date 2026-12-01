@@ -8,15 +8,15 @@ import { badRequest, conflict, forbidden, notFound } from "../common/errors";
 import { DISAPPEAR_CHOICES } from "../database/mappers";
 import { disappearLabel, expiryFor, viewOnceFlag } from "../conversations/disappearing";
 import { MAX_MESSAGE, newId, optStr, str, type Payload } from "../common/util";
-import { BlockEntity, GroupMemberEntity, GroupMessageEntity, HiddenMessageEntity, MessageEntity, PersonalChatEntity, PersonalMessageEntity, StarredMessageEntity, UserEntity } from "../database/entities";
+import { BlockEntity, ChatPrefEntity, GroupMemberEntity, GroupMessageEntity, HiddenMessageEntity, MessageEntity, PersonalChatEntity, PersonalMessageEntity, StarredMessageEntity, UserEntity } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { FilesService } from "../files/files.service";
 import { RateLimiter } from "../security/rate-limiter.service";
 
 /** Who can use personal chats: customers and the team. Resellers can't (no direct customer ↔ reseller contact). */
 const ROLES = ["customer", "admin", "agent"];
-/** pinned messages per chat (WhatsApp: 3) and starred messages per person */
-export const MAX_PINS = 3;
+/** pinned messages per chat (the oldest pin drops off past this) */
+export const MAX_PINS = 50;
 /** Edit works for 50 minutes after sending ("Delete for everyone" has no time limit). */
 export const EDIT_WINDOW_MS = 50 * 60_000;
 export const windowOver = (createdAt: number) => Date.now() - createdAt > EDIT_WINDOW_MS;
@@ -115,6 +115,9 @@ export class PeopleService {
     ]);
     // "Delete for me"
     const hidden = new Set((await this.em.find(HiddenMessageEntity, { where: { userId: user.id } })).map((h) => h.messageId));
+    // "Clear history" (only for you): messages up to then no longer show
+    const cleared = new Map((await this.em.createQueryBuilder(ChatPrefEntity, "c")
+      .where("c.user_id = :u AND c.kind = 'pm' AND c.cleared_at IS NOT NULL", { u: user.id }).getMany()).map((r) => [r.chatId, r.clearedAt!]));
     const byId = new Map<string, Person>((people as Parameters<typeof person>[0][]).map((p) => [p.id, person(p)]));
     const now = Date.now();
     const out: PersonalChat[] = [];
@@ -128,7 +131,8 @@ export class PeopleService {
       // a chat they started while blocked doesn't exist for me
       if (all.length && !visible.length) continue;
       // disappeared messages leave the chat for both people (the rows stay on the server)
-      const msgs = visible.filter((m) => !m.expiresAt || m.expiresAt > now);
+      const clearedAt = cleared.get(c.id) ?? 0;
+      const msgs = visible.filter((m) => (!m.expiresAt || m.expiresAt > now) && m.createdAt > clearedAt);
       // their hidden messages don't move the chat up my list
       const last = visible.length ? visible[visible.length - 1].createdAt : c.lastMessageAt;
       out.push({
@@ -209,7 +213,7 @@ export class PeopleService {
     return m.id;
   }
 
-  /** pm.pin { chatId, messageId, on } — pin / unpin a message for both people (at most 3; the oldest pin drops off). */
+  /** pm.pin { chatId, messageId, on } — pin / unpin a message for both people (at most 50; the oldest pin drops off). */
   async pin(tx: Tx, p: Payload) {
     const chat = await this.myChat(tx, p.chatId);
     const otherId = chat.userA === tx.user.id ? chat.userB : chat.userA;

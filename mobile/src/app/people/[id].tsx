@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useClearUnreadMark } from "@/components/ChatFolders";
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -48,6 +49,7 @@ export default function PersonalChatScreen() {
     act("pm.unblock", { userId: person.id }, `${person.name} unblocked`).then(reload).catch(() => {});
   };
 
+  useClearUnreadMark(chat ? { kind: "pm", id: chat.id } : null); // opening it takes off "marked unread"
   useEffect(() => {
     if (chat?.unread) act("pm.read", { chatId: chat.id }).then(reload).catch(() => {});
   }, [chat?.id, chat?.unread]); // eslint-disable-line react-hooks/exhaustive-deps

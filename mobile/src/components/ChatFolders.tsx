@@ -1,0 +1,216 @@
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useStore } from "@/lib/store";
+import { useTheme } from "@/lib/theme";
+import type { ChatPrefs } from "@/lib/types";
+import { ALL, FOLDER_NAME_MAX, MAX_FOLDERS, MAX_PINNED_CHATS, indexPrefs, isMarkedUnread, isPinned, liveTab, readAction, type ChatRef, type PrefIndex } from "@/lib/chatList";
+import { Button, Sheet, T } from "./ui";
+import { confirm } from "./Confirm";
+
+type IconName = keyof typeof Ionicons.glyphMap;
+
+/** Your pinned chats and folders (from the app state; the web shows the same). */
+export function useChatPrefs() {
+  const { state } = useStore();
+  const prefs = (state as { chatPrefs?: ChatPrefs } | null)?.chatPrefs;
+  return useMemo(() => indexPrefs(prefs), [prefs]);
+}
+
+/** The selected folder tab; goes back to All if that folder was deleted (here or on another device). */
+export function useFolderTab(ix: PrefIndex) {
+  const [tab, setTab] = useState<string>(ALL);
+  return [liveTab(ix, tab), setTab] as const;
+}
+
+/** Opening a chat you marked unread takes the mark off. */
+export function useClearUnreadMark(chat: ChatRef | null) {
+  const { act } = useStore();
+  const ix = useChatPrefs();
+  const marked = !!chat && isMarkedUnread(ix, chat);
+  useEffect(() => {
+    if (chat && marked) act("chat.unread", { ...chat, on: false }).catch(() => {});
+  }, [chat?.kind, chat?.id, marked]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Folder tabs above a chat list: All + each folder with its unread chats, and a button to make / edit folders. */
+export function FolderTabs({ ix, value, onChange, unread }: { ix: PrefIndex; value: string; onChange: (v: string) => void; unread: (folder: string) => number }) {
+  const { c } = useTheme();
+  const [manage, setManage] = useState(false);
+  const tabs = [{ id: ALL, name: "All" }, ...ix.folders];
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 6 }}>
+        {tabs.map((f) => {
+          const on = value === f.id, n = unread(f.id);
+          return (
+            <Pressable key={f.id} onPress={() => onChange(f.id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 9, borderBottomWidth: 3, borderColor: on ? c.accent : "transparent" }}>
+              <T size={14.5} weight={on ? "700" : "500"} color={on ? c.accentStrong : c.muted} numberOfLines={1}>{f.name}</T>
+              {n > 0 && <View style={{ backgroundColor: on ? c.accent : c.border, borderRadius: 9, minWidth: 18, height: 18, paddingHorizontal: 5, alignItems: "center", justifyContent: "center" }}>
+                <T size={10.5} weight="700" color={on ? "#fff" : c.text}>{n}</T>
+              </View>}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <Pressable onPress={() => setManage(true)} hitSlop={8} accessibilityLabel="Chat folders" style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+        <Ionicons name={ix.folders.length ? "options-outline" : "folder-open-outline"} size={19} color={c.muted} />
+      </Pressable>
+      <FolderManager ix={ix} open={manage} onClose={() => setManage(false)} />
+    </View>
+  );
+}
+
+/** Pin icon and "marked unread" dot for a chat row. */
+export function RowMarks({ ix, chat, unread }: { ix: PrefIndex; chat: ChatRef; unread: number }) {
+  const { c } = useTheme();
+  return (
+    <>
+      {isPinned(ix, chat) && <Ionicons name="pin" size={14} color={c.muted} accessibilityLabel="Pinned" />}
+      {!unread && isMarkedUnread(ix, chat) && <View accessibilityLabel="Marked unread" style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: c.accent }} />}
+    </>
+  );
+}
+
+/** The tick on a chat's photo while its menu is open (long-pressed). */
+export function SelectedTick() {
+  const { c } = useTheme();
+  return (
+    <View style={{ position: "absolute", right: -2, bottom: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: c.accent, borderWidth: 2, borderColor: c.card, alignItems: "center", justifyContent: "center" }}>
+      <Ionicons name="checkmark" size={13} color="#fff" />
+    </View>
+  );
+}
+
+/** A chat the menu acts on. block: Block / Unblock (personal chats and inbox contacts). canClear: personal chats and groups. */
+export type MenuChat = ChatRef & { name: string; unread: number; canClear?: boolean; block?: { blocked: boolean; run: () => void } };
+
+/** Long-press menu: Pin / Unpin, Add to folder… / Remove from folder, Mark as read / unread, Clear history, Block. */
+export function ChatActions({ chat, ix, folder, onClose }: { chat: MenuChat | null; ix: PrefIndex; folder: string; onClose: () => void }) {
+  const { c } = useTheme();
+  const { act } = useStore();
+  const [picking, setPicking] = useState(false);
+  useEffect(() => { if (!chat) setPicking(false); }, [chat]);
+  if (!chat) return null;
+  const ref = { kind: chat.kind, id: chat.id };
+  const pinned = isPinned(ix, ref);
+  const unread = chat.unread > 0 || isMarkedUnread(ix, ref);
+  const folderName = ix.folders.find((f) => f.id === folder)?.name;
+  const run = (fn: () => Promise<unknown> | void) => () => { onClose(); Promise.resolve(fn()).catch(() => {}); };
+  const items: { icon: IconName; label: string; danger?: boolean; onPress: () => void }[] = [
+    { icon: pinned ? "pin-outline" : "pin", label: pinned ? "Unpin" : "Pin", onPress: run(() => act("chat.pin", { ...ref, on: !pinned }, pinned ? "Unpinned" : "Pinned")) },
+    folder !== ALL && folderName
+      ? { icon: "exit-outline", label: "Remove from folder", onPress: run(() => act("chat.folder", { ...ref, folderId: folder, on: false }, `Removed from ${folderName}`)) }
+      : { icon: "folder-open-outline", label: "Add to folder…", onPress: () => setPicking(true) },
+    unread
+      ? { icon: "chatbubble-outline", label: "Mark as read", onPress: run(async () => {
+          if (isMarkedUnread(ix, ref)) await act("chat.unread", { ...ref, on: false });
+          if (chat.unread > 0) { const [type, p] = readAction(ref); await act(type, p); }
+        }) }
+      : { icon: "chatbubble-ellipses-outline", label: "Mark as unread", onPress: run(() => act("chat.unread", { ...ref, on: true })) },
+    ...(chat.canClear ? [{ icon: "brush-outline" as IconName, label: "Clear history", onPress: run(async () => {
+      if (!(await confirm({ title: `Clear history with ${chat.name}?`, message: "The messages leave this chat for you only, on all your devices. Others in the chat keep theirs.", ok: "Clear history", danger: true }))) return;
+      await act("chat.clear", ref, "History cleared");
+    }) }] : []),
+    ...(chat.block ? [{ icon: "ban-outline" as IconName, label: chat.block.blocked ? "Unblock" : "Block user", danger: !chat.block.blocked, onPress: run(chat.block.run) }] : []),
+  ];
+  return (
+    <Sheet open onClose={onClose} title={picking ? `Add ${chat.name} to folder` : chat.name}>
+      {picking ? <FolderPicker ix={ix} chat={ref} onDone={onClose} /> : (
+        <View style={{ marginHorizontal: -6 }}>
+          {items.map((i) => (
+            <Pressable key={i.label} onPress={i.onPress} accessibilityRole="menuitem" style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 6, paddingVertical: 13, borderRadius: 12, backgroundColor: pressed ? c.card2 : "transparent" })}>
+              <Ionicons name={i.icon} size={21} color={i.danger ? c.danger : c.text} />
+              <T size={16} color={i.danger ? c.danger : undefined}>{i.label}</T>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
+/** Tick the folders a chat is in, or make a new folder for it. */
+function FolderPicker({ ix, chat, onDone }: { ix: PrefIndex; chat: ChatRef; onDone: () => void }) {
+  const { c } = useTheme();
+  const { act } = useStore();
+  const saved = ix.get(chat)?.folders ?? [];
+  // ticks change at once; the server's answer (with the app state) follows
+  const [local, setLocal] = useState<Record<string, boolean>>({});
+  const isIn = (id: string) => local[id] ?? saved.includes(id);
+  const [name, setName] = useState("");
+  const create = async () => {
+    const n = name.trim();
+    if (!n) return;
+    const id = (await act("folder.save", { name: n }).catch(() => null)) as string | null;
+    if (!id) return;
+    setLocal((l) => ({ ...l, [id]: true }));
+    await act("chat.folder", { ...chat, folderId: id, on: true }, `Added to ${n}`).catch(() => setLocal((l) => ({ ...l, [id]: false })));
+    setName("");
+  };
+  return (
+    <View style={{ gap: 12 }}>
+      {ix.folders.length ? (
+        <View style={{ marginHorizontal: -6 }}>
+          {ix.folders.map((f) => {
+            const on = isIn(f.id);
+            return (
+              <Pressable key={f.id} onPress={() => { setLocal((l) => ({ ...l, [f.id]: !on })); act("chat.folder", { ...chat, folderId: f.id, on: !on }).catch(() => setLocal((l) => ({ ...l, [f.id]: on }))); }} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+                style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 6, paddingVertical: 12, borderRadius: 12, backgroundColor: pressed ? c.card2 : "transparent" })}>
+                <Ionicons name={on ? "checkbox" : "square-outline"} size={22} color={on ? c.accent : c.muted} />
+                <T size={16} numberOfLines={1} style={{ flex: 1 }}>{f.name}</T>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : <T muted size={14}>You have no folders yet. Make one for this chat:</T>}
+      {ix.folders.length < MAX_FOLDERS && <NameRow value={name} onChange={setName} onSubmit={create} button="Add" />}
+      <Button title="Done" variant="outline" onPress={onDone} />
+    </View>
+  );
+}
+
+/** A folder name box with a button beside it. */
+function NameRow({ value, onChange, onSubmit, button, autoFocus }: { value: string; onChange: (v: string) => void; onSubmit: () => unknown; button: string; autoFocus?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+      <TextInput value={value} onChangeText={onChange} maxLength={FOLDER_NAME_MAX} placeholder="New folder, e.g. Work" placeholderTextColor={c.muted} autoFocus={autoFocus}
+        onSubmitEditing={() => onSubmit()} returnKeyType="done" accessibilityLabel="Folder name"
+        style={{ flex: 1, color: c.text, fontSize: 15, borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: c.card2 }} />
+      <Button small title={button} disabled={!value.trim()} onPress={onSubmit} />
+    </View>
+  );
+}
+
+/** Make, rename and delete your chat folders (at most MAX_FOLDERS). */
+function FolderManager({ ix, open, onClose }: { ix: PrefIndex; open: boolean; onClose: () => void }) {
+  const { c } = useTheme();
+  const { act } = useStore();
+  const [name, setName] = useState("");
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const remove = async (f: { id: string; name: string }) => {
+    if (!(await confirm({ title: `Delete folder ${f.name}?`, message: "Its chats stay in All.", ok: "Delete", danger: true }))) return;
+    await act("folder.delete", { id: f.id }, "Folder deleted").catch(() => {});
+  };
+  return (
+    <Sheet open={open} onClose={() => { setEditing(null); onClose(); }} title="Chat folders">
+      <T muted size={13}>Sort chats into folders, shown as tabs above your chats. Long-press a chat to add it. Up to {MAX_FOLDERS} folders; up to {MAX_PINNED_CHATS} pinned chats.</T>
+      {ix.folders.map((f) => editing?.id === f.id ? (
+        <NameRow key={f.id} value={editing.name} onChange={(v) => setEditing({ ...editing, name: v })} button="Save" autoFocus
+          onSubmit={() => act("folder.save", { id: f.id, name: editing.name.trim() }, "Folder renamed").then(() => setEditing(null)).catch(() => {})} />
+      ) : (
+        <View key={f.id} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Ionicons name="folder-outline" size={19} color={c.muted} />
+          <T size={16} numberOfLines={1} style={{ flex: 1, marginLeft: 6 }}>{f.name}</T>
+          <Pressable onPress={() => setEditing(f)} hitSlop={8} accessibilityLabel={`Rename ${f.name}`} style={{ padding: 6 }}><Ionicons name="pencil" size={18} color={c.muted} /></Pressable>
+          <Pressable onPress={() => remove(f)} hitSlop={8} accessibilityLabel={`Delete ${f.name}`} style={{ padding: 6 }}><Ionicons name="trash-outline" size={18} color={c.danger} /></Pressable>
+        </View>
+      ))}
+      {ix.folders.length < MAX_FOLDERS
+        ? <NameRow value={name} onChange={setName} button="New folder" onSubmit={() => act("folder.save", { name: name.trim() }, `Folder ${name.trim()} made`).then(() => setName("")).catch(() => {})} />
+        : <T muted size={13}>You have {MAX_FOLDERS} folders — delete one to make another.</T>}
+    </Sheet>
+  );
+}

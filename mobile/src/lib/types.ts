@@ -334,6 +334,16 @@ export type TaskPerson = { id: string; name: string; kind: "team" | "reseller" |
 /** A reminder for everyone — phones show it as a notification at `dueAt`. */
 export type Broadcast = { id: string; title: string; message?: string; dueAt: number; createdBy: string; createdByName: string; createdAt: number };
 
+/**
+ * Your chat list settings (only you see them; phone and web share them): pinned chats (at most 50, on top), your folders
+ * (at most 10, names up to 24 characters) and the chats in them, chats you marked unread.
+ * kind: pm = personal chat id · group = group id · conv = team inbox conversation id.
+ */
+export type ChatKind = "pm" | "group" | "conv";
+export type ChatFolder = { id: string; name: string };
+export type ChatPref = { kind: ChatKind; id: string; pinnedAt?: number; folders?: string[]; unread?: boolean };
+export type ChatPrefs = { folders: ChatFolder[]; chats: ChatPref[] };
+
 export type TeamState = {
   scope: "team";
   me: User;
@@ -343,6 +353,7 @@ export type TeamState = {
   taskLists?: TaskList[];
   assignedTasks?: Task[]; // to-dos you gave to others (with their status)
   taskPeople?: TaskPerson[]; // who you can give a to-do to
+  chatPrefs?: ChatPrefs; // pinned chats, folders, marked unread
 };
 
 export type ResellerState = {
@@ -409,6 +420,7 @@ export type CustomerState = {
   taskLists?: TaskList[];
   assignedTasks?: Task[]; // to-dos you gave to others (with their status)
   taskPeople?: TaskPerson[]; // who you can give a to-do to
+  chatPrefs?: ChatPrefs; // pinned chats, folders, marked unread
   version: number;
 };
 
@@ -432,7 +444,7 @@ export type PersonalMessage = {
 };
 export type PersonalChat = { id: string; with: Person; lastMessageAt: number; unread: number; theirReadAt?: number; disappearSeconds?: number; messages: PersonalMessage[];
   blocked?: boolean; // you blocked this person: they can't message you, you can't message them until you unblock
-  pinned?: string[]; // pinned message ids, newest first (at most 3) — both people see them
+  pinned?: string[]; // pinned message ids, newest first (at most 50) — both people see them
 };
 /** GET /people: your chats, groups, communities and the people you blocked (only your own list). */
 export type PeoplePayload = { chats: PersonalChat[]; groups: GroupChat[]; communities: Community[]; blocked: Person[]; starred?: StarredMessage[] };
@@ -474,7 +486,7 @@ export type GroupChat = {
    * not end-to-end encrypted (send { text }, never e2e) and only the last 200 are listed. Find others with GroupMembersPage.
    */
   memberCount: number; large?: boolean;
-  pinned?: string[]; // pinned message ids, newest first (at most 3) — everyone in the group sees them
+  pinned?: string[]; // pinned message ids, newest first (at most 50) — everyone in the group sees them
 };
 /** GET /people/groups/:id/members?q=&offset= → 50 members at a time (admins first), matching a name / phone; next = the offset for more. */
 export type GroupMembersPage = { members: GroupMember[]; next?: number };

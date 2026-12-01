@@ -29,7 +29,7 @@ const MEMBERS_PAGE = 50;
 /** Unread counts stop at this ("999") — counting a million unread messages on every refetch helps nobody. */
 const UNREAD_CAP = 999;
 /**
- * The group size limit before this release. Older app builds fetch device keys for at most 300 people and then quietly
+ * The group size limit before this release. Older app builds fetch device keys for at most 5000 people and then quietly
  * send plain text — in a bigger (still encrypted) group the server only takes plain text from apps that say so (`plain: true`).
  */
 const OLD_GROUP_LIMIT = 256;
@@ -120,7 +120,8 @@ export class GroupsService implements OnModuleInit {
         CASE WHEN m.view_once THEN m.opened END AS opened`;
     // "Delete for me" (message_hides) leaves only your view
     const msgWhere = `m.group_id = me.group_id AND m.created_at >= me.joined_at AND (m.expires_at IS NULL OR m.expires_at > now())
-        AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.user_id = $1::text AND h.message_id = m.id)`;
+        AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.user_id = $1::text AND h.message_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM chat_prefs cp WHERE cp.user_id = $1::text AND cp.kind = 'group' AND cp.chat_id = m.group_id AND cp.cleared_at >= m.created_at)`;
     const [members, messages, unread] = await Promise.all([
       em.query(
         `SELECT group_id, user_id, role, joined_at FROM group_members WHERE group_id = ANY($1)
@@ -397,7 +398,7 @@ export class GroupsService implements OnModuleInit {
     return m.id;
   }
 
-  /** group.pin { groupId, messageId, on } — pin / unpin for everyone (at most 3). Anyone who can post in the group may pin. */
+  /** group.pin { groupId, messageId, on } — pin / unpin for everyone (at most 50). Anyone who can post in the group may pin. */
   async pin(tx: Tx, p: Payload) {
     const { g, me } = await this.membership(tx, p.groupId);
     if (g.announcement) {

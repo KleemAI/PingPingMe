@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
-import { ForwardDialog, GroupView, NewGroup, callPreview, memberCountOf, msgText, useMessageTools, usePersonalChats } from "./People";
+import { ForwardDialog, GroupView, NewGroup, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
+import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
+import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { useE2E } from "@/lib/client/e2e";
 import { NewCommunity } from "./Community";
 import { SearchChips, SearchResults, useGlobalSearch, type SearchHit, type SearchType } from "./GlobalSearch";
@@ -15,7 +17,7 @@ import {
 } from "lucide-react";
 import { ask } from "./Confirm";
 import { useTeam } from "@/lib/client/store";
-import type { Contact, Conversation, ContactType, Message } from "@/lib/types";
+import type { Contact, Conversation, ContactType, GroupChat, Message, PersonalChat } from "@/lib/types";
 import { CONV_STATUS, PRIORITY, REQ_STATUS, ORDER_STATUS, CASE_STATUS, isUnanswered, listTime, rupees, relative } from "@/lib/format";
 import { Avatar, Button, Card, Empty, Field, Modal, Pill, StatusPill, Tabs, inputCls, useClickAway } from "./ui";
 import { Composer, MessageList, Ticks, DisappearingPicker, disappearLabel, usePendingEdits } from "./Thread";
@@ -125,11 +127,40 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   // personal chats too, like WhatsApp: one list, the latest chat on top (a search finds people through the results below)
   const shownChats = kind !== "customer" || term.text ? [] : (personal ?? []).filter((pc) => pc.messages.length > 0 &&
     (filter === "open" || filter === "all" || (filter === "unread" && pc.unread > 0)));
-  const rows = [
+  // pinned chats and folders (yours only; the phone shows the same)
+  const ix = useChatPrefs();
+  const [tab, setTab] = useFolderTab(ix);
+  const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
+  const pmBlock = useBlocking(reloadGroups);
+  const { block: blockContact, unblock: unblockContact } = useContactBlock();
+  type Row = { kind: "conv"; c: Conversation; at: number } | { kind: "group"; g: GroupChat; at: number } | { kind: "pm"; pc: PersonalChat; at: number };
+  const refOf = (r: Row): ChatRef => ({ kind: r.kind, id: r.kind === "conv" ? r.c.id : r.kind === "group" ? r.g.id : r.pc.id });
+  const unreadOf = (r: Row) => (r.kind === "conv" ? r.c.unread : r.kind === "group" ? r.g.unread : r.pc.unread);
+  const rowsAll: Row[] = [
     ...list.map((c) => ({ kind: "conv" as const, c, at: c.lastMessageAt })),
     ...shownGroups.map((g) => ({ kind: "group" as const, g, at: g.lastMessageAt })),
     ...shownChats.map((pc) => ({ kind: "pm" as const, pc, at: pc.lastMessageAt })),
-  ].sort((a, b) => b.at - a.at);
+  ];
+  // a search lists every match newest first; otherwise the folder tab's chats, pinned on top
+  const rows = term.text ? rowsAll.sort((a, b) => b.at - a.at) : arrange(rowsAll, ix, tab, refOf, (r) => r.at);
+  // folder badges: unread chats of this inbox (blocked contacts left out)
+  const folderPool: Row[] = [
+    ...convs.filter((c) => !contactOf(c)?.blockedAt).map((c) => ({ kind: "conv" as const, c, at: c.lastMessageAt })),
+    ...(kind === "customer" ? groups.map((g) => ({ kind: "group" as const, g, at: g.lastMessageAt })) : []),
+    ...(kind === "customer" ? (personal ?? []).filter((pc) => pc.messages.length > 0).map((pc) => ({ kind: "pm" as const, pc, at: pc.lastMessageAt })) : []),
+  ];
+  const folderUnread = (f: string) => unreadChats(folderPool, ix, f, refOf, unreadOf);
+  const menuOf = (r: Row): MenuChat => {
+    if (r.kind === "pm") {
+      const off = !!r.pc.blocked;
+      return { kind: "pm", id: r.pc.id, name: r.pc.with.name, unread: r.pc.unread, canClear: true, block: { blocked: off, run: () => (off ? pmBlock.unblock(r.pc.with) : pmBlock.block(r.pc.with)) } };
+    }
+    if (r.kind === "group") return { kind: "group", id: r.g.id, name: r.g.name, unread: r.g.unread, canClear: true };
+    const ct = contactOf(r.c);
+    const co = companyOf(ct);
+    return { kind: "conv", id: r.c.id, name: co?.name ?? ct.name, unread: r.c.unread, block: { blocked: !!ct.blockedAt, run: () => (ct.blockedAt ? unblockContact(ct) : blockContact(ct)) } };
+  };
+  const onMenu = (r: Row) => (e: React.MouseEvent) => setMenuAt(menuFrom(menuOf(r), e));
   const selectGroup = (id: string | null) => {
     const sp = new URLSearchParams(params.toString());
     sp.delete("c");
@@ -139,6 +170,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   // if the contact was reclassified, follow it to the other inbox
   const moved = !active && activeId ? db.conversations.find((c) => c.id === activeId) : null;
 
+  useClearUnreadMark(ix, active ? { kind: "conv", id: active.id } : activeGroup ? { kind: "group", id: activeGroup.id } : null);
   useEffect(() => {
     if (active?.unread) act("conv.read", { id: active.id }).catch(() => {});
   }, [active?.id, active?.unread]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -153,7 +185,6 @@ export default function Inbox({ kind }: { kind: ContactType }) {
 
   const count = (f: (c: Conversation) => boolean) => convs.filter((c) => !contactOf(c)?.blockedAt && f(c)).length;
   const blockedCount = convs.filter((c) => !!contactOf(c)?.blockedAt).length;
-  const { unblock } = useContactBlock();
   const tabs: { id: Filter; label: string; count?: number }[] = [
     { id: "open", label: "Open", count: count((c) => c.status !== "resolved") },
     { id: "mine", label: "Mine", count: count((c) => c.assigneeId === me.id && c.status !== "resolved") },
@@ -192,7 +223,10 @@ export default function Inbox({ kind }: { kind: ContactType }) {
             {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-[var(--muted)]"><X size={15} /></button>}
           </label>
         </div>
-        {term.text && !unavailable ? <SearchChips value={stype} onChange={setStype} /> : <div className="px-3 pb-2"><Tabs tabs={tabs} value={filter} onChange={setFilter} /></div>}
+        {term.text && !unavailable ? <SearchChips value={stype} onChange={setStype} /> : <>
+          <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />
+          <div className="px-3 pt-2 pb-2"><Tabs tabs={tabs} value={filter} onChange={setFilter} /></div>
+        </>}
         {!localOnly ? (
           <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} onOpen={openHit} /></ul>
         ) : (
@@ -213,21 +247,23 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               const last = pc.messages.at(-1);
               const open = () => router.push(`/people?u=${encodeURIComponent(pc.with.id)}&name=${encodeURIComponent(pc.with.name)}&role=${pc.with.role}`);
               return (
-                <li key={pc.id}>
-                  <button onClick={open} className="flex w-full items-center gap-3 px-3 text-left transition hover:bg-[var(--hover)]">
+                <li key={pc.id} className="group relative">
+                  <button onClick={open} onContextMenu={onMenu(row)} className="flex w-full items-center gap-3 px-3 text-left transition hover:bg-[var(--hover)]">
                     <Avatar name={pc.with.name} size={46} />
                     <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="truncate text-[15px]">{pc.with.name}</span>
-                        <span className={`shrink-0 text-[11.5px] ${pc.unread ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(pc.lastMessageAt)}</span>
+                        <span className={`shrink-0 text-[11.5px] ${pc.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(pc.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
                         <span className="truncate">{callPreview(last, me.id, false) ?? (last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}` : "")}</span>
+                        <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={pc.unread} />
                         {pc.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{pc.unread}</span>}
                       </div>
                       <div className="mt-1 flex items-center gap-1"><span className="rounded-full border border-[var(--border)] bg-[var(--input)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{pc.with.role === "team" ? "Personal · our team" : "Personal"}</span></div>
                     </div>
                   </button>
+                  <RowMenuButton onOpen={onMenu(row)} />
                 </li>
               );
             }
@@ -235,21 +271,23 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               const g = row.g;
               const last = g.messages.at(-1);
               return (
-                <li key={g.id}>
-                  <button onClick={() => selectGroup(g.id)} className={`flex w-full items-center gap-3 px-3 text-left transition ${g.id === activeGroup?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
+                <li key={g.id} className="group relative">
+                  <button onClick={() => selectGroup(g.id)} onContextMenu={onMenu(row)} className={`flex w-full items-center gap-3 px-3 text-left transition ${g.id === activeGroup?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
                     <Avatar name={g.name} size={46} group announcement={g.announcement} />
                     <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="truncate text-[15px]">{g.name}</span>
-                        <span className={`shrink-0 text-[11.5px] ${g.unread ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(g.lastMessageAt)}</span>
+                        <span className={`shrink-0 text-[11.5px] ${g.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(g.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
                         <span className="truncate">{!last ? `${memberCountOf(g).toLocaleString("en-US")} members` : callPreview(last, me.id, true) ?? (last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}`)}</span>
+                        <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={g.unread} />
                         {g.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{g.unread}</span>}
                       </div>
                       <div className="mt-1 flex items-center gap-1"><span className="rounded-full border border-[var(--border)] bg-[var(--input)] px-2 py-0.5 text-[11px] text-[var(--muted)]">Group · {memberCountOf(g).toLocaleString("en-US")}</span></div>
                     </div>
                   </button>
+                  <RowMenuButton onOpen={onMenu(row)} />
                 </li>
               );
             }
@@ -261,18 +299,19 @@ export default function Inbox({ kind }: { kind: ContactType }) {
             const assignee = db.users.find((u) => u.id === c.assigneeId);
             const blockedRow = !!ct.blockedAt && filter === "blocked" && !term.text;
             return (
-              <li key={c.id} className="relative">
-                <button onClick={() => select(c.id)} className={`flex w-full items-center gap-3 px-3 text-left transition ${c.id === activeId ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
+              <li key={c.id} className="group relative">
+                <button onClick={() => select(c.id)} onContextMenu={onMenu(row)} className={`flex w-full items-center gap-3 px-3 text-left transition ${c.id === activeId ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
                   <Avatar name={co?.name ?? ct.name} size={46} />
                   <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="truncate text-[15px]">{co ? co.name : ct.name}</span>
-                      <span className={`shrink-0 text-[11.5px] ${c.unread ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(c.lastMessageAt)}</span>
+                      <span className={`shrink-0 text-[11.5px] ${c.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(c.lastMessageAt)}</span>
                     </div>
                     {co && <div className="truncate text-[12px] text-[var(--muted)]">{ct.name}{ct.designation ? ` · ${ct.designation}` : ""}</div>}
                     <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
                       {failed ? <AlertCircle size={13} className="shrink-0 text-rose-500" /> : last?.direction === "out" && last.audience === "customer" && <Ticks m={last} />}
                       <span className="truncate">{last?.deleted ? "🚫 This message was deleted" : last?.audience === "internal" ? `📝 ${plain(last.text)}` : last ? plain(last.text) : ""}</span>
+                      <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={c.unread} />
                       {c.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{c.unread}</span>}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -286,8 +325,9 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                   </div>
                 </button>
                 {/* the Blocked tab is the team's list of blocked contacts */}
+                {!blockedRow && <RowMenuButton onOpen={onMenu(row)} />}
                 {blockedRow && (
-                  <button onClick={() => unblock(ct)} className="absolute right-3 bottom-2.5 rounded-full border border-[var(--border-strong)] bg-[var(--input)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--hover)]">Unblock</button>
+                  <button onClick={() => unblockContact(ct)} className="absolute right-3 bottom-2.5 rounded-full border border-[var(--border-strong)] bg-[var(--input)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--hover)]">Unblock</button>
                 )}
               </li>
             );
@@ -343,6 +383,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
         </div>
       )}
 
+      {menuAt && <ChatMenu at={menuAt} ix={ix} folder={tab} onClose={() => setMenuAt(null)} />}
       {newCommunity && <NewCommunity groups={groups} onClose={() => setNewCommunity(false)} onCreated={async () => { setNewCommunity(false); await reloadGroups(); }} />}
       {newGroup && <NewGroup onClose={() => setNewGroup(false)} onCreated={async (id) => { setNewGroup(false); await reloadGroups(); selectGroup(id); }} />}
       <NewChatModal open={newChat} onClose={() => setNewChat(false)} kind={kind} phone={term.digits.length >= 8 ? q.trim() : ""} onCreated={(id) => { setQ(""); select(id); }} />
@@ -370,7 +411,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
   const { block, unblock } = useContactBlock();
   const [menu, setMenu] = useState(false);
   const menuRef = useClickAway<HTMLDivElement>(menu, () => setMenu(false));
-  // WhatsApp-style tools: reply, forward (to personal chats / groups), star (only for you), pin (for the team, at most 3)
+  // WhatsApp-style tools: reply, forward (to personal chats / groups), star (only for you), pin (for the team, at most 50)
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const edits = usePendingEdits();

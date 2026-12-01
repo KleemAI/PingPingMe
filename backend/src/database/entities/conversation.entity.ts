@@ -21,7 +21,7 @@ export class ConversationEntity {
   @Column({ name: "resolved_at", ...TS_NULL }) resolvedAt: number | null;
   /** Disappearing messages: new chat messages vanish from the chat this many seconds after sending (0 = off). */
   @Column({ name: "disappear_seconds", type: "int", default: 0 }) disappearSeconds: number;
-  /** Pinned messages (newest first, at most 3). Team only — the customer never sees them. */
+  /** Pinned messages (newest first, at most 50). Team only — the customer never sees them. */
   @Column({ type: "text", array: true, default: () => "'{}'" }) pinned: string[];
 }
 

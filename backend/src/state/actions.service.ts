@@ -27,6 +27,7 @@ import { CustomerService } from "../customer/customer.service";
 import { BroadcastsService } from "../broadcasts/broadcasts.service";
 import { TasksService } from "../tasks/tasks.service";
 import { ScheduledService } from "../people/scheduled.service";
+import { ChatPrefsService } from "../people/chat-prefs.service";
 
 type Handler = (tx: Tx, p: Payload) => Promise<unknown>;
 
@@ -64,6 +65,7 @@ export class ActionsService {
     groups: GroupsService,
     communities: CommunitiesService,
     scheduled: ScheduledService,
+    chatPrefs: ChatPrefsService,
   ) {
     // to-do tasks — everyone has their own (sharing with everyone is checked inside: team only)
     const todo: Record<string, Handler> = {
@@ -83,6 +85,15 @@ export class ActionsService {
       "scheduled.edit": (t, p) => scheduled.edit(t, p),
       "scheduled.sendNow": (t, p) => scheduled.sendNow(t, p),
       "scheduled.cancel": (t, p) => scheduled.cancel(t, p),
+    };
+    // your chat list: pinned chats, folders, mark as unread, clear history (only for you)
+    const chatList: Record<string, Handler> = {
+      "chat.pin": (t, p) => chatPrefs.pin(t, p),
+      "chat.unread": (t, p) => chatPrefs.markUnread(t, p),
+      "chat.clear": (t, p) => chatPrefs.clear(t, p),
+      "chat.folder": (t, p) => chatPrefs.setFolder(t, p),
+      "folder.save": (t, p) => chatPrefs.saveFolder(t, p),
+      "folder.delete": (t, p) => chatPrefs.deleteFolder(t, p),
     };
     // P2P market — the same commands for everyone who trades (team, resellers, customers)
     const market: Record<string, Handler> = {
@@ -182,6 +193,7 @@ export class ActionsService {
       "p2p.resolveAppeal": (t, p) => p2p.resolveAppeal(t, p),
       ...todo,
       ...schedule,
+      ...chatList,
       // catalogue
       "product.save": (t, p) => catalog.save(t, p),
       "product.review": (t, p) => catalog.review(t, p),
@@ -237,6 +249,7 @@ export class ActionsService {
       "message.open": (t, p) => openViewOnce(t, p),
       ...todo,
       ...schedule,
+      ...chatList,
       "me.password": (t, p) => users.changeOwnPassword(t, p),
       ...market,
     };

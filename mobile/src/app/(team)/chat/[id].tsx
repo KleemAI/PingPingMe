@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useClearUnreadMark } from "@/components/ChatFolders";
 import { KeyboardAvoidingView, Pressable, View, useWindowDimensions } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -23,7 +24,7 @@ export default function Chat() {
   const { width } = useWindowDimensions();
   const [menu, setMenu] = useState(false);
   const conv = db.conversations.find((x) => x.id === id);
-  // WhatsApp-style tools: reply, forward (to personal chats / groups), star (only for you), pin (for the team, at most 3)
+  // WhatsApp-style tools: reply, forward (to personal chats / groups), star (only for you), pin (for the team, at most 50)
   const { starred, reload } = usePersonalChats();
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
@@ -41,6 +42,7 @@ export default function Chat() {
     pin: (messageId, on) => act("conv.pin", { conversationId: id, messageId, on }, on ? "Pinned" : "Unpinned"),
   });
 
+  useClearUnreadMark(conv ? { kind: "conv", id: conv.id } : null); // opening it takes off "marked unread"
   useEffect(() => {
     if (conv?.unread) act("conv.read", { id: conv.id }).catch(() => {});
   }, [conv?.id, conv?.unread]); // eslint-disable-line react-hooks/exhaustive-deps
