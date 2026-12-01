@@ -49,9 +49,15 @@ export function FolderTabs({ ix, value, onChange, unread }: { ix: PrefIndex; val
           );
         })}
       </div>
-      <button onClick={() => setManage(true)} title="Chat folders" aria-label="Chat folders" className="shrink-0 rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--hover)]">
-        {ix.folders.length ? <Settings2 size={16} /> : <FolderPlus size={16} />}
-      </button>
+      {ix.folders.length ? (
+        <button onClick={() => setManage(true)} title="Chat folders" aria-label="Chat folders" className="shrink-0 rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--hover)]">
+          <Settings2 size={16} />
+        </button>
+      ) : (
+        <button onClick={() => setManage(true)} title="Make a chat folder" className="mb-1 flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--hover)]">
+          <FolderPlus size={15} /> New folder
+        </button>
+      )}
       {manage && <FolderManager ix={ix} onClose={() => setManage(false)} />}
     </div>
   );

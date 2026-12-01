@@ -54,8 +54,9 @@ export function FolderTabs({ ix, value, onChange, unread }: { ix: PrefIndex; val
           );
         })}
       </ScrollView>
-      <Pressable onPress={() => setManage(true)} hitSlop={8} accessibilityLabel="Chat folders" style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
-        <Ionicons name={ix.folders.length ? "options-outline" : "folder-open-outline"} size={19} color={c.muted} />
+      <Pressable onPress={() => setManage(true)} hitSlop={8} accessibilityLabel="Chat folders" style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 14, paddingVertical: 8 }}>
+        <Ionicons name={ix.folders.length ? "options-outline" : "folder-open-outline"} size={19} color={ix.folders.length ? c.muted : c.accent} />
+        {!ix.folders.length && <T size={13} weight="600" color={c.accent}>New folder</T>}
       </Pressable>
       <FolderManager ix={ix} open={manage} onClose={() => setManage(false)} />
     </View>
