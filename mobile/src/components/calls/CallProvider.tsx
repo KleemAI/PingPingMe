@@ -72,6 +72,12 @@ async function askPermissions(video: boolean): Promise<{ ok: boolean; video: boo
 /** How long the server rings a call (CALL_RING_SECONDS, 45 s by default). */
 const RING_MS = 45_000;
 
+/** The phone-style "Incoming call" notification (Android app build; nothing in Expo Go), for the ring time left. */
+function showCallNotice(c: CallView) {
+  const left = Math.min(RING_MS, c.createdAt + RING_MS - Date.now());
+  try { CallNotify?.show?.(c.id, c.media, c.kind === "group" ? `${c.createdBy.name} · ${c.groupName ?? "Group"}` : c.createdBy.name, left); } catch { /* older build */ }
+}
+
 export function CallProvider({ children }: { children: React.ReactNode }) {
   const { api, token, state, toast } = useStore();
   const me = (state as { me?: { id: string; role?: string } } | null)?.me;
@@ -117,6 +123,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     // already ringing or in a call: the second caller hears "busy" instead of waiting
     if (cur || inc) { calls.decline(call.id).catch(() => {}); return; }
     putIncoming(call);
+    // heard on the socket with the app in the background (e.g. the phone was just locked): the overlay isn't seen, so
+    // ring with the phone-style notification too (also when the push is late or never comes)
+    if (AppState.currentState !== "active") showCallNotice(call);
   }, [calls, putIncoming]);
 
   const changed = useCallback((call: CallView) => {
@@ -200,10 +209,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const sub = AppState.addEventListener("change", (s) => {
       // left the app while its incoming screen rang: the phone-style notification rings on in the background
       const inc = incomingRef.current;
-      if (s === "background" && inc && !currentRef.current) {
-        const left = Math.min(RING_MS, inc.createdAt + RING_MS - Date.now());
-        try { CallNotify?.show?.(inc.id, inc.media, inc.kind === "group" ? `${inc.createdBy.name} · ${inc.groupName ?? "Group"}` : inc.createdBy.name, left); } catch { /* older build */ }
-      }
+      if (s === "background" && inc && !currentRef.current) showCallNotice(inc);
       if (s !== "active") return;
       refreshActive();
       if (incomingRef.current) CallNotify?.cancel(incomingRef.current.id); // the overlay is on screen now
