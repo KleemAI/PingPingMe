@@ -164,9 +164,9 @@ function FolderPicker({ ix, chat, onDone }: { ix: PrefIndex; chat: ChatRef; onDo
     if (!n) return;
     const id = (await act("folder.save", { name: n }).catch(() => null)) as string | null;
     if (!id) return;
+    setName("");
     setLocal((l) => ({ ...l, [id]: true }));
     await act("chat.folder", { ...chat, folderId: id, on: true }, `Added to ${n}`).catch(() => setLocal((l) => ({ ...l, [id]: false })));
-    setName("");
   };
   return (
     <View style={{ gap: 12 }}>
