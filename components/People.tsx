@@ -21,7 +21,7 @@ import { useCalls } from "./calls/CallProvider";
 import { callLogText } from "@/lib/client/calls/format";
 import type { CallLog, ScheduledMessage } from "@/lib/types";
 import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
-import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
+import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { ALL, arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 
 /** Scheduled messages of a personal / group chat: the words (opened here if encrypted) and saving a change (sealed again). */
@@ -466,6 +466,8 @@ export default function People() {
   };
   const isBlocked = !!pmPerson && (!!chat?.blocked || blocked.some((p) => p.id === pmPerson.id));
   useEffect(() => setMenu(false), [open]);
+  // Pin chat / Add to folder… in the ⋮ menu (once the chat exists)
+  const chatOptions = useChatOptions(chat ? { kind: "pm", id: chat.id, name: chat.with.name, unread: chat.unread } : null);
 
   return (
     <div className="flex h-full min-h-0">
@@ -546,6 +548,7 @@ export default function People() {
                 {menu && (
                   <>
                     <div className="animate-pop absolute top-full right-0 z-30 mt-1 min-w-[190px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
+                      {chatOptions.items(() => setMenu(false))}
                       <button onClick={() => { setMenu(false); if (!pmPerson) return; if (isBlocked) unblock(pmPerson); else block(pmPerson); }}
                         className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-[var(--hover)] ${isBlocked ? "" : "text-[var(--danger)]"}`}>
                         <Ban size={15} /> {isBlocked ? "Unblock" : "Block"} {header.name}
@@ -554,6 +557,7 @@ export default function People() {
                   </>
                 )}
               </div>
+              {chatOptions.picker}
             </header>
             <MessageList messages={pmEdits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
               onCallClick={calls.available ? (m) => {
@@ -701,6 +705,10 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
     attachments: m.e2e ? filesOf(m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
     opened: m.opened, system: m.system, replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
   } as Message)), [group, meId, e2e.me]);
+  // ⋮: Pin chat / Add to folder… (yours only)
+  const [opts, setOpts] = useState(false);
+  const optRef = useClickAway<HTMLDivElement>(opts, () => setOpts(false));
+  const chatOptions = useChatOptions({ kind: "group", id: group.id, name: group.name, unread: group.unread });
   return (
     <>
       <header className="glass-bar @container flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
@@ -720,6 +728,15 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
         {e2e.enabled && <span title="End-to-end encrypted: only the members can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
         {group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
         <button onClick={openInfo} title="Group info" aria-label="Group info" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><Info size={19} /></button>
+        <div ref={optRef} className="relative">
+          <button onClick={() => setOpts((x) => !x)} title="More" aria-label="More" aria-expanded={opts} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MoreVertical size={19} /></button>
+          {opts && (
+            <div className="animate-pop absolute top-full right-0 z-30 mt-1 min-w-[190px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
+              {chatOptions.items(() => setOpts(false))}
+            </div>
+          )}
+        </div>
+        {chatOptions.picker}
       </header>
       <GroupCallBanner groupId={group.id} />
       <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}

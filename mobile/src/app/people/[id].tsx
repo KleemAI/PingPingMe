@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useClearUnreadMark } from "@/components/ChatFolders";
+import { ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -142,6 +142,7 @@ export default function PersonalChatScreen() {
       </KeyboardAvoidingView>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={person?.name ?? ""}>
+        <ChatOptionButtons chat={chat ? { kind: "pm", id: chat.id } : null} />
         {blocked
           ? <Button variant="outline" icon="checkmark-circle-outline" title={`Unblock ${person?.name ?? ""}`} onPress={unblock} />
           : <Button variant="danger" icon="ban-outline" title={`Block ${person?.name ?? ""}`} onPress={block} />}

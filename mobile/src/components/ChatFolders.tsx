@@ -132,6 +132,24 @@ export function ChatActions({ chat, ix, folder, onClose }: { chat: MenuChat | nu
   );
 }
 
+/** Pin chat / Add to folder… for a chat's ⋮ sheet (the folder picker opens in its place). */
+export function ChatOptionButtons({ chat }: { chat: ChatRef | null }) {
+  const { act } = useStore();
+  const ix = useChatPrefs();
+  const [picking, setPicking] = useState(false);
+  if (!chat) return null;
+  if (picking) return <FolderPicker ix={ix} chat={chat} onDone={() => setPicking(false)} />;
+  const pinned = isPinned(ix, chat);
+  const inFolders = ix.get(chat)?.folders?.length ?? 0;
+  return (
+    <>
+      <Button variant="outline" icon={pinned ? "pin-outline" : "pin"} title={pinned ? "Unpin chat" : "Pin chat"}
+        onPress={() => act("chat.pin", { ...chat, on: !pinned }, pinned ? "Unpinned" : "Pinned").catch(() => {})} />
+      <Button variant="outline" icon="folder-open-outline" title={inFolders ? `Folders (${inFolders})…` : "Add to folder…"} onPress={() => setPicking(true)} />
+    </>
+  );
+}
+
 /** Tick the folders a chat is in, or make a new folder for it. */
 function FolderPicker({ ix, chat, onDone }: { ix: PrefIndex; chat: ChatRef; onDone: () => void }) {
   const { c } = useTheme();

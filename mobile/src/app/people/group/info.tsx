@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChatOptionButtons } from "@/components/ChatFolders";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -100,6 +101,7 @@ export default function GroupInfo() {
           )}
         </Card>
 
+        <ChatOptionButtons chat={{ kind: "group", id: group.id }} />
         <Button variant="danger" icon="log-out-outline" title="Leave group" onPress={async () => {
           if (!(await ask(`Leave "${group.name}"?`, "Leave"))) return;
           act("group.leave", { groupId: group.id }, "You left the group").then(() => { reload(); router.dismissTo("/people"); }).catch(() => {});

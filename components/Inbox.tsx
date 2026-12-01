@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
 import { ForwardDialog, GroupView, NewGroup, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
-import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
+import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { useE2E } from "@/lib/client/e2e";
 import { NewCommunity } from "./Community";
@@ -411,6 +411,8 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
   const { block, unblock } = useContactBlock();
   const [menu, setMenu] = useState(false);
   const menuRef = useClickAway<HTMLDivElement>(menu, () => setMenu(false));
+  // Pin chat / Add to folder… (yours only)
+  const chatOptions = useChatOptions({ kind: "conv", id: conv.id, name: co?.name ?? ct.name, unread: conv.unread });
   // WhatsApp-style tools: reply, forward (to personal chats / groups), star (only for you), pin (for the team, at most 50)
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
@@ -449,6 +451,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
             {menu && (
               <>
                 <div className="animate-pop absolute top-full right-0 z-30 mt-1 min-w-[200px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
+                  {chatOptions.items(() => setMenu(false))}
                   <button onClick={() => { setMenu(false); if (blocked) unblock(ct); else block(ct); }}
                     className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-[var(--hover)] ${blocked ? "" : "text-[var(--danger)]"}`}>
                     <Ban size={15} /> {blocked ? "Unblock" : "Block"} {ct.name}
@@ -457,6 +460,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
               </>
             )}
           </div>
+          {chatOptions.picker}
           <button onClick={() => setDetails(!details)} title="Details" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--active)]">{details ? <PanelRightClose size={19} /> : <PanelRightOpen size={19} />}</button>
         </header>
         <MessageList

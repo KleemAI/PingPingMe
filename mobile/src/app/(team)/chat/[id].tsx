@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useClearUnreadMark } from "@/components/ChatFolders";
+import { ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
 import { KeyboardAvoidingView, Pressable, View, useWindowDimensions } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -130,6 +130,7 @@ export default function Chat() {
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={co ? `${co.name} · ${ct.name}` : ct.name}>
         <Button variant="outline" icon="information-circle-outline" title="Contact details" onPress={openInfo} />
+        <ChatOptionButtons chat={{ kind: "conv", id: conv.id }} />
         {blocked
           ? <>
               <T muted size={12.5}>Blocked{blockedBy ? ` by ${blockedBy.name}` : ""} · {relative(ct.blockedAt!)}. Messages they sent while blocked stay hidden.</T>

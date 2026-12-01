@@ -145,6 +145,35 @@ export function ChatMenu({ at, ix, folder, onClose }: { at: MenuAt; ix: PrefInde
   );
 }
 
+/**
+ * Pin chat / Add to folder… for the ⋮ menu at the top of an open chat. `items(close)` goes inside the dropdown;
+ * `picker` (the folder picker) must be rendered outside it, so it stays open after the dropdown closes.
+ */
+export function useChatOptions(chat: MenuChat | null) {
+  const { act } = useStore();
+  const ix = useChatPrefs();
+  const [pick, setPick] = useState(false);
+  const cls = "flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-[var(--hover)]";
+  const items = (close: () => void) => {
+    if (!chat) return null;
+    const ref = { kind: chat.kind, id: chat.id };
+    const pinned = isPinned(ix, ref);
+    const inFolders = ix.get(ref)?.folders?.length ?? 0;
+    return (
+      <>
+        <button onClick={() => { close(); act("chat.pin", { ...ref, on: !pinned }, pinned ? "Unpinned" : "Pinned").catch(() => {}); }} className={cls}>
+          {pinned ? <PinOff size={15} /> : <Pin size={15} />} {pinned ? "Unpin chat" : "Pin chat"}
+        </button>
+        <button onClick={() => { close(); setPick(true); }} className={cls}>
+          <FolderInput size={15} /> {inFolders ? `Folders (${inFolders})…` : "Add to folder…"}
+        </button>
+      </>
+    );
+  };
+  const picker = pick && chat ? <FolderPicker ix={ix} chat={chat} onClose={() => setPick(false)} /> : null;
+  return { items, picker };
+}
+
 /** "Add to folder…": tick the folders this chat is in, or make a new one for it. */
 function FolderPicker({ ix, chat, onClose }: { ix: PrefIndex; chat: MenuChat; onClose: () => void }) {
   const { act } = useStore();
