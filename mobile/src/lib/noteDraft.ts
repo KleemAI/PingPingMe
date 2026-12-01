@@ -2,13 +2,23 @@
  * Hand-over between the task screen and the full-screen note editor: the task screen puts the note here and opens
  * /task/note; the editor writes the result back and goes back; the task screen picks it up when it's shown again.
  */
-type Draft = { html: string; readOnly: boolean; title: string; result?: string };
+type Draft = {
+  html: string; readOnly: boolean; title: string; result?: string;
+  /** shown while the page is empty (default "Write your note…") */
+  placeholder?: string;
+  /** called with every change (an Office document saves itself this way) */
+  onChange?: (html: string) => void;
+};
 let draft: Draft = { html: "", readOnly: false, title: "" };
 
 export const noteDraft = {
   open(d: Omit<Draft, "result">) { draft = { ...d }; },
   get: () => draft,
-  finish(html: string) { draft = { ...draft, result: html }; },
+  finish(html: string) {
+    const changed = html !== (draft.result ?? draft.html);
+    draft = { ...draft, result: html };
+    if (changed) draft.onChange?.(html);
+  },
   /** the edited note, once (undefined when nothing came back) */
   take() { const r = draft.result; draft = { ...draft, result: undefined }; return r; },
 };

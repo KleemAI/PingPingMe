@@ -57,6 +57,8 @@ function Root() {
         <Stack.Screen name="task/[id]" options={{ title: "New Task" }} />
         <Stack.Screen name="task/batch" options={{ title: "Add in Batch Mode" }} />
         <Stack.Screen name="task/note" options={{ title: "Note" }} />
+        <Stack.Screen name="office/index" options={{ title: "Office" }} />
+        <Stack.Screen name="office/[id]" options={{ title: "Spreadsheet" }} />
       </Stack>
       <Toasts />
       <NewOrderAlert />

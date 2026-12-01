@@ -22,7 +22,7 @@ import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import type { NextFunction, Request, Response } from "express";
+import { json, type NextFunction, type Request, type Response } from "express";
 import { AppModule } from "./app.module";
 import { env } from "./config/env";
 import { clientIp } from "./security/client-ip";
@@ -55,7 +55,11 @@ async function bootstrap() {
     res.status(429).json({ error: "Too many requests from your network — please slow down and try again in a minute.", statusCode: 429 });
   });
   app.setGlobalPrefix("api/v1");
+  // Office files: a spreadsheet can be a few MB of JSON (the cap per file is in office.service.ts)
+  app.use("/api/v1/office", json({ limit: "5mb" }));
   app.useBodyParser("json", { limit: "1mb" });
+  // the Office editor pages the apps show (built from office-editor/ into public/office)
+  app.useStaticAssets(join(__dirname, "..", "public", "office"), { prefix: "/office/", maxAge: "1h" });
   app.disable("x-powered-by");
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader("X-Content-Type-Options", "nosniff");

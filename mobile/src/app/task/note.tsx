@@ -47,7 +47,7 @@ export default function NoteEditor() {
     html: noteEditorHtml(
       { bg: c.card, text: c.text, muted: c.muted, accent: c.accent, accentSoft: c.accentSoft, accentStrong: c.accentStrong, border: c.border, card2: c.card2 },
       {
-        editable, placeholder: editable ? "Write your note…" : "No note", html: htmlRef.current,
+        editable, placeholder: editable ? d.placeholder ?? "Write your note…" : "No note", html: htmlRef.current,
         fileBase: `${server.replace(/\/$/, "")}/api/v1/files/{id}?access_token=${encodeURIComponent(token ?? "")}`,
       },
     ),

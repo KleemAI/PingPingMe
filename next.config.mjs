@@ -18,7 +18,11 @@ const nextConfig = {
     if (!API_URL) return [];
     return {
       // beforeFiles: the backend wins over the built-in app/api routes
-      beforeFiles: [{ source: "/api/:path*", destination: `${API_URL}/api/:path*` }],
+      beforeFiles: [
+        { source: "/api/:path*", destination: `${API_URL}/api/:path*` },
+        // the Office editor pages (spreadsheet), served by the backend
+        { source: "/office/:path*", destination: `${API_URL}/office/:path*` },
+      ],
     };
   },
 };

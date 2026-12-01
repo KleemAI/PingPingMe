@@ -1,0 +1,16 @@
+{
+  "name": "office-editor",
+  "private": true,
+  "description": "The spreadsheet editor page the apps show for Office files (Univer). Built into backend/public/office.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@univerjs/presets": "1.6.2",
+    "@univerjs/preset-sheets-core": "1.6.2",
+    "esbuild": "0.25.12",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "rxjs": "7.8.2"
+  }
+}
