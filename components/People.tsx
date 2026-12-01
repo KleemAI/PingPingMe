@@ -19,7 +19,24 @@ import { ask } from "@/components/Confirm";
 import { CallHeaderButtons, GroupCallBanner } from "./calls/CallButtons";
 import { useCalls } from "./calls/CallProvider";
 import { callLogText } from "@/lib/client/calls/format";
-import type { CallLog } from "@/lib/types";
+import type { CallLog, ScheduledMessage } from "@/lib/types";
+import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
+
+/** Scheduled messages of a personal / group chat: the words (opened here if encrypted) and saving a change (sealed again). */
+function scheduledHelpers(e2e: ReturnType<typeof useE2E>, act: ReturnType<typeof useStore>["act"]) {
+  const textOf = (s: ScheduledMessage) => (s.e2e ? openMessage(s.id, s.e2e, e2e.me)?.text ?? null : s.text);
+  const onSave = async (s: ScheduledMessage, change: { text?: string; sendAt?: number; repeat?: number[] | null }) => {
+    const payload: Record<string, unknown> = { id: s.id, ...repeatEditPayload(change.repeat) };
+    if (change.sendAt !== undefined) payload.sendAt = change.sendAt;
+    if (change.text !== undefined) {
+      // an encrypted one gets a new envelope with the same files, a plain one stays plain
+      if (s.e2e) Object.assign(payload, await sealFor(e2e, change.text, filesOf(openMessage(s.id, s.e2e, e2e.me), s.attachments)));
+      else payload.text = change.text;
+    }
+    await act("scheduled.edit", payload, editToast(change, s));
+  };
+  return { textOf, onSave };
+}
 
 /**
  * What to send: encrypted ({ e2e }) when the chat is encrypted, else plain ({ text }). Files uploaded encrypted can
@@ -422,6 +439,14 @@ export default function People() {
     : null;
   // you blocked the person in the open personal chat
   const pmPerson = open?.kind === "pm" ? open.person : null;
+  // scheduled messages in this chat (yours only)
+  const pmScheduled = useScheduled("pm", pmPerson?.id);
+  const pmSchedTools = scheduledHelpers(e2e, act);
+  const schedulePm = async (text: string, attachments: Attachment[], sendAt: number, viewOnce?: boolean, repeat?: number[]) => {
+    if (!pmPerson) return;
+    const sealed = await sealFor(e2e, text, attachments).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
+    await act("scheduled.create", { kind: "pm", targetId: pmPerson.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, sendAt, ...repeatPayload({ repeat }) }, scheduledToast(sendAt, repeat));
+  };
   const isBlocked = !!pmPerson && (!!chat?.blocked || blocked.some((p) => p.id === pmPerson.id));
   useEffect(() => setMenu(false), [open]);
 
@@ -515,6 +540,7 @@ export default function People() {
                 if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }
                 void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media);
               } : undefined} />
+            {!isBlocked && <ScheduledBar items={pmScheduled.items} textOf={pmSchedTools.textOf} onSave={pmSchedTools.onSave} />}
             <Composer
               allowViewOnce
               replyTo={replyTo}
@@ -526,6 +552,7 @@ export default function People() {
               encrypt={e2e.enabled}
               modes={[{ id: "pm", kind: "customer", label: "Message", hint: e2e.enabled ? `🔒 End-to-end encrypted — only ${header.name.split(" ")[0]} and you can read it` : `Only ${header.name.split(" ")[0]} and you can see this chat` }]}
               onSend={(_m, text, attachments, opts) => sendPm(text, attachments, opts?.viewOnce)}
+              onSchedule={(_m, text, attachments, sendAt, opts) => schedulePm(text, attachments, sendAt, opts?.viewOnce, opts?.repeat)}
             />
           </>
         )}
@@ -616,7 +643,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
   communities?: Community[]; groups?: GroupChat[]; onOpenGroup?: (id: string) => void;
   starred?: Set<string>;
 }) {
-  const { act } = useStore();
+  const { act, toast } = useStore();
   const calls = useCalls();
   const { refreshActive } = calls;
   const [replyTo, setReplyTo] = useState<Message | null>(null);
@@ -639,6 +666,8 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
   // a large group is not end-to-end encrypted: no device-key fetch, messages go plain
   const memberIds = useMemo(() => (large ? [] : group.members.map((m) => m.id)), [large, group.members]);
   const e2e = useE2E(meId, memberIds);
+  const scheduled = useScheduled("group", group.id);
+  const schedTools = scheduledHelpers(e2e, act);
   const community = communities.find((c) => c.id === group.communityId) ?? null;
   const openInfo = () => (group.announcement && community ? setShowCommunity(true) : setInfo(true));
   useEffect(() => {
@@ -673,12 +702,18 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
       <GroupCallBanner groupId={group.id} />
       <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
         onCallClick={liveCall ? () => { void calls.joinGroup(liveCall.id); } : undefined} />
+      {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={schedTools.textOf} onSave={schedTools.onSave} />}
       <Composer
         allowViewOnce
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
         editing={editing}
         onCancelEdit={() => setEditing(null)}
+        onSchedule={async (_m, text, attachments, sendAt, opts) => {
+          // like schedulePm: say why it wasn't scheduled (the Composer only puts the words back)
+          const sealed = await sealFor(e2e, text, attachments).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
+          await act("scheduled.create", { kind: "group", targetId: group.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat));
+        }}
         disabled={group.canSend === false ? "Only community admins can send messages" : undefined}
         encrypt={e2e.enabled}
         modes={[{ id: "group", kind: "customer", label: "Message", hint: large ? LARGE_GROUP_TEXT : e2e.enabled ? `🔒 End-to-end encrypted — only members of ${group.name} can read it` : `Everyone in ${group.name} sees this` }]}

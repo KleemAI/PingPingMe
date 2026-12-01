@@ -13,6 +13,7 @@ import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
 import { usePersonalChats } from "@/lib/people";
 import type { Message } from "@/lib/types";
 import { CallHeaderButtons } from "@/components/calls/CallButtons";
+import { ScheduledBar, plainSave, repeatPayload, scheduledToast, useScheduled } from "@/components/Scheduled";
 
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -28,6 +29,7 @@ export default function Chat() {
   const [editing, setEditing] = useState<Message | null>(null);
   const edits = usePendingEdits();
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
+  const scheduled = useScheduled("conv", conv ? conv.id : null);
   const tools = useMessageTools({
     starred, pinned: conv?.pinned, canPin: true, reload, onReply: (m) => { setEditing(null); setReplyTo(m); }, onForward: setForwarding, meId: me?.id,
     // Delete for me: any message. Edit (50 minutes) / delete for everyone: your own notes and app / web-chat replies
@@ -92,6 +94,7 @@ export default function Chat() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")}
           onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} tools={tools} />
+        {!blocked && <ScheduledBar items={scheduled.items} textOf={(s) => s.text} onSave={plainSave(act)} />}
         <Composer
           disabled={blocked ? `${ct.name} is blocked. Tap to unblock.` : undefined}
           onDisabledPress={blocked ? unblock : undefined}
@@ -118,6 +121,8 @@ export default function Chat() {
             await act("conv.send", { conversationId: conv.id, audience: mode, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce, replyTo: quote });
             setReplyTo(null);
           }}
+          onSchedule={(mode, text, att, sendAt, opts) => act("scheduled.create", { kind: "conv", targetId: conv.id, audience: mode, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) },
+            `${mode === "internal" ? "Note" : "Reply"} ${scheduledToast(sendAt, opts?.repeat).replace(/^Scheduled/, "scheduled")}`)}
         />
       </KeyboardAvoidingView>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />

@@ -13,6 +13,7 @@ import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
 import { CallHeaderButtons, GroupCallBanner } from "@/components/calls/CallButtons";
 import { useCalls } from "@/components/calls/CallProvider";
+import { ScheduledBar, repeatPayload, scheduledE2E, scheduledToast, useScheduled } from "@/components/Scheduled";
 
 /** A group chat. Tap the title for group info (members, add / remove, admins, rename, leave). */
 export default function GroupChatScreen() {
@@ -45,6 +46,8 @@ export default function GroupChatScreen() {
   // a large group (over 1,000) is not end-to-end encrypted: no device keys, messages go as plain text
   const large = !!group?.large;
   const e2e = useE2E(me?.id, large ? [] : group?.members.map((m) => m.id) ?? []);
+  const scheduled = useScheduled("group", group ? group.id : null);
+  const sched = scheduledE2E(e2e, act);
   const messages: Message[] = useMemo(() => (group?.messages ?? []).map((m) => ({
     id: m.id, audience: "customer", direction: m.authorId === me?.id ? "out" : "in", authorId: m.authorId, authorName: m.authorName,
     text: msgText(m, e2e.me), attachments: m.e2e ? filesOf(openMessage(m.id, m.e2e, e2e.me), m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
@@ -88,6 +91,7 @@ export default function GroupChatScreen() {
         )}
         <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
           onCallPress={liveCall ? () => joinGroup(liveCall.id) : undefined} />
+        {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         <Composer
           allowViewOnce
           replyTo={replyTo}
@@ -113,6 +117,10 @@ export default function GroupChatScreen() {
             await act("group.send", { groupId: group.id, ...sealed, plain: "text" in sealed || undefined, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, replyTo: replyTo?.id });
             setReplyTo(null);
             await reload();
+          }}
+          onSchedule={async (_m, text, attachments, sendAt, opts) => {
+            const sealed = await e2e.sealFor(text, attachments);
+            await act("scheduled.create", { kind: "group", targetId: group.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat));
           }}
         />
       </KeyboardAvoidingView>

@@ -42,7 +42,7 @@ function looksLike(mime: string, b: Buffer) {
 }
 
 /** Tables whose rows list files in an `attachments` jsonb array. */
-const USED_IN = ["personal_messages", "group_messages", "messages", "case_evidence", "p2p_messages"];
+const USED_IN = ["personal_messages", "group_messages", "messages", "case_evidence", "p2p_messages", "scheduled_messages"];
 
 @Injectable()
 export class FilesService {
@@ -253,6 +253,23 @@ export class FilesService {
          RETURNING name, size, mime`, [id, tx.user.id, new Date(), fid]);
       if (!row) throw notFound("Attachment (file missing)");
       out.push({ id, name: row.name, size: Number(row.size), mime: row.mime });
+    }
+    return out;
+  }
+
+  /**
+   * A fresh copy of each of these files for the signed-in user (a repeating scheduled message: one per send, so each
+   * message's disappearing / view-once rules apply to its own file). Only files they uploaded; a missing one is kept as is.
+   */
+  async ownCopies(tx: Tx, files: Attachment[]): Promise<Attachment[]> {
+    const out: Attachment[] = [];
+    for (const a of files) {
+      const id = newId("f");
+      const [row]: unknown[] = await tx.em.query(
+        `INSERT INTO files (id, name, size, mime, data, uploaded_by, at)
+         SELECT $1, name, size, mime, data, uploaded_by, $2 FROM files WHERE id = $3 AND uploaded_by = $4 AND data IS NOT NULL
+         RETURNING id`, [id, new Date(), a.id, tx.user.id]);
+      out.push(row ? { ...a, id } : a);
     }
     return out;
   }

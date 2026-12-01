@@ -5,12 +5,14 @@ import { useStore } from "@/lib/client/store";
 import type { CustomerState } from "@/lib/types";
 import { Composer, DisappearingPicker, MessageList, disappearLabel } from "@/components/Thread";
 import { Avatar } from "@/components/ui";
+import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "@/components/Scheduled";
 
 /** The customer's chat with our team (text, photos, videos, documents, voice notes). It lands in the team's Customer inbox. */
 export default function CustomerChat() {
   const { state, act } = useStore();
   const cs = state as CustomerState;
   const b = cs.business;
+  const scheduled = useScheduled("chat", "");
   return (
     <div className="flex h-full flex-col">
       <header className="flex shrink-0 items-center gap-3 glass-bar border-b border-[var(--border)] px-4 py-2.5">
@@ -27,10 +29,13 @@ export default function CustomerChat() {
       </header>
       {/* "in" = from the customer to us → their own messages on the right */}
       <MessageList messages={cs.messages} side={(m) => (m.direction === "in" ? "right" : "left")} />
+      <ScheduledBar items={scheduled.items} textOf={(s) => s.text}
+        onSave={(s, { repeat, ...c }) => act("scheduled.edit", { id: s.id, ...c, ...repeatEditPayload(repeat) }, editToast({ ...c, repeat }, s))} />
       <Composer
         modes={[{ id: "customer", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
         allowViewOnce
         onSend={(_m, text, attachments, opts) => act("chat.send", { text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce })}
+        onSchedule={(_m, text, attachments, sendAt, opts) => act("scheduled.create", { kind: "chat", text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat))}
       />
     </div>
   );

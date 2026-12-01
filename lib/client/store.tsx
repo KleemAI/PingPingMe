@@ -37,6 +37,13 @@ type Ctx = {
 
 const StoreCtx = createContext<Ctx | null>(null);
 
+/**
+ * Scheduled messages changed here (scheduled, edited, cancelled, sent now): the lists (useScheduled) re-read at once
+ * instead of waiting for the whole app state to reload first.
+ */
+const scheduledListeners = new Set<() => void>();
+export function onScheduledChange(fn: () => void) { scheduledListeners.add(fn); return () => { scheduledListeners.delete(fn); }; }
+
 /** Where each kind of account belongs. */
 const HOME: Record<AppState["scope"], string> = { team: "/", reseller: "/portal", customer: "/c/products" };
 
@@ -63,7 +70,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       return; // offline / server restarting — keep showing the last data
     }
     if (res.status === 401 || res.status === 403) {
-      router.replace("/login");
+      if (!signingOut) router.replace("/login");
       return;
     }
     if (!res.ok) return;
@@ -95,7 +102,9 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       socket.on("call:update", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "update", call: p.call }); });
       socket.on("call:ended", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "ended", call: p.call }); });
       socket.on("disconnect", () => { live = false; });
-      socket.on("auth_error", () => router.replace("/login"));
+      // (also sent when you sign out here: logout() is already going to /login — a second, client-side navigation would
+      // be cut off by it and show "Failed to fetch RSC payload")
+      socket.on("auth_error", () => { if (!signingOut) router.replace("/login"); });
     }
     let tick = 0;
     const id = setInterval(() => {
@@ -122,7 +131,11 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
         throw new Error(data.error);
       }
       if (okText) toast(okText);
-      await refresh();
+      if (type.startsWith("scheduled.")) {
+        // nothing on screen waits for the whole app state here: answer now, reload it in the background
+        for (const fn of scheduledListeners) fn();
+        void refresh();
+      } else await refresh();
       // pick up async delivery receipts shortly after sending
       setTimeout(refresh, 1800);
       return data.result;
@@ -172,7 +185,11 @@ export function useReseller() {
   return { ...s, rs: s.state as ResellerState | null };
 }
 
+/** set by logout(): the page is about to load /login itself, so live updates must not navigate there too */
+let signingOut = false;
+
 export async function logout() {
+  signingOut = true;
   await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-  window.location.href = "/login";
+  window.location.replace("/login");
 }

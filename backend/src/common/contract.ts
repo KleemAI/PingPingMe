@@ -562,6 +562,23 @@ export type PersonalChat = { id: string; with: Person; lastMessageAt: number; un
 export type PeoplePayload = { chats: PersonalChat[]; groups: GroupChat[]; communities: Community[]; blocked: Person[]; starred?: StarredMessage[] };
 /** A message you starred (only you see your stars). Find it in `chats` / `groups` by chatId + messageId. */
 export type StarredMessage = { messageId: string; kind: "pm" | "group" | "conv"; chatId: string; starredAt: number };
+/**
+ * A message written now and sent by the server later ("schedule send"). Only its author sees it until it goes out;
+ * then it is an ordinary message in the chat. kind: pm (target = the other person's user id), group (group id),
+ * conv (team: inbox conversation id), chat (customer: their own chat with our team, no target).
+ */
+export type ScheduledKind = "pm" | "group" | "conv" | "chat";
+export type ScheduledMessage = {
+  id: string; kind: ScheduledKind; targetId: string; text: string; e2e?: E2EEnvelope; attachments: Attachment[];
+  viewOnce?: boolean; audience?: "customer" | "internal"; sendAt: number; state: "scheduled" | "failed"; error?: string;
+  createdAt: number; editedAt?: number;
+  /**
+   * Repeats: weekdays 0 = Sun … 6 = Sat (sorted, 1–7 of them; all 7 = every day), at the same wall-clock time in `tz`
+   * (an IANA zone, e.g. "Asia/Kolkata"). After each send it stays "scheduled" with sendAt moved to the next one.
+   * Absent = sends once.
+   */
+  repeat?: number[]; tz?: string;
+};
 
 /** Group chats. `messages` start from when you joined; view-once files show only until you opened them. */
 export type GroupMember = Person & { admin: boolean };

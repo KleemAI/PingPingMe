@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCheck, Clock3, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
+import { Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
 import { dayDivider, time } from "@/lib/format";
 import { AttachmentChip, useClickAway } from "./ui";
@@ -11,6 +11,7 @@ import { VoiceRecorder } from "./VoiceRecorder";
 import { CallLogRow } from "./calls/CallButtons";
 import { EmojiPanel, FormatBar, RichText, isBare } from "./RichText";
 import { MAX_MESSAGE, plain, wrapSelection } from "@/lib/chatFormat";
+import { SchedulePicker, repeatBlocked } from "./Scheduled";
 
 export function Ticks({ m }: { m: Message }) {
   if (m.status === "queued") return <Clock3 size={12} className="text-[var(--muted)]" />;
@@ -468,9 +469,11 @@ const MODE_STYLE = {
 };
 
 /** Composer that makes the recipient explicit BEFORE sending (brief: communication clarity). */
-export function Composer({ modes, onSend, savedReplies = [], disabled, onDisabledClick, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit }: {
+export function Composer({ modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledClick, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit }: {
   modes: ComposerMode[];
   onSend: (modeId: string, text: string, attachments: Attachment[], opts?: { viewOnce?: boolean }) => Promise<unknown>;
+  /** "Schedule send": shows a clock button next to Send (right-click Send works too); the server sends it at `sendAt` */
+  onSchedule?: (modeId: string, text: string, attachments: Attachment[], sendAt: number, opts?: { viewOnce?: boolean; repeat?: number[] }) => Promise<unknown>;
   savedReplies?: SavedReply[];
   disabled?: string;
   /** makes the disabled bar a button (e.g. "Tap to unblock") */
@@ -567,6 +570,32 @@ export function Composer({ modes, onSend, savedReplies = [], disabled, onDisable
     const r = wrapSelection(text, el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length, mark);
     setText(r.text);
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(r.cursor, r.cursor); });
+  };
+  // schedule send: the same message, sent by the server later (not while editing a sent message)
+  const [scheduling, setScheduling] = useState(false);
+  /** what the box holds right now (read when a schedule comes back refused, after this render's values went stale) */
+  const live = useRef({ text, files, editing: !!editing });
+  live.current = { text, files, editing: !!editing };
+  /** the clock button / right-click on Send: an empty box gets a hint instead of nothing happening */
+  const openSchedule = () => {
+    if (uploading) { toast("Wait for the file to finish uploading", "error"); return; }
+    if (!canSend) { toast("Type a message first, then pick when to send it", "error"); box.current?.focus(); return; }
+    setScheduling(true);
+  };
+  const schedule = async (sendAt: number, repeat?: number[]) => {
+    if (!onSchedule) return;
+    // the picker closes and the box empties right away; the server answers in the background ("Scheduled for …").
+    // If it refuses, the whole message comes back (words, files, view-once, reply/note mode) — but only into a box that
+    // is still empty and not editing a sent message, so it never mixes with something typed meanwhile (the error toast
+    // says it wasn't scheduled either way)
+    const draft = { text, files, viewOnce, modeId: mode.id };
+    setText(""); setFiles([]); setViewOnce(false); setShowSaved(false);
+    const opts = { ...(viewOnceOk && draft.viewOnce ? { viewOnce: true } : {}), ...(repeat?.length ? { repeat } : {}) };
+    void onSchedule(draft.modeId, draft.text.trim(), draft.files, sendAt, Object.keys(opts).length ? opts : undefined).catch(() => {
+      const now = live.current;
+      if (now.editing || now.text.trim() || now.files.length) return;
+      setText(draft.text); setFiles(draft.files); setViewOnce(draft.viewOnce); setModeId(draft.modeId);
+    });
   };
   const sendSticker = async (sticker: string) => {
     if (busy) return;
@@ -683,11 +712,20 @@ export function Composer({ modes, onSend, savedReplies = [], disabled, onDisable
           {savedReplies.length > 0 && <button onClick={() => setShowSaved((s) => !s)} title="Saved replies" className="p-2 text-[var(--muted)] hover:text-[var(--text)]"><Zap size={18} /></button>}
           {mode.kind !== "internal" && !editing && <VoiceRecorder onRecorded={addFile} disabled={uploading} />}
         </div>
-        <button onClick={send} disabled={!canSend || busy || uploading} title="Send"
+        {onSchedule && !editing && (
+          <button type="button" onClick={openSchedule} disabled={busy} title="Schedule message" aria-label="Schedule message"
+            className="flex h-[42px] w-[36px] shrink-0 items-center justify-center rounded-full text-[var(--muted)] transition hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-40">
+            <CalendarClock size={19} />
+          </button>
+        )}
+        <button onClick={send} disabled={!canSend || busy || uploading} title={onSchedule && !editing ? "Send (right-click to schedule)" : "Send"}
+          onContextMenu={onSchedule && !editing ? (e) => { e.preventDefault(); openSchedule(); } : undefined}
           className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${st.btn}`}>
           {busy ? <Loader2 size={18} className="animate-spin" /> : mode.kind === "internal" ? <StickyNote size={18} /> : <SendHorizontal size={19} />}
         </button>
       </div>
+      {onSchedule && <SchedulePicker open={scheduling} onClose={() => setScheduling(false)} onPick={schedule}
+        repeatOff={repeatBlocked({ e2e: encrypt, viewOnce: viewOnceOk && viewOnce })} />}
     </div>
   );
 }

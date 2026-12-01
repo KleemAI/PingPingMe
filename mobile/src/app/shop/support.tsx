@@ -6,6 +6,7 @@ import { useCustomer } from "@/lib/store";
 import { useTeamChatSeen } from "@/lib/seen";
 import { Avatar, T } from "@/components/ui";
 import { Composer, DisappearingButton, MessageList, disappearLabel } from "@/components/Thread";
+import { ScheduledBar, plainSave, repeatPayload, scheduledToast, useScheduled } from "@/components/Scheduled";
 
 /** The customer's chat with our team: text, photos, videos, documents and voice notes. It lands in the team's Customer inbox. */
 export default function SupportChat() {
@@ -15,6 +16,7 @@ export default function SupportChat() {
   const count = cs.messages.length;
   useEffect(() => { markSeen(); }, [count, markSeen]); // open = read
   const b = cs.business;
+  const scheduled = useScheduled("chat", "");
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{
@@ -33,10 +35,12 @@ export default function SupportChat() {
           onChange={(v) => act("chat.disappearing", { seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />
         {/* "in" = from the customer to us → their own messages on the right */}
         <MessageList messages={cs.messages} side={(m) => (m.direction === "in" ? "right" : "left")} />
+        <ScheduledBar items={scheduled.items} textOf={(s) => s.text} onSave={plainSave(act)} />
         <Composer
           modes={[{ id: "customer", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
           allowViewOnce
           onSend={(_m, text, attachments, opts) => act("chat.send", { text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce })}
+          onSchedule={(_m, text, attachments, sendAt, opts) => act("scheduled.create", { kind: "chat", text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat))}
         />
       </KeyboardAvoidingView>
     </View>

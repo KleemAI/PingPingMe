@@ -14,6 +14,7 @@ import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
 import { CallHeaderButtons } from "@/components/calls/CallButtons";
 import { useCalls } from "@/components/calls/CallProvider";
+import { ScheduledBar, repeatPayload, scheduledE2E, scheduledToast, useScheduled } from "@/components/Scheduled";
 
 /** One personal chat (`id` = chat id, or "new" with the person found by search). */
 export default function PersonalChatScreen() {
@@ -53,6 +54,9 @@ export default function PersonalChatScreen() {
 
   // end-to-end encryption: on once both of you have a key
   const e2e = useE2E(me?.id, person ? [person.id] : []);
+  // your scheduled messages in this chat
+  const scheduled = useScheduled("pm", person?.id);
+  const sched = scheduledE2E(e2e, act);
   const messages: Message[] = useMemo(() => (chat?.messages ?? []).map((m) => {
     const mine = m.authorId === me?.id;
     return {
@@ -97,6 +101,7 @@ export default function PersonalChatScreen() {
           ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={c.muted} /></View> /* loading, not "no messages" */
           : <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? tools : undefined}
               onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio") : undefined} />}
+        {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         {person && (
           <Composer
             allowViewOnce
@@ -125,6 +130,10 @@ export default function PersonalChatScreen() {
               setReplyTo(null);
               setChatId(id);
               await reload();
+            }}
+            onSchedule={async (_m, text, attachments, sendAt, opts) => {
+              const sealed = await e2e.sealFor(text, attachments);
+              await act("scheduled.create", { kind: "pm", targetId: person.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat));
             }}
           />
         )}

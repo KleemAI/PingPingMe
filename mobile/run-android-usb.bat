@@ -86,5 +86,6 @@ echo    Tap a demo account (password demo123)
 echo.
 echo  Keep both windows open. Press r here to reload the app, Ctrl+C to stop.
 echo.
-call npx expo start --localhost --android --clear
+rem --go: open in Expo Go (the project also has expo-dev-client, which would otherwise look for a development build)
+call npx expo start --go --localhost --android --clear
 pause

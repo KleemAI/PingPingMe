@@ -15,6 +15,7 @@ import { MAX_MESSAGE, plain, wrapSelection } from "@/lib/chatFormat";
 import { useGlass } from "./p2p/glass";
 import { CallLogRow } from "./calls/CallButtons";
 import { callLogText } from "@/lib/calls/format";
+import { SchedulePicker, repeatBlocked } from "./Scheduled";
 
 export function Ticks({ m, size = 15 }: { m: Message; size?: number }) {
   const { c } = useTheme();
@@ -490,9 +491,11 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
 export type ComposerMode = { id: string; label: string; hint: string; kind: "customer" | "reseller" | "internal" };
 
 /** Composer that shows WHO will receive the message before sending. */
-export function Composer({ modes, onSend, savedReplies = [], disabled, onDisabledPress, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit }: {
+export function Composer({ modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledPress, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit }: {
   modes: ComposerMode[];
   onSend: (modeId: string, text: string, attachments: Attachment[], opts?: { viewOnce?: boolean }) => Promise<unknown>;
+  /** "Schedule send": long-press Send (or the clock button) to pick a date and time; the server sends it then */
+  onSchedule?: (modeId: string, text: string, attachments: Attachment[], sendAt: number, opts?: { viewOnce?: boolean; repeat?: number[] }) => Promise<unknown>;
   savedReplies?: SavedReply[];
   disabled?: string;
   /** makes the disabled bar tappable (e.g. "Tap to unblock") */
@@ -556,6 +559,11 @@ export function Composer({ modes, onSend, savedReplies = [], disabled, onDisable
     }
   }, [editing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [scheduling, setScheduling] = useState(false);
+  /** what the box holds right now (read when a schedule comes back refused, after this render's values went stale) */
+  const live = useRef({ text, files, editing: !!editing });
+  live.current = { text, files, editing: !!editing };
+
   const slash = text.startsWith("/") ? text.slice(1).toLowerCase() : null;
   const replies = useMemo(() => savedReplies.filter((r) => (mode?.kind === "internal" || r.audience === mode?.kind) && (slash === null || r.shortcut.includes(slash) || r.text.toLowerCase().includes(slash))), [savedReplies, slash, mode?.kind]);
   const open = (showSaved || slash !== null) && replies.length > 0;
@@ -592,6 +600,28 @@ export function Composer({ modes, onSend, savedReplies = [], disabled, onDisable
       }
       setShowSaved(false);
     } catch {} finally { setBusy(false); }
+  };
+  // schedule send: the same message, sent by the server later (not while editing a sent message)
+  /** the calendar button / long-press on Send: an empty box gets a hint instead of nothing happening */
+  const openSchedule = () => {
+    if (busy) return;
+    if (!canSend) { toast("Type a message first, then pick when to send it", "error"); input.current?.focus(); return; }
+    Keyboard.dismiss(); setScheduling(true);
+  };
+  const schedule = async (sendAt: number, repeat?: number[]) => {
+    if (!onSchedule) return;
+    // the picker closes and the box empties right away; the server answers in the background ("Scheduled for …").
+    // If it refuses, the whole message comes back (words, files, view-once, reply/note mode) — but only into a box that
+    // is still empty and not editing a sent message, so it never mixes with something typed meanwhile (the error toast
+    // says it wasn't scheduled either way)
+    const draft = { text, files, viewOnce, modeId: mode.id };
+    setText(""); setFiles([]); setViewOnce(false); setShowSaved(false);
+    const opts = { ...(viewOnceOk && draft.viewOnce ? { viewOnce: true } : {}), ...(repeat?.length ? { repeat } : {}) };
+    void onSchedule(draft.modeId, draft.text.trim(), draft.files, sendAt, Object.keys(opts).length ? opts : undefined).catch(() => {
+      const now = live.current;
+      if (now.editing || now.text.trim() || now.files.length) return;
+      setText(draft.text); setFiles(draft.files); setViewOnce(draft.viewOnce); setModeId(draft.modeId);
+    });
   };
   const insert = (e: string) => {
     const { start, end } = sel.current;
@@ -691,13 +721,17 @@ export function Composer({ modes, onSend, savedReplies = [], disabled, onDisable
             onFocus={() => { setFocused(true); setEmoji(false); }} onBlur={() => setFocused(false)} placeholder={mode.kind === "internal" ? "Internal note…" : savedReplies.length ? "Message — / for saved replies" : "Message"}
             placeholderTextColor={c.muted} style={{ flex: 1, color: c.text, fontSize: 15.5, maxHeight: 120, paddingTop: 10, paddingBottom: 10 }} />
           {savedReplies.length > 0 && <Pressable onPress={() => setShowSaved((s) => !s)} hitSlop={6} style={{ padding: 9 }}><Ionicons name="flash-outline" size={19} color={c.muted} /></Pressable>}
+          {!!onSchedule && !editing && <Pressable onPress={openSchedule} hitSlop={6} style={{ padding: 9 }} accessibilityLabel="Schedule message"><Ionicons name="calendar-outline" size={20} color={c.muted} /></Pressable>}
           {mode.kind !== "internal" && !editing && <VoiceRecordButton onRecorded={addFile} disabled={busy} />}
         </View>
-        <Pressable onPress={send} disabled={!canSend || busy} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color, alignItems: "center", justifyContent: "center", opacity: !canSend ? 0.5 : 1 }}>
+        <Pressable onPress={send} disabled={busy || (!canSend && !(onSchedule && !editing))} delayLongPress={400} accessibilityLabel="Send" accessibilityHint={onSchedule && !editing ? "Long-press to schedule" : undefined}
+          onLongPress={onSchedule && !editing ? openSchedule : undefined} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color, alignItems: "center", justifyContent: "center", opacity: !canSend ? 0.5 : 1 }}>
           {busy ? <ActivityIndicator color="#fff" /> : <Ionicons name={mode.kind === "internal" ? "document-text" : "send"} size={19} color="#fff" />}
         </Pressable>
       </View>
       {emoji && <EmojiPanel height={kbHeight} onEmoji={insert} onSticker={mode.kind === "internal" || editing ? undefined : sendSticker} />}
+      {onSchedule && <SchedulePicker open={scheduling} onClose={() => setScheduling(false)} onPick={schedule}
+        repeatOff={repeatBlocked({ e2e: encrypt, viewOnce: viewOnceOk && viewOnce })} />}
     </View>
   );
 }

@@ -22,6 +22,7 @@ import { Composer, MessageList, Ticks, DisappearingPicker, disappearLabel, usePe
 import { CreateRequestModal, OpenCaseModal, ReminderModal } from "./forms";
 import { CallHeaderButtons } from "./calls/CallButtons";
 import { plain } from "@/lib/chatFormat";
+import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
 
 /** Team-wide block of a customer / contact: their new messages never reach the inbox. Any team member can block or unblock. */
 export function useContactBlock() {
@@ -362,6 +363,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
   const owner = db.users.find((u) => u.id === conv.assigneeId);
   const channel = { whatsapp: "WhatsApp", web: "Web chat", email: "Email" }[conv.channel];
   const blocked = !!ct.blockedAt;
+  const scheduled = useScheduled("conv", conv.id);
   // calls reach customers who use our app (their account is linked to this contact); WhatsApp / email contacts can't be called
   const appCustomer = (db.customers ?? []).find((u) => u.contactId === ct.id);
   const noCall = blocked ? `Unblock ${ct.name} to call` : !appCustomer ? `${ct.name} isn't on our app. Calls work only with customers who use the app.` : undefined;
@@ -422,6 +424,8 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
           onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")}
           tools={tools}
         />
+        {!blocked && <ScheduledBar items={scheduled.items} textOf={(s) => s.text}
+          onSave={(s, { repeat, ...c }) => act("scheduled.edit", { id: s.id, ...c, ...repeatEditPayload(repeat) }, editToast({ ...c, repeat }, s))} />}
         <Composer
           savedReplies={db.savedReplies}
           modes={[
@@ -448,6 +452,8 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
             await act("conv.send", { conversationId: conv.id, audience: mode, text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, replyTo: quote });
             setReplyTo(null);
           }}
+          onSchedule={(mode, text, attachments, sendAt, opts) => act("scheduled.create", { kind: "conv", targetId: conv.id, audience: mode, text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) },
+            scheduledToast(sendAt, opts?.repeat, `${mode === "internal" ? "Note" : "Reply"} scheduled`))}
         />
       </section>
       {forwarding && <ForwardDialog msgs={forwarding} meId={meId} onClose={() => setForwarding(null)} />}

@@ -46,6 +46,9 @@ import { PeopleController } from "./people/people.controller";
 import { PeopleService } from "./people/people.service";
 import { GroupsService } from "./people/groups.service";
 import { CommunitiesService } from "./people/communities.service";
+import { ScheduledService } from "./people/scheduled.service";
+import { ScheduledWorker } from "./people/scheduled.worker";
+import { ScheduledController } from "./people/scheduled.controller";
 import { SearchController } from "./search/search.controller";
 import { E2EController } from "./e2e/e2e.controller";
 import { SearchService } from "./search/search.service";
@@ -72,13 +75,13 @@ import { OpsController } from "./ops/ops.controller";
   controllers: [
     StateController, ConversationsController, MessagesController, ContactsController, RequestsController, ResellersController,
     QuotesController, OrdersController, ExportController, CasesController, WorkspaceController, SettingsController,
-    UsersController, CustomersController, PortalController, OpsController, P2PController, PeopleController, PushController, SearchController, E2EController, TtsController, CallsController,
+    UsersController, CustomersController, PortalController, OpsController, P2PController, PeopleController, PushController, SearchController, E2EController, TtsController, CallsController, ScheduledController,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     RealtimeGateway, AlertBus,
     ConversationsService, ContactsService, RequestsService, ResellersService, QuotesService, OrdersService, ExportService,
-    CasesService, WorkspaceService, SettingsService, UsersService, PortalService, StateService, QueryService, ActionsService, P2PService, PeopleService, PushService, GroupsService, CommunitiesService, SearchService, CatalogService, CustomerService, BroadcastsService, TasksService, TtsService, CallsService,
+    CasesService, WorkspaceService, SettingsService, UsersService, PortalService, StateService, QueryService, ActionsService, P2PService, PeopleService, PushService, GroupsService, CommunitiesService, SearchService, CatalogService, CustomerService, BroadcastsService, TasksService, TtsService, CallsService, ScheduledService, ScheduledWorker,
   ],
 })
 export class AppModule {}

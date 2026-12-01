@@ -53,6 +53,11 @@ export const LIMITS = {
   get callStart() { return { limit: Math.round(num("CALL_START_PER_MIN", 10) * scale()), windowMs: MIN }; },
   get callTarget() { return { limit: Math.round(num("CALL_TARGET_PER_10MIN", 3) * scale()), windowMs: 10 * MIN }; },
 
+  /** scheduled messages: new ones / edits per user per minute, and how many may wait to be sent at once (per user, and per chat) */
+  get scheduleWrites() { return { limit: Math.round(num("SCHEDULE_PER_MIN", 20) * scale()), windowMs: MIN }; },
+  get scheduledPending() { return num("SCHEDULED_MAX_PENDING", 100); },
+  get scheduledPerChat() { return num("SCHEDULED_MAX_PER_CHAT", 25); },
+
   /** uploads running at the same time, per user */
   get parallelUploads() { return num("UPLOAD_PARALLEL", 3); },
 };

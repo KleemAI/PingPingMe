@@ -19,6 +19,13 @@ export type CodeSent = { email: string; retryIn: number; devCode?: string };
  * The web preview (/m) is served by the web app itself, so it uses relative paths ("").
  */
 const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === "web" ? "" : "http://192.168.1.10:4000");
+/**
+ * Scheduled messages changed here (scheduled, edited, cancelled, sent now): the lists (useScheduled) re-read at once
+ * instead of waiting for the whole app state to reload first.
+ */
+const scheduledListeners = new Set<() => void>();
+export function onScheduledChange(fn: () => void) { scheduledListeners.add(fn); return () => { scheduledListeners.delete(fn); }; }
+
 /** All backend routes live under /api/v1. */
 const API = "/api/v1";
 
@@ -269,7 +276,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast(data.error ?? "Something went wrong", "error"); throw new Error(data.error); }
     if (okText) toast(okText);
-    await refresh();
+    if (type.startsWith("scheduled.")) {
+      // nothing on screen waits for the whole app state here: answer now, reload it in the background (the database is
+      // far away, so a reload costs seconds)
+      for (const fn of scheduledListeners) fn();
+      void refresh();
+    } else await refresh();
     setTimeout(refresh, 1800); // pick up delivery receipts
     return data.result;
   }, [call, refresh, toast]);

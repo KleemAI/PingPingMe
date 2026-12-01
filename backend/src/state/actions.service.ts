@@ -26,6 +26,7 @@ import { CatalogService } from "../catalog/catalog.service";
 import { CustomerService } from "../customer/customer.service";
 import { BroadcastsService } from "../broadcasts/broadcasts.service";
 import { TasksService } from "../tasks/tasks.service";
+import { ScheduledService } from "../people/scheduled.service";
 
 type Handler = (tx: Tx, p: Payload) => Promise<unknown>;
 
@@ -62,6 +63,7 @@ export class ActionsService {
     people: PeopleService,
     groups: GroupsService,
     communities: CommunitiesService,
+    scheduled: ScheduledService,
   ) {
     // to-do tasks — everyone has their own (sharing with everyone is checked inside: team only)
     const todo: Record<string, Handler> = {
@@ -74,6 +76,13 @@ export class ActionsService {
       "task.clearDone": (t) => tasks.clearDone(t),
       "list.save": (t, p) => tasks.saveList(t, p),
       "list.delete": (t, p) => tasks.deleteList(t, p),
+    };
+    // scheduled messages (personal chats, groups, the inbox / the customer's chat with our team) — sent later by ScheduledWorker
+    const schedule: Record<string, Handler> = {
+      "scheduled.create": (t, p) => scheduled.create(t, p),
+      "scheduled.edit": (t, p) => scheduled.edit(t, p),
+      "scheduled.sendNow": (t, p) => scheduled.sendNow(t, p),
+      "scheduled.cancel": (t, p) => scheduled.cancel(t, p),
     };
     // P2P market — the same commands for everyone who trades (team, resellers, customers)
     const market: Record<string, Handler> = {
@@ -172,6 +181,7 @@ export class ActionsService {
       ...market,
       "p2p.resolveAppeal": (t, p) => p2p.resolveAppeal(t, p),
       ...todo,
+      ...schedule,
       // catalogue
       "product.save": (t, p) => catalog.save(t, p),
       "product.review": (t, p) => catalog.review(t, p),
@@ -226,6 +236,7 @@ export class ActionsService {
       "community.leave": (t, p) => communities.leave(t, p),
       "message.open": (t, p) => openViewOnce(t, p),
       ...todo,
+      ...schedule,
       "me.password": (t, p) => users.changeOwnPassword(t, p),
       ...market,
     };
@@ -233,6 +244,11 @@ export class ActionsService {
 
   private mapFor(user: User) {
     return isTeam(user) ? this.team : user.role === "reseller" ? this.reseller : this.customer;
+  }
+
+  /** The handler of `type` for this user's role, or undefined (the scheduled-message worker runs it in its own transaction). */
+  handlerFor(user: User, type: string): Handler | undefined {
+    return this.mapFor(user)[type];
   }
 
   catalog(user: User) {
