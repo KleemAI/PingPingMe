@@ -301,7 +301,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         res = await call(`${API}/files`, { method: "POST", body: fd });
       } catch (e) {
-        toast(`Couldn't upload ${f.name} — no connection to the server${e instanceof Error && e.message ? ` (${e.message})` : ""}`, "error");
+        const msg = e instanceof Error ? e.message : "";
+        // the phone couldn't read the picked file (not a connection problem)
+        if (/permission|FileSystemFile|ENOENT|no such file/i.test(msg)) toast(`Couldn't read ${f.name} on this phone — try saving it to Downloads first, then pick it again`, "error");
+        else toast(`Couldn't upload ${f.name} — no connection to the server${msg ? ` (${msg})` : ""}`, "error");
         throw new Error("offline");
       }
     }

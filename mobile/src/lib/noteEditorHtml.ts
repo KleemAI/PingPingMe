@@ -2,7 +2,7 @@
  * The page inside the note editor's WebView: the editable note AND its toolbar / Formatting / colour panels.
  * The buttons live in the page (not in the app) so tapping them never takes the cursor or the selection away from the
  * note — on Android that is what made Bold & co. do nothing. Taps act on `touchend` with preventDefault (no focus change).
- * App ↔ page: window.cmd({ type, … }) / ReactNativeWebView.postMessage(JSON): "ready" | "change" { html, text } |
+ * App ↔ page: window.cmd({ type, … }) / ReactNativeWebView.postMessage(JSON) (on the web: parent.postMessage, the editor runs in an iframe): "ready" | "change" { html, text } |
  * "state" | "focus" | "blur" | "photo" | "link" (the last two ask the app to open its own sheet).
  * Photos are stored as <img data-file="id">; the page fills in their address (with the sign-in token) only for display.
  */
@@ -30,18 +30,20 @@ const HIGHLIGHTS = ["#fff59d", "#ffcc80", "#ef9a9a", "#f48fb1", "#ce93d8", "#90c
 
 export function noteEditorHtml(t: EditorTheme, opts: { editable: boolean; placeholder: string; html: string; fileBase: string }) {
   const js = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
-  const b = (act: string, inner: string, label: string, extra = "") => `<span class="tb" data-act="${act}" role="button" aria-label="${label}"${extra}>${inner}</span>`;
-  const cell = (act: string, inner: string, label: string) => `<span class="cell" data-act="${act}" role="button" aria-label="${label}">${inner}</span>`;
+  const b = (act: string, inner: string, label: string, extra = "") => `<span class="tb" data-act="${act}" role="button" aria-label="${label}" title="${label}"${extra}>${inner}</span>`;
+  const cell = (act: string, inner: string, label: string) => `<span class="cell" data-act="${act}" role="button" aria-label="${label}" title="${label}">${inner}</span>`;
   const swatches = (kind: string, list: string[]) => list.map((c) => `<span class="sw" data-act="${kind}:${c}" role="button" aria-label="${c}" style="background:${c}${c === "#000000" ? `;border:1px solid ${t.muted}` : ""}"></span>`).join("");
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
-  html,body{margin:0;padding:0;background:${t.bg};color:${t.text};font-family:sans-serif;font-size:17px;line-height:1.5;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:${t.bg};color:${t.text};font-family:"Segoe UI","Helvetica Neue",Helvetica,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased;font-size:17px;line-height:1.5;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
   #ed{min-height:calc(100vh - 60px);box-sizing:border-box;padding:14px 16px ${opts.editable ? "140px" : "40px"};outline:none;word-wrap:break-word;overflow-wrap:anywhere;caret-color:${t.accent}}
   #ed:empty:before{content:attr(data-ph);color:${t.muted}}
   h1{font-size:1.6em;margin:.4em 0}h2{font-size:1.35em;margin:.4em 0}h3{font-size:1.15em;margin:.4em 0}
   p{margin:.2em 0}ul,ol{padding-left:1.4em;margin:.2em 0}
   blockquote{border-left:3px solid ${t.accent};margin:.4em 0;padding:.1em .8em;color:${t.muted}}
   a{color:${t.accent}}
+  ::highlight(fr){background:#ffe066;color:#111}::highlight(frcur){background:#ff9f1a;color:#111}
+  table{border-collapse:collapse;margin:8px 0;max-width:100%}td,th{border:1px solid ${t.border};padding:6px 10px;vertical-align:top}td p,th p{margin:0}
   img{max-width:100%;border-radius:10px;display:block;margin:8px 0;background:${t.card2};min-height:40px}
   img.sel{outline:3px solid ${t.accent}}
   hr{border:0;border-top:1px solid ${t.border};margin:12px 0}
@@ -121,7 +123,24 @@ ${opts.editable ? `<div id="bar">
   var ed = document.getElementById('ed');
   var fileBase = ${js(opts.fileBase)};
   var saved = null, run, lastState = {};
-  var post = function(m){ window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(m)); };
+  // phone: the app's WebView · web: the page around this editor's iframe
+  var post = function(m){
+    var s = JSON.stringify(m);
+    if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
+    else if (window.parent !== window) window.parent.postMessage(s, '*');
+  };
+  // a saved note is shown as HTML: keep only harmless markup (no scripts, frames, event handlers or javascript: links)
+  function safe(html){
+    var doc = new DOMParser().parseFromString('<body>' + (html || '') + '</body>', 'text/html');
+    doc.body.querySelectorAll('script,style,iframe,object,embed,link,meta,form,input,button,textarea,select').forEach(function(n){ n.remove(); });
+    doc.body.querySelectorAll('*').forEach(function(n){
+      for (var i = n.attributes.length - 1; i >= 0; i--){
+        var a = n.attributes[i], name = a.name.toLowerCase();
+        if (name.indexOf('on') === 0 || ((name === 'href' || name === 'src') && /^\\s*(javascript|data|vbscript):/i.test(a.value))) n.removeAttribute(a.name);
+      }
+    });
+    return doc.body.innerHTML;
+  }
   var BLOCKS = {P:1,DIV:1,H1:1,H2:1,H3:1,BLOCKQUOTE:1,LI:1};
   var ACTIVE = {bold:'bold', italic:'italic', underline:'underline', strikeThrough:'strike', superscript:'sup', subscript:'sub', insertUnorderedList:'ul', insertOrderedList:'ol', check:'check', justifyLeft:'alignleft', justifyCenter:'aligncenter', justifyRight:'alignright'};
 
@@ -258,10 +277,91 @@ ${opts.editable ? `<div id="bar">
     });
   }
 
+  // ── Find & replace ─────────────────────────────────────────────────────────────────────────────────────────────
+  // app → page: { type: 'find', query, matchCase, wholeWord } · { type: 'findStep', dir: 1 | -1 } · { type: 'findClear' }
+  //             { type: 'replaceOne', with } · { type: 'replaceAll', with } · { type: 'replaceUndo' }
+  // page → app: { type: 'found', count, at } (at = 0-based current match, -1 = none) · { type: 'replaced', count }
+  // Matches are marked with the CSS Custom Highlight API (no change to the note); a match stays inside one text run.
+  var fr = { q: '', cs: false, ww: false, hits: [], at: -1, undo: null };
+  var canMark = typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined';
+  function frRegex(){
+    var q = fr.q.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&');
+    if (fr.ww) q = '(?<![\\\\p{L}\\\\p{M}\\\\p{N}_])' + q + '(?![\\\\p{L}\\\\p{M}\\\\p{N}_])';
+    try { return new RegExp(q, fr.cs ? 'gu' : 'giu'); } catch (e) { return null; }
+  }
+  function frSearch(){
+    fr.hits = [];
+    if (!fr.q) return;
+    var re = frRegex(); if (!re) return;
+    var walk = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT, null), n, m;
+    while ((n = walk.nextNode())){
+      re.lastIndex = 0;
+      while ((m = re.exec(n.nodeValue))){
+        if (!m[0].length){ re.lastIndex++; continue; }
+        var r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        fr.hits.push(r);
+      }
+    }
+  }
+  function frPaint(scroll){
+    if (canMark){
+      CSS.highlights.set('fr', new Highlight(...fr.hits));
+      if (fr.at >= 0 && fr.hits[fr.at]) CSS.highlights.set('frcur', new Highlight(fr.hits[fr.at])); else CSS.highlights.delete('frcur');
+    }
+    var cur = fr.at >= 0 ? fr.hits[fr.at] : null;
+    if (cur){
+      if (!canMark){ var s = sel(); s.removeAllRanges(); s.addRange(cur.cloneRange()); }
+      if (scroll !== false){
+        var b = cur.getBoundingClientRect();
+        if (b.top < 70 || b.bottom > window.innerHeight - 150) window.scrollBy({ top: b.top - window.innerHeight / 3, behavior: 'smooth' });
+      }
+    }
+    post({ type: 'found', count: fr.hits.length, at: fr.at });
+  }
+  function frClear(){ fr.q = ''; fr.hits = []; fr.at = -1; if (canMark){ CSS.highlights.delete('fr'); CSS.highlights.delete('frcur'); } }
+  function frCmd(m){
+    switch (m.type){
+      case 'find':
+        fr.q = m.query || ''; fr.cs = !!m.matchCase; fr.ww = !!m.wholeWord;
+        frSearch(); fr.at = fr.hits.length ? 0 : -1; frPaint(); return true;
+      case 'findStep':
+        if (!fr.hits.length) return true;
+        fr.at = (fr.at + (m.dir < 0 ? -1 : 1) + fr.hits.length) % fr.hits.length; frPaint(); return true;
+      case 'findClear': frClear(); return true;
+      case 'replaceOne': {
+        if (fr.at < 0 || !fr.hits[fr.at] || !opts.editable) return true;
+        fr.undo = ed.innerHTML;
+        var r = fr.hits[fr.at];
+        r.deleteContents(); r.insertNode(document.createTextNode(m.with || '')); ed.normalize();
+        var keep = fr.at; frSearch(); fr.at = fr.hits.length ? Math.min(keep, fr.hits.length - 1) : -1;
+        changed(); frPaint(); post({ type: 'replaced', count: 1 }); return true;
+      }
+      case 'replaceAll': {
+        if (!fr.hits.length || !opts.editable) { post({ type: 'replaced', count: 0 }); return true; }
+        fr.undo = ed.innerHTML;
+        var count = fr.hits.length;
+        // from the last match back, so the earlier ranges in the same text run stay right
+        for (var i = fr.hits.length - 1; i >= 0; i--){ var h = fr.hits[i]; h.deleteContents(); h.insertNode(document.createTextNode(m.with || '')); }
+        ed.normalize(); frSearch(); fr.at = fr.hits.length ? 0 : -1;
+        changed(); frPaint(false); post({ type: 'replaced', count: count }); return true;
+      }
+      case 'replaceUndo':
+        if (fr.undo === null) return true;
+        ed.innerHTML = fr.undo; fr.undo = null; fixImages(); frSearch(); fr.at = fr.hits.length ? 0 : -1; changed(); frPaint(false); return true;
+    }
+    return false;
+  }
+  // Ctrl+F / Ctrl+H while typing in the note: the app opens its Find (and Replace) bar
+  document.addEventListener('keydown', function(e){
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'h')){ e.preventDefault(); post({ type: 'findKey', replace: e.key === 'h' }); }
+  });
+  var opts = { editable: ${opts.editable ? "true" : "false"} };
+
   window.cmd = run = function(m){
+    if (frCmd(m)) return;
     if (m.type === 'set'){
       fileBase = m.fileBase || fileBase;
-      ed.innerHTML = m.html || '';
+      ed.innerHTML = safe(m.html);
       fixImages();
       return;
     }
@@ -345,7 +445,7 @@ ${opts.editable ? `<div id="bar">
   }
 
   document.execCommand('defaultParagraphSeparator', false, 'div');
-  ed.innerHTML = ${js(opts.html)};
+  ed.innerHTML = safe(${js(opts.html)});
   fixImages();
   post({type:'ready'});
 })();

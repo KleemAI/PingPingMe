@@ -40,8 +40,26 @@ export async function shrinkPhoto<T extends Pick>(f: T): Promise<T> {
  * This gives it the name and type we want plus a `bytes()` that reads the file (or returns bytes already in memory).
  */
 export function formFile(src: { uri: string } | { data: Uint8Array }, name: string, type: string): Blob {
-  const part = { name, type, bytes: async () => ("data" in src ? src.data : await new File(src.uri).bytes()) };
+  const part = { name, type, bytes: async () => ("data" in src ? src.data : await readBytes(src.uri)) };
   return part as unknown as Blob;
+}
+
+/**
+ * The bytes of a picked file. expo-file-system can refuse a file it should read ("Missing 'READ' permission") when its
+ * address has encoded characters — a picked "Report (1).pdf" — so: as given, then decoded, then through fetch().
+ */
+export async function readBytes(uri: string): Promise<Uint8Array> {
+  try { return await new File(uri).bytes(); } catch (first) {
+    try {
+      const plain = decodeURI(uri);
+      if (plain !== uri) return await new File(plain).bytes();
+    } catch { /* next way */ }
+    try {
+      const r = await fetch(uri);
+      if (r.ok || r.status === 0) return new Uint8Array(await r.arrayBuffer());
+    } catch { /* report the first error */ }
+    throw first;
+  }
 }
 
 const pics = new Map<string, Promise<string | null>>();

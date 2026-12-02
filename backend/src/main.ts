@@ -55,11 +55,13 @@ async function bootstrap() {
     res.status(429).json({ error: "Too many requests from your network — please slow down and try again in a minute.", statusCode: 429 });
   });
   app.setGlobalPrefix("api/v1");
-  // Office files: a spreadsheet can be a few MB of JSON (the cap per file is in office.service.ts)
-  app.use("/api/v1/office", json({ limit: "5mb" }));
+  // Office files: a spreadsheet can be a few MB of JSON, sent as a JSON string (escaped, so bigger again);
+  // the cap per file is in office.service.ts
+  app.use("/api/v1/office", json({ limit: "12mb" }));
   app.useBodyParser("json", { limit: "1mb" });
   // the Office editor pages the apps show (built from office-editor/ into public/office)
-  app.useStaticAssets(join(__dirname, "..", "public", "office"), { prefix: "/office/", maxAge: "1h" });
+  // no-cache: the browser / phone asks every time (a quick "not changed" when it's the same), so a new editor shows at once
+  app.useStaticAssets(join(__dirname, "..", "public", "office"), { prefix: "/office-editor/", etag: true, lastModified: true, setHeaders: (res) => res.setHeader("Cache-Control", "no-cache") });
   app.disable("x-powered-by");
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader("X-Content-Type-Options", "nosniff");

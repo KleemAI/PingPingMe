@@ -21,6 +21,9 @@ export const ALLOWED_MIME = [
   "video/mp4", "video/webm", "video/quicktime", "video/3gpp",
   "audio/mpeg", "audio/ogg", "audio/webm", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac", "audio/wav", "audio/3gpp", "audio/amr",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  // old Office files (97–2003), opened in Office
+  "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
   // a file of an end-to-end encrypted chat: "BME2" + ciphertext — only the people in the chat can open it
   E2E_MIME,
 ];
@@ -36,13 +39,18 @@ function looksLike(mime: string, b: Buffer) {
     case "application/pdf": return hex.startsWith("25504446");
     case E2E_MIME: return hex.startsWith("424d4532") && b.length > 4 + 16; // "BME2" + at least the auth tag
     case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
-    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": return hex.startsWith("504b0304");
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+    case "application/vnd.openxmlformats-officedocument.presentationml.presentation": return hex.startsWith("504b0304");
+    case "application/msword":
+    case "application/vnd.ms-powerpoint": return hex.startsWith("d0cf11e0a1b11ae1"); // an OLE compound file
+    // .xls: a real one (OLE), a renamed .xlsx (zip), or the text / HTML table that banks and portals save as ".xls"
+    case "application/vnd.ms-excel": return hex.startsWith("d0cf11e0a1b11ae1") || hex.startsWith("504b0304") || !b.subarray(0, 512).includes(0);
     default: return true;
   }
 }
 
 /** Tables whose rows list files in an `attachments` jsonb array. */
-const USED_IN = ["personal_messages", "group_messages", "messages", "case_evidence", "p2p_messages", "scheduled_messages"];
+export const FILE_USED_IN = ["personal_messages", "group_messages", "messages", "case_evidence", "p2p_messages", "scheduled_messages"];
 
 @Injectable()
 export class FilesService {
@@ -280,7 +288,7 @@ export class FilesService {
    */
   async deleteUnused(tx: Tx, ids: string[], userId: string) {
     if (!ids.length) return;
-    const unused = USED_IN.map((t) => `NOT EXISTS (SELECT 1 FROM ${t} x WHERE x.attachments @> jsonb_build_array(jsonb_build_object('id', f.id)))`).join(" AND ");
+    const unused = FILE_USED_IN.map((t) => `NOT EXISTS (SELECT 1 FROM ${t} x WHERE x.attachments @> jsonb_build_array(jsonb_build_object('id', f.id)))`).join(" AND ");
     await tx.em.query(`DELETE FROM files f WHERE f.id = ANY($1::text[]) AND f.uploaded_by = $2 AND ${unused}`, [ids, userId]);
   }
 

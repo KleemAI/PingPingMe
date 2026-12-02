@@ -6,9 +6,12 @@
     "build": "node build.mjs"
   },
   "devDependencies": {
-    "@univerjs/presets": "1.6.2",
     "@univerjs/preset-sheets-core": "1.6.2",
+    "@univerjs/preset-sheets-find-replace": "^1.6.2",
+    "@univerjs/presets": "1.6.2",
     "esbuild": "0.25.12",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^5.4.394",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "rxjs": "7.8.2"

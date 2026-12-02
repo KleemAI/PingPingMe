@@ -21,7 +21,7 @@ const nextConfig = {
       beforeFiles: [
         { source: "/api/:path*", destination: `${API_URL}/api/:path*` },
         // the Office editor pages (spreadsheet), served by the backend
-        { source: "/office/:path*", destination: `${API_URL}/office/:path*` },
+        { source: "/office-editor/:path*", destination: `${API_URL}/office-editor/:path*` },
       ],
     };
   },

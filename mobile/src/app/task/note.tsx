@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, TextInput, View } from "react-native";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, View } from "react-native";
 import { router, Stack } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -8,9 +8,11 @@ import * as ImagePicker from "expo-image-picker";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { shrinkPhoto } from "@/lib/media";
-import { htmlToText, noteDraft } from "@/lib/noteDraft";
+import { noteDraft, type DraftStatus } from "@/lib/noteDraft";
 import { noteEditorHtml } from "@/lib/noteEditorHtml";
 import { Button, Input, T } from "@/components/ui";
+import { FindPanel } from "@/components/office/FindPanel";
+import { OfficeTip } from "@/components/office/Tip";
 
 type Icon = keyof typeof MaterialCommunityIcons.glyphMap;
 // react-native-webview's iOS & Android prop types intersect to `never` with this React Native version — use what we need
@@ -21,6 +23,7 @@ const WebView = RNWebView as unknown as React.ComponentType<{
   hideKeyboardAccessoryView?: boolean; keyboardDisplayRequiresUserAction?: boolean; style?: object; onShouldStartLoadWithRequest?: (r: { url: string }) => boolean;
 }>;
 type Sheet = "link" | "photo" | null;
+const STATUS: Record<DraftStatus, string> = { saved: "Saved", saving: "Saving…", error: "Not saved", conflict: "Changed elsewhere" };
 
 
 /**
@@ -41,6 +44,16 @@ export default function NoteEditor() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [link, setLink] = useState({ url: "", text: "" });
+  // Find & replace (the search button in the header)
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState({ count: 0, at: -1 });
+  const [lastReplaced, setLastReplaced] = useState<number | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  // an Office document: how saving goes (null = a to-do note, which saves when you go back)
+  const [status, setStatus] = useState<DraftStatus | null>(noteDraft.getStatus());
+  useEffect(() => noteDraft.onStatus(setStatus), []);
+  const office = !!d.onChange;
+  const [sharing, setSharing] = useState(false);
 
   // built once: the note's text is inside the page, so nothing has to be sent before you can type
   const source = useMemo(() => ({
@@ -54,16 +67,30 @@ export default function NoteEditor() {
     baseUrl: server || "about:blank",
   }), [dark, editable]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = (m: Record<string, unknown>) => web.current?.injectJavaScript(`window.cmd && window.cmd(${JSON.stringify(m)}); true;`);
+  // the /m web preview shows the same editor page in an iframe (same origin: its window.cmd can be called directly)
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const send = (m: Record<string, unknown>) => {
+    if (Platform.OS === "web") (frame.current?.contentWindow as (Window & { cmd?: (x: unknown) => void }) | null)?.cmd?.(m);
+    else web.current?.injectJavaScript(`window.cmd && window.cmd(${JSON.stringify(m)}); true;`);
+  };
   useEffect(() => () => { if (editable) noteDraft.finish(htmlRef.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onMessage = (e: WebViewMessageEvent) => {
-    let m: { type: string; html?: string };
+    let m: { type: string; html?: string; count?: number; at?: number };
     try { m = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (m.type === "change" && editable) { htmlRef.current = m.html ?? ""; setHtml(m.html ?? ""); noteDraft.finish(m.html ?? ""); }
+    else if (m.type === "found") setFound({ count: m.count ?? 0, at: m.at ?? -1 });
+    else if (m.type === "replaced") { setLastReplaced(m.count ?? 0); setCanUndo((m.count ?? 0) > 0); }
+    else if (m.type === "findKey" && editable) setFinding(true);
     else if (m.type === "photo") setSheet("photo");
     else if (m.type === "link") { setLink({ url: "", text: "" }); setSheet("link"); }
   };
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const on = (ev: MessageEvent) => { if (ev.source === frame.current?.contentWindow && typeof ev.data === "string") onMessage({ nativeEvent: { data: ev.data } }); };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addPhoto = async (camera: boolean) => {
     setSheet(null);
@@ -101,15 +128,44 @@ export default function NoteEditor() {
       <Stack.Screen options={{
         title: d.title || "Note",
         headerRight: () => (
-          <Pressable onPress={() => { if (editable) noteDraft.finish(htmlRef.current); router.back(); }} hitSlop={8} accessibilityLabel="Done" style={{ paddingHorizontal: 8 }}>
-            <MaterialCommunityIcons name="check" size={28} color={c.accentStrong} />
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            {office && status && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4 }} accessibilityLabel={STATUS[status]}>
+                {status === "saving" ? <ActivityIndicator size="small" color={c.muted} />
+                  : <MaterialCommunityIcons name={status === "saved" ? "cloud-check-outline" : "cloud-alert-outline"} size={19} color={status === "saved" ? c.muted : "#e11d48"} />}
+                <T muted size={12}>{STATUS[status]}</T>
+              </View>
+            )}
+            {d.onShare && (
+              <Pressable disabled={sharing} hitSlop={8} accessibilityLabel="Save as a Word file or share" style={{ paddingHorizontal: 6 }}
+                onPress={async () => { setSharing(true); try { await d.onShare?.(); } catch (e) { toast(e instanceof Error ? e.message : "Couldn't save it", "error"); } finally { setSharing(false); } }}>
+                {sharing ? <ActivityIndicator size="small" color={c.accentStrong} /> : <MaterialCommunityIcons name="share-variant-outline" size={23} color={c.text} />}
+              </Pressable>
+            )}
+            {editable && (
+              <Pressable onPress={() => setFinding((f) => !f)} hitSlop={8} accessibilityLabel="Find and replace" style={{ paddingHorizontal: 8 }}>
+                <MaterialCommunityIcons name="text-search" size={25} color={finding ? c.accentStrong : c.text} />
+              </Pressable>
+            )}
+            <Pressable onPress={() => { if (editable) noteDraft.finish(htmlRef.current); router.back(); }} hitSlop={8} accessibilityLabel="Done" style={{ paddingHorizontal: 8 }}>
+              <MaterialCommunityIcons name="check" size={28} color={c.accentStrong} />
+            </Pressable>
+          </View>
         ),
       }} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
+        {office && editable && <OfficeTip kind="doc" />}
+        {finding && (
+          <FindPanel count={found.count} at={found.at} lastReplaced={lastReplaced} canUndo={canUndo}
+            onFind={(o) => { setLastReplaced(null); send({ type: "find", ...o }); }}
+            onStep={(dir) => send({ type: "findStep", dir })}
+            onReplace={(w) => send({ type: "replaceOne", with: w })}
+            onReplaceAll={(w) => send({ type: "replaceAll", with: w })}
+            onUndo={() => { send({ type: "replaceUndo" }); setCanUndo(false); setLastReplaced(null); }}
+            onClose={() => { setFinding(false); setLastReplaced(null); }} />
+        )}
         {Platform.OS === "web" ? (
-          <TextInput multiline value={htmlToText(html)} editable={editable} style={{ flex: 1, padding: 16, color: c.text, fontSize: 17, textAlignVertical: "top" }}
-            onChangeText={(v) => { const h = v.split("\n").map((l) => `<div>${l.replace(/&/g, "&amp;").replace(/</g, "&lt;") || "<br>"}</div>`).join(""); htmlRef.current = h; setHtml(h); noteDraft.finish(h); }} />
+          createElement("iframe", { ref: frame, srcDoc: source.html, title: "Note", style: { flex: 1, border: 0, width: "100%", height: "100%", background: c.card } })
         ) : (
           <WebView
             ref={web}

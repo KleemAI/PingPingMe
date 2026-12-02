@@ -1,4 +1,4 @@
-// Builds the editor pages into backend/public/office (served by the API at /office/…, so the phone app can open them).
+// Builds the editor pages into backend/public/office (served by the API at /office-editor/…, so the phone app can open them).
 import { build } from "esbuild";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,7 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "..", "backend", "public", "office");
 mkdirSync(out, { recursive: true });
 await build({
-  entryPoints: { sheet: join(here, "src", "sheet.js") },
+  entryPoints: { sheet: join(here, "src", "sheet.js"), pdf: join(here, "src", "pdf.js") },
   outdir: out,
   bundle: true,
   minify: true,
@@ -20,4 +20,7 @@ await build({
   logLevel: "warning",
 });
 copyFileSync(join(here, "src", "sheet.html"), join(out, "sheet.html"));
+copyFileSync(join(here, "src", "pdf.html"), join(out, "pdf.html"));
+// pdf.js draws pages in a worker of its own
+copyFileSync(join(here, "node_modules", "pdfjs-dist", "legacy", "build", "pdf.worker.min.mjs"), join(out, "pdf.worker.min.mjs"));
 console.log("built →", out);
