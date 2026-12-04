@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -12,16 +12,19 @@ import type { TaskPerson } from "@/lib/types";
 import { DateTimeField } from "@/components/DateTimeField";
 import { htmlToText, noteDraft, noteWithTitle, plainToHtml, titleOf } from "@/lib/noteDraft";
 import { confirm, notice } from "@/components/Confirm";
+import { useTodoLock } from "@/lib/useTodoLock";
+import { TodoUnlock } from "@/components/TodoUnlock";
 
 const Label = ({ children }: { children: React.ReactNode }) => { const { c } = useTheme(); return <T weight="700" size={15} color={c.accentStrong}>{children}</T>; };
 
 /** New / edit task — like a phone to-do app: what, due date, time, notification, repeat, list (and, for the team, who it's for). */
 export default function TaskEdit() {
-  const { id, list } = useLocalSearchParams<{ id: string; list?: string }>();
+  const { id, list, inList } = useLocalSearchParams<{ id: string; list?: string; inList?: string }>();
   const { c } = useTheme();
   const { state, act } = useStore();
-  const existing = id !== "new" ? state?.tasks?.find((t) => t.id === id) : undefined;
-  const lists = state?.taskLists ?? [];
+  const lk = useTodoLock();
+  const existing = id !== "new" ? lk.tasks.find((t) => t.id === id) : undefined;
+  const lists = lk.lists;
   const [f, setF] = useState(() => ({
     // the note is formatted (HTML); an old plain note becomes simple lines
     // the note is the task: its first line is the title shown in the list (old tasks get their title as first line)
@@ -36,6 +39,8 @@ export default function TaskEdit() {
   }));
   const [newList, setNewList] = useState<string | null>(null);
   const [custom, setCustom] = useState(false);
+  const [lockIt, setLockIt] = useState(!!existing?.enc); // lock just this to-do (encrypted with the To-Do password)
+  const [gate, setGate] = useState(false); // the password sheet, before saving a locked to-do
   const [to, setTo] = useState<string[]>(() => (state ? [state.me.id] : [])); // assign to (new tasks): me and/or others
   const [picking, setPicking] = useState(false);
   const [who, setWho] = useState("");
@@ -50,8 +55,16 @@ export default function TaskEdit() {
     router.push("/task/note");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // the task was deleted (here or on another device): back to the list
-  const gone = id !== "new" && !!state && !existing;
+  // …or it's in a locked list and the lists were locked again
+  const gone = id !== "new" && !!state && (!existing || existing.locked);
   useEffect(() => { if (gone) router.dismissTo("/todo"); }, [gone]);
+  // the password is asked every time a locked to-do is opened: leaving it locks again (an open locked list stays open)
+  const lockRef = useRef(lk.lock);
+  lockRef.current = lk.lock;
+  // only a to-do locked on its own (also one just saved locked) locks again; plain ones leave an unlock in place
+  const soloRef = useRef(false);
+  soloRef.current = !!existing?.enc || lockIt;
+  useEffect(() => () => { if (inList !== "1" && soloRef.current) lockRef.current(); }, [inList]);
   if (!state || gone) return null;
   const me = state.me.id;
   const people = state.taskPeople ?? [];
@@ -60,6 +73,9 @@ export default function TaskEdit() {
   const nameOf = (uid: string) => (uid === me ? "Me" : people.find((p) => p.id === uid)?.name ?? "Someone");
   const toggleTo = (uid: string) => setTo((x) => (x.includes(uid) ? x.filter((y) => y !== uid) : [...x, uid]));
   const readOnly = !!existing && existing.ownerId !== state.me.id && state.me.role !== "admin";
+  const inLockedList = f.audience === "me" && !!lists.find((l) => l.id === f.listId)?.secret;
+  // only your own to-dos can be locked: not shared with everyone, not given to you, not given to others
+  const canLock = f.audience === "me" && (existing ? existing.ownerId === me && !existing.assignedBy : others.length === 0);
 
   const notification = !f.dueDate
     ? "No notifications if date not set."
@@ -72,11 +88,18 @@ export default function TaskEdit() {
     if (!title) return notice("Empty note", "Write something in the note first.", "document-text-outline");
     if (!existing && !to.length) return notice("Assign to", "Pick yourself or at least one person.", "people-outline");
     const giving = !existing && others.length > 0;
+    const listId = f.audience === "everyone" ? undefined : f.listId || undefined;
+    if (giving && listId && lists.find((l) => l.id === listId)?.secret) return notice("Locked list", "A to-do you give to others can't go in a locked list. Pick another list.", "lock-closed-outline");
+    // in a locked list, or "Lock this to-do": the whole note encrypted here (the To-Do password first)
+    const lockThis = canLock && lockIt && !giving;
+    if ((lockThis || (listId && lists.find((l) => l.id === listId)?.secret)) && !lk.isUnlocked()) { setGate(true); return; }
+    let enc: string | null;
+    try { enc = lk.sealFor(listId, { title, note: htmlToText(f.noteHtml).slice(0, 2000), noteHtml: f.noteHtml }, lockThis); } catch { return notice("Locked", "Unlock with your To-Do password first, then save again.", "lock-closed-outline"); }
     await act("task.save", {
       ...(giving ? { assignees: to } : {}),
-      id: existing?.id, title, noteHtml: f.noteHtml, dueDate: f.dueDate ?? undefined, dueTime: f.dueDate ? f.dueTime ?? undefined : undefined,
+      id: existing?.id, ...(enc ? { enc } : { title, noteHtml: f.noteHtml }), dueDate: f.dueDate ?? undefined, dueTime: f.dueDate ? f.dueTime ?? undefined : undefined,
       repeat: f.dueDate ? f.repeat : "none", repeatEvery: Number(f.repeatEvery) || 1, repeatUnit: f.repeatUnit,
-      listId: f.audience === "everyone" ? undefined : f.listId || undefined, audience: f.audience, tzOffset: tz(),
+      listId, audience: f.audience, tzOffset: tz(),
     }, existing ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} — it starts once they accept` : "Task added");
     router.back();
   };
@@ -187,12 +210,24 @@ export default function TaskEdit() {
           <View style={{ gap: 4 }}>
             <Label>Add to List</Label>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Select value={f.listId} onChange={(v) => set("listId", v)} options={[{ value: "", label: "Default" }, ...lists.map((l) => ({ value: l.id, label: l.name }))]} />
+              <Select value={f.listId} onChange={(v) => set("listId", v)}
+                options={[{ value: "", label: "Default" }, ...lists.filter((l) => !l.locked && !(l.secret && existing?.assignedBy)).map((l) => ({ value: l.id, label: `${l.secret ? "🔒 " : ""}${l.name}` }))]} />
               <Pressable onPress={() => setNewList("")} hitSlop={8} accessibilityLabel="New list"><Ionicons name="list" size={26} color={c.accentStrong} /></Pressable>
             </View>
           </View>
         )}
 
+        {!readOnly && canLock && (
+          <Pressable disabled={inLockedList} onPress={() => setLockIt((x) => !x)} accessibilityRole="switch" accessibilityState={{ checked: inLockedList || lockIt, disabled: inLockedList }}
+            style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: c.border, backgroundColor: c.card2, opacity: inLockedList ? 0.7 : 1 }}>
+            <Ionicons name={inLockedList || lockIt ? "lock-closed" : "lock-open-outline"} size={20} color={inLockedList || lockIt ? c.accentStrong : c.muted} />
+            <View style={{ flex: 1 }}>
+              <T size={14.5} weight="600">Lock this to-do</T>
+              <T muted size={12.5}>{inLockedList ? "It's in a locked list, so it's always locked." : "Encrypted with your To-Do password — the list shows only “Locked to-do” and asks for the password to open it. Its reminder shows as “🔒 To-Do reminder”. Photos in the note aren't encrypted."}</T>
+            </View>
+            <Ionicons name={inLockedList || lockIt ? "toggle" : "toggle-outline"} size={30} color={inLockedList || lockIt ? c.accentStrong : c.muted} />
+          </Pressable>
+        )}
         {!readOnly && <Button title={existing ? "Save" : "Add task"} icon="checkmark" onPress={save} />}
         {existing && !readOnly && <Button variant="ghost" icon="trash-outline" title="Delete task" onPress={remove} />}
       </ScrollPad>
@@ -226,6 +261,7 @@ export default function TaskEdit() {
         </View>
       </Sheet>
 
+      <TodoUnlock lock open={gate} onClose={() => setGate(false)} then={async () => { await save(); }} />
       <Sheet open={custom} onClose={() => setCustom(false)} title="Repeat every…">
         <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-end" }}>
           <View style={{ width: 90 }}><Input label="Every" value={f.repeatEvery} onChangeText={(v) => set("repeatEvery", v.replace(/[^\d]/g, "").slice(0, 3))} keyboardType="number-pad" /></View>

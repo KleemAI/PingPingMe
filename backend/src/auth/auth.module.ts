@@ -13,6 +13,6 @@ import { JwtAuthGuard } from "./jwt-auth.guard";
   imports: [JwtModule.registerAsync({ useFactory: () => ({ secret: env.jwtSecret, signOptions: { expiresIn: env.jwtExpiresIn as never } }) })],
   controllers: [AuthController],
   providers: [AuthService, EmailVerification, Mailer, { provide: APP_GUARD, useClass: JwtAuthGuard }],
-  exports: [AuthService, Mailer],
+  exports: [AuthService, Mailer, EmailVerification],
 })
 export class AuthModule {}

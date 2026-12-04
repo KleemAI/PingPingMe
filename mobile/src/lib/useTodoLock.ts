@@ -1,0 +1,120 @@
+/** Locked to-do lists in the app: the unlocked key lives only in memory (closing the app locks again). See todoLock.ts. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as Crypto from "expo-crypto";
+import { useStore } from "./store";
+import { fromB64, setRandom, toB64 } from "./e2eCore";
+import type { Task, TaskList } from "./types";
+import { keyFits, lockPayload, newVault, onTodoKey, openTodos, openVault, seal, setTodoKey, todoKey, unlockPayload, wrapKey, type LockedTask } from "./todoLock";
+
+setRandom((n) => Crypto.getRandomBytes(n)); // the phone's secure random source (keys, salts, nonces)
+
+export type OpenTask = Task & { locked: boolean };
+export type OpenList = TaskList & { locked: boolean; secret: boolean };
+
+/** a frame to show "please wait" first: the key is made from the password in plain JS, which takes a few seconds on a phone */
+const nextFrame = () => new Promise<void>((r) => setTimeout(r, 50));
+
+/** Your to-dos and lists with locked ones opened (when unlocked), and the To-Do password actions. */
+export function useTodoLock() {
+  const { state, act, toast } = useStore();
+  const uid = state?.me.id ?? "";
+  const [, tick] = useState(0);
+  useEffect(() => onTodoKey(() => tick((x) => x + 1)), []);
+  const vault = state?.todoVault;
+  // only a key that matches the To-Do password on the server (a reset on another device replaces it)
+  const raw = uid ? todoKey(uid) : null;
+  const key = keyFits(raw, vault) ? raw : null;
+  useEffect(() => { if (raw && vault && !keyFits(raw, vault)) setTodoKey(uid, null); }, [raw, vault, uid]);
+  const opened = useMemo(() => openTodos(key, state?.tasks ?? [], state?.taskLists ?? []), [key, state?.tasks, state?.taskLists]);
+  // the latest vault, also for callbacks made in an earlier render (e.g. "lock this list" queued before the password existed)
+  const vaultRef = useRef(vault);
+  vaultRef.current = vault;
+  /**
+   * The unlocked key right now (fresh: it may have been unlocked a moment ago). A key that doesn't match the vault is
+   * refused; right after creating the password the new vault may not be in the state yet, so then the key is trusted.
+   */
+  const liveKey = useCallback(() => {
+    const k = todoKey(uid);
+    return k && (!vaultRef.current || keyFits(k, vaultRef.current)) ? k : null;
+  }, [uid]);
+
+  /** open the key with the To-Do password; false = wrong password */
+  const unlock = useCallback(async (password: string) => {
+    if (!vault) return false;
+    await nextFrame();
+    const k = await openVault(vault, password);
+    if (k) setTodoKey(uid, k);
+    // a password made before the key backup existed: back the key up now (so "forgot password" keeps the data)
+    if (k && !vault.backup) act("todo.password.backup", { key: toB64(k) }).catch(() => {});
+    return !!k;
+  }, [vault, uid, act]);
+  /** create the To-Do password (first time): a new key, wrapped with it */
+  const create = useCallback(async (password: string) => {
+    await nextFrame();
+    const { vault: v, key: k } = await newVault(password);
+    await act("todo.password.create", { vault: v, key: toB64(k) }, "To-Do password created");
+    setTodoKey(uid, k);
+  }, [act, uid]);
+  /** email a code for change / forgot. Returns where it went (and, on a test server without email, the code). */
+  const sendCode = useCallback(async () => (await act("todo.password.code", {})) as { email?: string; sent?: boolean; retryIn?: number; devCode?: string }, [act]);
+  /** forgot: a new key and password; every locked list is deleted on the server */
+  const reset = useCallback(async (code: string, newPassword: string) => {
+    await nextFrame();
+    const { vault: v, key: k } = await newVault(newPassword);
+    await act("todo.password.reset", { code, vault: v, key: toB64(k), deleteLocked: true }, "New To-Do password set — what was locked with the old one was deleted");
+    setTodoKey(uid, k);
+  }, [act, uid]);
+  /**
+   * forgot, with the key backup: the email code gets the key back from the server, the new password wraps the same key —
+   * nothing is deleted. false = no backup on the server (a password made before backups), so only reset() is left.
+   */
+  const recover = useCallback(async (code: string, newPassword: string) => {
+    const r = (await act("todo.password.recover", { code })) as { key?: string } | null;
+    if (!r?.key) return false;
+    const k = fromB64(r.key);
+    if (!keyFits(k, vaultRef.current)) throw new Error("The backup doesn't match your To-Do password — please try again");
+    await nextFrame();
+    await act("todo.password.rewrap", { key: r.key, vault: await wrapKey(k, newPassword) }, "New To-Do password set — your locked to-dos are kept");
+    return true;
+  }, [act]);
+  const lock = useCallback(() => setTodoKey(uid, null), [uid]);
+
+  /** for task.save / task.batch: the sealed to-do when the list is locked (or `lockIt`: this to-do alone is locked), else null */
+  const sealFor = useCallback((listId: string | undefined, t: LockedTask, lockIt = false) => {
+    const l = listId ? opened.lists.find((x) => x.id === listId) : undefined;
+    if (!l?.secret && !lockIt) return null;
+    if (l?.locked) throw new Error("Unlock this list first");
+    const k = liveKey();
+    if (!k) throw new Error("Unlock this list first");
+    return seal(k, t);
+  }, [opened.lists, liveKey]);
+
+  // the latest raw to-dos: "lock this list" may run right after unlocking, before this hook renders with the key
+  const rawRef = useRef({ tasks: state?.tasks ?? [], lists: state?.taskLists ?? [] });
+  rawRef.current = { tasks: state?.tasks ?? [], lists: state?.taskLists ?? [] };
+  const lockList = useCallback(async (l: OpenList) => {
+    const k = liveKey();
+    if (!k) throw new Error("Unlock first");
+    const tasks = openTodos(k, rawRef.current.tasks, rawRef.current.lists).tasks; // opened with the key we have now
+    if (tasks.some((t) => t.listId === l.id && t.locked)) return toast("A to-do in this list can't be opened with this password — the list wasn't locked", "error");
+    await act("list.lock", lockPayload(k, l, tasks), "List locked 🔒");
+  }, [act, liveKey, toast]);
+  const unlockList = useCallback(async (l: OpenList) => {
+    if (!liveKey() || l.locked) throw new Error("Unlock first");
+    // a to-do that can't be opened would lose its only (encrypted) copy
+    if (opened.tasks.some((t) => t.listId === l.id && t.locked)) return toast("A to-do in this list can't be opened with this password — the lock wasn't removed", "error");
+    await act("list.unlock", unlockPayload(l, opened.tasks), "Lock removed — this list is readable again");
+  }, [act, liveKey, opened.tasks, toast]);
+
+  // what a password reset deletes: locked lists (with their to-dos) and to-dos locked on their own
+  const lockedLists = opened.lists.filter((l) => l.secret);
+  const lockedTodos = opened.tasks.filter((t) => !!t.enc && !lockedLists.some((l) => l.id === t.listId)).length;
+
+  return {
+    lockedListCount: lockedLists.length, lockedTodoCount: lockedTodos,
+    unlocked: !!key, hasPassword: !!vault, hasBackup: !!vault?.backup, tasks: opened.tasks as OpenTask[], lists: opened.lists as OpenList[],
+    unlock, create, sendCode, recover, reset, lock, sealFor, lockList, unlockList,
+    /** unlocked right now (fresh — also right after unlocking, before the next render) */
+    isUnlocked: () => !!liveKey(),
+  };
+}

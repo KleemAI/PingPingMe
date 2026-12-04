@@ -3,6 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light; /* native controls (dropdown lists, date pickers) follow the theme */
   /* Glass theme (same as the mobile app): soft grey-white screen, translucent cards, blue accents */
   --bg-app: #f3f5f8;
   --panel: rgba(255, 255, 255, 0.78);
@@ -45,6 +46,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --bg-app: #07090c;
   --panel: rgba(255, 255, 255, 0.055);
   --panel-solid: #121418;
@@ -208,4 +210,11 @@ body {
   background-color: var(--chip-on);
   color: var(--chip-on-text);
   box-shadow: var(--pill-glow);
+}
+
+/* a dropdown's open list: solid and readable in both themes (the field itself is see-through glass) */
+select option,
+select optgroup {
+  background-color: var(--panel-solid);
+  color: var(--text);
 }

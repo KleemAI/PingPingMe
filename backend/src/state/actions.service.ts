@@ -60,7 +60,7 @@ export class ActionsService {
     catalog: CatalogService,
     customer: CustomerService,
     broadcasts: BroadcastsService,
-    tasks: TasksService,
+    private readonly tasks: TasksService,
     people: PeopleService,
     groups: GroupsService,
     communities: CommunitiesService,
@@ -78,6 +78,15 @@ export class ActionsService {
       "task.clearDone": (t) => tasks.clearDone(t),
       "list.save": (t, p) => tasks.saveList(t, p),
       "list.delete": (t, p) => tasks.deleteList(t, p),
+      // locked lists: encrypted on the device with a key from the To-Do password (the server can't read them)
+      "todo.password.create": (t, p) => tasks.createVault(t, p),
+      "todo.password.code": async () => undefined, // handled in run(), outside the write transaction
+      "todo.password.backup": (t, p) => tasks.backupVault(t, p),
+      "todo.password.recover": async () => undefined, // handled in run(), outside the write transaction
+      "todo.password.rewrap": (t, p) => tasks.rewrapVault(t, p),
+      "todo.password.reset": (t, p) => tasks.resetVault(t, p),
+      "list.lock": (t, p) => tasks.lockList(t, p),
+      "list.unlock": (t, p) => tasks.unlockList(t, p),
     };
     // scheduled messages (personal chats, groups, the inbox / the customer's chat with our team) — sent later by ScheduledWorker
     const schedule: Record<string, Handler> = {
@@ -276,7 +285,12 @@ export class ActionsService {
     }
     const rule = LIMITS.userActions;
     this.limiter.take(`act:${user.id}`, isTeam(user) ? { ...rule, limit: rule.limit * 5 } : rule, "You're doing that too fast");
-    const result = await this.uow.write(user, (tx) => handler(tx, payload && typeof payload === "object" ? payload : {}));
+    const p = payload && typeof payload === "object" ? payload : {};
+    // To-Do password: the email work (send / check a code) runs before — and outside — the write transaction
+    if (type === "todo.password.code") return this.tasks.sendCode(user);
+    if (type === "todo.password.recover") return this.tasks.recoverKey(user, p);
+    if (type === "todo.password.reset") await this.tasks.checkCode(user, type, p);
+    const result = await this.uow.write(user, (tx) => handler(tx, p));
     return result ?? null;
   }
 }

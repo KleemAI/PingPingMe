@@ -308,6 +308,7 @@ export type Task = {
   title: string;
   note?: string;
   noteHtml?: string; // formatted note (safe HTML subset); note = its plain text
+  enc?: string; // in a locked list: title + note encrypted on your device (title is then a placeholder)
   listId?: string; // none = "Default"
   dueDate?: string; // "YYYY-MM-DD"
   dueTime?: string; // "HH:MM" — none = all day (day summary at 8:00)
@@ -327,7 +328,10 @@ export type Task = {
   createdAt: number;
   updatedAt: number;
 };
-export type TaskList = { id: string; name: string; createdAt: number };
+/** enc: a locked list — its name is encrypted on your device (name is then a placeholder) and so are its to-dos. */
+export type TaskList = { id: string; name: string; enc?: string; createdAt: number };
+/** The key that locks your to-do lists, wrapped with a key made from your To-Do password (see todoLock.ts). */
+export type TodoVault = { salt: string; iterations: number; nonce: string; wrapped: string; keyId: string; /** the server keeps a backup of the key (so "forgot password" keeps the data) */ backup?: boolean };
 /** Someone you can give a to-do to (team: anyone; resellers and customers: our team). */
 export type TaskPerson = { id: string; name: string; kind: "team" | "reseller" | "customer" };
 
@@ -353,6 +357,7 @@ export type TeamState = {
   taskLists?: TaskList[];
   assignedTasks?: Task[]; // to-dos you gave to others (with their status)
   taskPeople?: TaskPerson[]; // who you can give a to-do to
+  todoVault?: TodoVault; // set once you create a To-Do password
   chatPrefs?: ChatPrefs; // pinned chats, folders, marked unread
 };
 
@@ -372,6 +377,7 @@ export type ResellerState = {
   taskLists?: TaskList[];
   assignedTasks?: Task[]; // to-dos you gave to others (with their status)
   taskPeople?: TaskPerson[]; // who you can give a to-do to
+  todoVault?: TodoVault; // set once you create a To-Do password
   version: number;
 };
 
@@ -420,6 +426,7 @@ export type CustomerState = {
   taskLists?: TaskList[];
   assignedTasks?: Task[]; // to-dos you gave to others (with their status)
   taskPeople?: TaskPerson[]; // who you can give a to-do to
+  todoVault?: TodoVault; // set once you create a To-Do password
   chatPrefs?: ChatPrefs; // pinned chats, folders, marked unread
   version: number;
 };

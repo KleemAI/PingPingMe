@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Linking, Platform, Pressable, SectionList, TextInput, View } from "react-native";
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -9,12 +9,14 @@ import { notificationsAllowed } from "@/lib/reminders";
 import { byDue, dueText, isOverdue, localDate, repeatLabel, SECTION_TITLE, sectionOf, tz, type Section } from "@/lib/tasks";
 import { Button, Sheet, T } from "@/components/ui";
 import { confirm } from "@/components/Confirm";
+import { TodoPasswordSettings, TodoUnlock } from "@/components/TodoUnlock";
+import { useTodoLock, type OpenTask } from "@/lib/useTodoLock";
 
 type Item = { kind: "task" | "pending" | "given"; task: Task } | { kind: "cards"; tasks: Task[] };
 /** Tasks show as note cards, two side by side (like a notes app). */
 const pairs = (list: Task[]): Item[] => {
   const out: Item[] = [];
-  for (let i = 0; i < list.length; i += 2) out.push({ kind: "cards", tasks: list.slice(i, i + 2) });
+  for (const t of list) out.push({ kind: "cards", tasks: [t] }); // one card per row (a vertical list)
   return out;
 };
 type ListFilter = "all" | "today" | "default" | "given" | string;
@@ -34,11 +36,32 @@ export default function Todo() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   useEffect(() => { notificationsAllowed(false).then(setAllowed).catch(() => setAllowed(false)); }, []);
 
-  const tasks = useMemo(() => (state?.tasks ?? []).filter((t) => t.audience === "me" && t.status !== "pending"), [state?.tasks]);
-  const incoming = useMemo(() => (state?.tasks ?? []).filter((t) => t.status === "pending"), [state?.tasks]);
+  const lk = useTodoLock();
+  const [gate, setGate] = useState<{ then?: () => Promise<void>; lock?: boolean } | null>(null); // the password sheet, and what to do once unlocked
+  const [pwSettings, setPwSettings] = useState(false);
+  // to-dos of locked lists stay hidden until you unlock; a to-do locked on its own shows as "Locked to-do" (the password opens it)
+  const secretIds = useMemo(() => new Set(lk.lists.filter((l) => l.secret).map((l) => l.id)), [lk.lists]);
+  const tasks = useMemo(() => lk.tasks.filter((t) => t.audience === "me" && t.status !== "pending" && (!t.locked || !secretIds.has(t.listId ?? ""))), [lk.tasks, secretIds]);
+  const incoming = useMemo(() => lk.tasks.filter((t) => t.status === "pending"), [lk.tasks]);
+  const hiddenCount = lk.tasks.filter((t) => t.locked && !t.done && secretIds.has(t.listId ?? "")).length;
   const given = state?.assignedTasks ?? [];
-  const lists = state?.taskLists ?? [];
+  const lists = lk.lists;
   const listName = (id?: string) => (id ? lists.find((l) => l.id === id)?.name ?? "Default" : "Default");
+  const curList = filter !== "all" && filter !== "today" && filter !== "default" && filter !== "given" ? lists.find((l) => l.id === filter) : undefined;
+  /** run `fn` with the to-do key open: asks for the password first (or sets the lock up, the first time) */
+  const withKey = (fn: () => Promise<void>, lock = false) => { if (lk.unlocked) fn().catch(() => {}); else setGate({ then: fn, lock }); };
+  /** a locked to-do asks for the password every time it's opened (closing it locks again — see task/[id]) */
+  const openTask = (t: OpenTask) => {
+    const go = async () => { router.push({ pathname: "/task/[id]", params: { id: t.id, inList: secretIds.has(t.listId ?? "") ? "1" : "" } }); };
+    if (t.enc && !lk.isUnlocked()) setGate({ then: go }); else go().catch(() => {});
+  };
+  // leaving the to-do screen locks again
+  const lockRef = useRef(lk.lock);
+  lockRef.current = lk.lock;
+  useEffect(() => () => lockRef.current(), []);
+  // leaving an open locked list locks again
+  const wasSecret = useRef(false);
+  useEffect(() => { if (wasSecret.current && !curList?.secret) lk.lock(); wasSecret.current = !!curList?.secret; }, [filter, curList?.secret]); // eslint-disable-line react-hooks/exhaustive-deps
   const filterName = filter === "all" ? "All Lists" : filter === "today" ? "Today" : filter === "default" ? "Default" : filter === "given" ? "Given by me" : listName(filter);
 
   const sections = useMemo(() => {
@@ -76,6 +99,11 @@ export default function Todo() {
     if (done.length) out.push({ key: "done", title: SECTION_TITLE.done, data: showDone ? pairs(done) : [], count: done.length });
     return out;
   }, [tasks, incoming, given, filter, q, now, showDone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [muting, setMuting] = useState<Record<string, boolean>>({});
+  useEffect(() => setMuting((m) => {
+    const left = Object.fromEntries(Object.entries(m).filter(([id, v]) => !!state?.tasks?.find((t) => t.id === id)?.muted !== v));
+    return Object.keys(left).length === Object.keys(m).length ? m : left;
+  }), [state?.tasks]);
 
   if (!state) return null;
   const empty = !tasks.length && !sections.length && filter !== "given";
@@ -95,16 +123,31 @@ export default function Todo() {
   const addQuick = async () => {
     const title = quick.trim();
     if (!title) return;
+    const listId = curList?.id;
+    const enc = lk.sealFor(listId, { title });
     await act("task.save", {
-      title, tzOffset: tz(),
-      listId: filter !== "all" && filter !== "today" && filter !== "default" && filter !== "given" ? filter : undefined,
+      ...(enc ? { enc } : { title }), tzOffset: tz(),
+      listId,
       dueDate: filter === "today" ? localDate(0) : undefined,
       audience: "me",
     }, "Task added").then(() => setQuick("")).catch(() => {});
   };
   const deleteList = (id: string) => {
     const go = () => act("list.delete", { id }, "List deleted").then(() => setFilter("all")).catch(() => {});
-    confirm({ title: `Delete “${listName(id)}”?`, message: "Its tasks move to Default.", ok: "Delete", danger: true, icon: "folder-open-outline" }).then((ok) => { if (ok) go(); });
+    const message = lists.find((l) => l.id === id)?.secret ? "It's locked: its to-dos are deleted with it." : "Its tasks move to Default.";
+    confirm({ title: `Delete “${listName(id)}”?`, message, ok: "Delete", danger: true, icon: "folder-open-outline" }).then((ok) => { if (ok) go(); });
+  };
+  const lockThis = () => {
+    const l = curList;
+    if (!l) return;
+    confirm({ title: `Lock “${l.name}”?`, message: "Its name and to-dos are encrypted on this phone with your To-Do password — the server can't read them. Due dates still ring, as “🔒 To-Do reminder”.", ok: "Lock", icon: "lock-closed-outline" })
+      .then((ok) => { if (ok) withKey(() => lk.lockList(l), true); });
+  };
+  const unlockThis = () => {
+    const l = curList;
+    if (!l) return;
+    confirm({ title: `Remove the lock from “${l.name}”?`, message: "Its name and to-dos are stored readable again (not encrypted).", ok: "Remove lock", danger: true, icon: "lock-open-outline" })
+      .then((ok) => { if (ok) lk.unlockList(l).catch(() => {}); });
   };
   const clearDone = () => {
     const go = () => act("task.clearDone", {}, "Completed tasks cleared").catch(() => {});
@@ -113,12 +156,7 @@ export default function Todo() {
 
   /** a to-do someone gave you: turn its notifications off (it stays in your list) or back on */
   // shown at once (the saved state takes a few seconds to come back); dropped when that state arrives or the call fails
-  const [muting, setMuting] = useState<Record<string, boolean>>({});
   const isMuted = (t: Task) => muting[t.id] ?? !!t.muted;
-  useEffect(() => setMuting((m) => {
-    const left = Object.fromEntries(Object.entries(m).filter(([id, v]) => !!state?.tasks?.find((t) => t.id === id)?.muted !== v));
-    return Object.keys(left).length === Object.keys(m).length ? m : left;
-  }), [state?.tasks]);
   const mute = (t: Task) => {
     const muted = !isMuted(t);
     setMuting((m) => ({ ...m, [t.id]: muted }));
@@ -136,13 +174,13 @@ export default function Todo() {
     const late = isOverdue(t, now);
     const meta = [dueText(t), repeatLabel(t) && `🔁 ${repeatLabel(t)}`, t.assignedBy ? `from ${t.assignedByName}` : listName(t.listId), isMuted(t) && "🔕 Off"].filter(Boolean).join("  ·  ");
     return (
-      <Pressable onPress={() => router.push({ pathname: "/task/[id]", params: { id: t.id } })}
+      <Pressable onPress={() => openTask(t as OpenTask)}
         style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: c.card, borderBottomWidth: 1, borderColor: c.border }}>
-        <Pressable onPress={() => { toggle(t); }} hitSlop={10} accessibilityRole="checkbox" accessibilityState={{ checked: t.done }} accessibilityLabel={t.title}>
+        <Pressable onPress={() => { toggle(t); }} hitSlop={10} accessibilityRole="checkbox" accessibilityState={{ checked: t.done }} accessibilityLabel={(t as OpenTask).locked ? "Locked to-do" : t.title}>
           <Ionicons name={t.done ? "checkbox" : "square-outline"} size={24} color={t.done ? c.muted : c.accentStrong} />
         </Pressable>
         <View style={{ flex: 1, gap: 2 }}>
-          <T size={16} weight="500" muted={t.done} style={t.done ? { textDecorationLine: "line-through" } : undefined}>{t.title}</T>
+          <T size={16} weight="500" muted={t.done} style={t.done ? { textDecorationLine: "line-through" } : undefined}>{t.enc ? "🔒 " : ""}{(t as OpenTask).locked ? "Locked to-do" : t.title}</T>
           {!!meta && <T size={12.5} color={late ? c.danger : c.muted} numberOfLines={1}>{meta}</T>}
         </View>
         {!!t.note && <Ionicons name="document-text-outline" size={16} color={c.muted} />}
@@ -157,10 +195,10 @@ export default function Todo() {
     const body = (lines[0] === t.title.trim() ? lines.slice(1) : lines).join("\n");
     const date = t.dueDate ? dueText(t) : new Date(t.updatedAt ?? t.createdAt).toLocaleDateString();
     return (
-      <Pressable key={t.id} onPress={() => router.push({ pathname: "/task/[id]", params: { id: t.id } })}
-        accessibilityLabel={t.title}
-        style={({ pressed }) => ({ flex: 1, minHeight: 150, borderRadius: 16, padding: 14, gap: 6, backgroundColor: pressed ? c.border : c.card2, opacity: t.done ? 0.6 : 1 })}>
-        <T size={18} weight="700" numberOfLines={2} style={t.done ? { textDecorationLine: "line-through" } : undefined}>{t.title}</T>
+      <Pressable key={t.id} onPress={() => openTask(t as OpenTask)}
+        accessibilityLabel={(t as OpenTask).locked ? "Locked to-do" : t.title}
+        style={({ pressed }) => ({ flex: 1, minHeight: 96, borderRadius: 16, padding: 14, gap: 6, backgroundColor: pressed ? c.border : c.card2, opacity: t.done ? 0.6 : 1 })}>
+        <T size={18} weight="700" numberOfLines={2} style={t.done ? { textDecorationLine: "line-through" } : undefined}>{t.enc ? "🔒 " : ""}{(t as OpenTask).locked ? "Locked to-do" : t.title}</T>
         {!!body && <T size={14.5} muted numberOfLines={4} style={{ flex: 1 }}>{body}</T>}
         {!body && <View style={{ flex: 1 }} />}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -168,7 +206,7 @@ export default function Todo() {
             {repeatLabel(t) ? "🔁 " : ""}{t.assignedBy ? `from ${t.assignedByName} · ` : ""}{date}
           </T>
           {bell(t)}
-          <Pressable onPress={() => { toggle(t); }} hitSlop={10} accessibilityRole="checkbox" accessibilityState={{ checked: t.done }} accessibilityLabel={`Done: ${t.title}`}>
+          <Pressable onPress={() => { toggle(t); }} hitSlop={10} accessibilityRole="checkbox" accessibilityState={{ checked: t.done }} accessibilityLabel={`Done: ${(t as OpenTask).locked ? "Locked to-do" : t.title}`}>
             <Ionicons name={t.done ? "checkmark-circle" : "ellipse-outline"} size={22} color={t.done ? c.accentStrong : c.muted} />
           </Pressable>
         </View>
@@ -223,9 +261,19 @@ export default function Todo() {
           </Pressable>
         ),
         headerRight: () => (
-          <Pressable onPress={() => { setSearching((s) => !s); setQ(""); }} hitSlop={10} style={{ paddingHorizontal: 10 }} accessibilityLabel={searching ? "Close search" : "Search"}>
-            <Ionicons name={searching ? "close" : "search"} size={22} color={c.text} />
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <Pressable onPress={() => setPwSettings(true)} hitSlop={10} style={{ paddingHorizontal: 8 }} accessibilityLabel="To-Do password: create, change or reset">
+              <Ionicons name="key-outline" size={21} color={c.text} />
+            </Pressable>
+            {lk.unlocked && (lists.some((l) => l.secret) || lk.tasks.some((t) => !!t.enc)) && (
+              <Pressable onPress={lk.lock} hitSlop={10} style={{ paddingHorizontal: 8 }} accessibilityLabel="Lock your locked lists again">
+                <Ionicons name="lock-closed-outline" size={21} color={c.text} />
+              </Pressable>
+            )}
+            <Pressable onPress={() => { setSearching((s) => !s); setQ(""); }} hitSlop={10} style={{ paddingHorizontal: 10 }} accessibilityLabel={searching ? "Close search" : "Search"}>
+              <Ionicons name={searching ? "close" : "search"} size={22} color={c.text} />
+            </Pressable>
+          </View>
         ),
       }} />
 
@@ -236,9 +284,27 @@ export default function Todo() {
         </Pressable>
       )}
 
-      {empty ? (
+      {!lk.unlocked && hiddenCount > 0 && !curList?.locked && (
+        <Pressable onPress={() => setGate({})} style={{ flexDirection: "row", alignItems: "center", gap: 8, margin: 12, marginBottom: 0, borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 12 }}>
+          <Ionicons name="lock-closed-outline" size={18} color={c.muted} />
+          <T size={13.5} muted style={{ flex: 1 }}>{hiddenCount} locked to-do{hiddenCount > 1 ? "s" : ""}</T>
+          <T size={13.5} weight="700" color={c.accentStrong}>Unlock</T>
+        </Pressable>
+      )}
+
+      {curList?.locked ? (
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 24 }}>
+          <View style={{ width: 90, height: 90, borderRadius: 45, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="lock-closed" size={44} color={c.accentStrong} />
+          </View>
+          <T size={18} weight="600">This list is locked</T>
+          <T muted size={13.5} style={{ textAlign: "center" }}>Its to-dos are encrypted. Enter your To-Do password to open them on this phone.</T>
+          <Button icon="lock-open-outline" title="Unlock" onPress={() => setGate({})} />
+          <Pressable onPress={() => deleteList(curList.id)} style={{ padding: 10 }}><T size={13} color={c.danger}>Delete this list</T></Pressable>
+        </View>
+      ) : empty ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 18, padding: 24 }}>
-          <Pressable onPress={() => router.push({ pathname: "/task/[id]", params: { id: "new", list: listParam } })} accessibilityLabel="Add first task"
+          <Pressable onPress={() => router.push({ pathname: "/task/[id]", params: { id: "new", list: listParam, inList: curList?.secret ? "1" : "" } })} accessibilityLabel="Add first task"
             style={{ width: 120, height: 120, borderRadius: 60, borderWidth: 3, borderColor: c.accentStrong, alignItems: "center", justifyContent: "center" }}>
             <Ionicons name="add" size={70} color={c.accentStrong} />
           </Pressable>
@@ -260,18 +326,26 @@ export default function Todo() {
             </Pressable>
           )}
           renderItem={({ item }) => item.kind === "cards"
-            ? <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 12, paddingBottom: 10 }}>{item.tasks.map(card)}{item.tasks.length === 1 && <View style={{ flex: 1 }} />}</View>
+            ? <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 12, paddingBottom: 10 }}>{item.tasks.map(card)}</View>
             : item.kind === "pending" ? pendingRow(item.task) : item.kind === "given" ? givenRow(item.task) : taskRow(item.task)}
           ListEmptyComponent={<T muted style={{ textAlign: "center", padding: 30 }}>{q ? "No tasks match your search" : filter === "given" ? "You haven't given a to-do to anyone yet. In New Task, pick people under “Assign to”." : "No tasks in this list"}</T>}
-          ListFooterComponent={filter !== "all" && filter !== "today" && filter !== "default" && filter !== "given"
-            ? <Pressable onPress={() => deleteList(filter)} style={{ padding: 20, alignItems: "center" }}><T size={13} color={c.danger}>Delete this list</T></Pressable>
+          ListFooterComponent={curList
+            ? (
+              <View style={{ flexDirection: "row", justifyContent: "center", gap: 24, padding: 20 }}>
+                <Pressable onPress={curList.secret ? unlockThis : lockThis} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <Ionicons name={curList.secret ? "lock-open-outline" : "lock-closed-outline"} size={14} color={curList.secret ? c.muted : c.accentStrong} />
+                  <T size={13} color={curList.secret ? c.muted : c.accentStrong}>{curList.secret ? "Remove lock" : "Lock this list"}</T>
+                </Pressable>
+                <Pressable onPress={() => deleteList(filter)}><T size={13} color={c.danger}>Delete this list</T></Pressable>
+              </View>
+            )
             : undefined}
         />
       )}
 
       {/* quick task bar + big + (long-press: batch mode) */}
-      <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 10, gap: 10, alignItems: "flex-end" }} pointerEvents="box-none">
-        <Pressable onPress={() => router.push({ pathname: "/task/[id]", params: { id: "new", list: listParam } })} onLongPress={() => router.push({ pathname: "/task/batch", params: { list: listParam } })}
+      {!curList?.locked && <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 10, gap: 10, alignItems: "flex-end" }} pointerEvents="box-none">
+        <Pressable onPress={() => router.push({ pathname: "/task/[id]", params: { id: "new", list: listParam, inList: curList?.secret ? "1" : "" } })} onLongPress={() => router.push({ pathname: "/task/batch", params: { list: listParam } })}
           accessibilityLabel="New task (long-press for batch mode)"
           style={{ width: 58, height: 58, borderRadius: 29, backgroundColor: c.accent, alignItems: "center", justifyContent: "center", elevation: 5, shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } }}>
           <Ionicons name="add" size={32} color="#fff" />
@@ -283,11 +357,11 @@ export default function Todo() {
             <Ionicons name="send" size={22} color={c.accentStrong} />
           </Pressable>
         </View>
-      </View>
+      </View>}
 
       <Sheet open={pickList} onClose={() => setPickList(false)} title="Lists">
         {([["all", "All Lists", "albums-outline"], ["today", "Today", "today-outline"], ["default", "Default", "list-outline"], ["given", "Given by me", "send-outline"]] as const)
-          .concat(lists.map((l) => [l.id, l.name, "folder-outline"] as const) as never)
+          .concat(lists.map((l) => [l.id, l.name, l.secret ? (l.locked ? "lock-closed" : "lock-open-outline") : "folder-outline"] as const) as never)
           .map(([id, name, icon]) => (
             <Pressable key={id} onPress={() => { setFilter(id); setPickList(false); }} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11 }}>
               <Ionicons name={icon} size={20} color={filter === id ? c.accentStrong : c.muted} />
@@ -297,6 +371,8 @@ export default function Todo() {
           ))}
         <Button variant="outline" icon="add" title="New List" onPress={() => { setPickList(false); setNewList(""); }} />
       </Sheet>
+      <TodoUnlock open={!!gate} onClose={() => setGate(null)} then={gate?.then} lock={gate?.lock} />
+      <TodoPasswordSettings open={pwSettings} onClose={() => setPwSettings(false)} />
       <Sheet open={newList !== null} onClose={() => setNewList(null)} title="New List">
         <TextInput value={newList ?? ""} onChangeText={setNewList} placeholder="Enter List Name" placeholderTextColor={c.muted} maxLength={60} autoFocus onSubmitEditing={addList}
           style={{ color: c.text, fontSize: 16, borderBottomWidth: 1.5, borderColor: c.accent, paddingVertical: 8 }} />

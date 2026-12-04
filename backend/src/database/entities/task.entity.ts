@@ -16,6 +16,11 @@ export class TaskEntity {
   @Column({ type: "text", default: "" }) note: string;
   /** formatted note (safe HTML subset, see common/richtext.ts); `note` is its plain text */
   @Column({ name: "note_html", type: "text", default: "" }) noteHtml: string;
+  /**
+   * In a locked list: the title, note and formatted note encrypted on the owner's device ("v1.<base64>", see lib/todoLock.ts).
+   * Then `title` is only a placeholder and `note` / `noteHtml` are empty — the server can't read the to-do.
+   */
+  @Column({ type: "text", nullable: true }) enc: string | null;
   @Index() @Column({ name: "list_id", type: "varchar", length: 40, nullable: true }) listId: string | null;
   /** "YYYY-MM-DD" or null (no date) */
   @Column({ name: "due_date", type: "varchar", length: 10, nullable: true }) dueDate: string | null;
@@ -52,5 +57,27 @@ export class TaskListEntity {
   @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
   @Index() @Column({ name: "owner_id", type: "varchar", length: 40 }) ownerId: string;
   @Column({ type: "varchar", length: 60 }) name: string;
+  /** a locked list: its name encrypted on the owner's device (`name` is a placeholder); its to-dos are encrypted too */
+  @Column({ type: "text", nullable: true }) enc: string | null;
   @Column({ name: "created_at", ...TS }) createdAt: number;
+}
+
+/**
+ * The key that locks a user's to-do lists. A random key K is made on the device and kept here only wrapped (encrypted)
+ * with a key derived from the user's To-Do password (PBKDF2-SHA256, `iterations`, `salt`). The server never gets the
+ * password, K or the derived key: a forgotten To-Do password can be reset by email code, but the locked lists are lost.
+ */
+@Entity("todo_vaults")
+export class TodoVaultEntity {
+  @PrimaryColumn({ name: "user_id", type: "varchar", length: 40 }) userId: string;
+  @Column({ type: "varchar", length: 64 }) salt: string;
+  @Column({ type: "int" }) iterations: number;
+  @Column({ type: "varchar", length: 64 }) nonce: string;
+  @Column({ type: "varchar", length: 200 }) wrapped: string;
+  /** a short fingerprint of K: changing the password must keep the same K (the locked lists use it) */
+  @Column({ name: "key_id", type: "varchar", length: 64 }) keyId: string;
+  /** a backup of K, sealed with the server's key: "forgot password" gets K back with an email code, so nothing is lost */
+  @Column({ type: "text", nullable: true }) escrow: string | null;
+  @Column({ name: "created_at", ...TS }) createdAt: number;
+  @Column({ name: "updated_at", ...TS }) updatedAt: number;
 }
