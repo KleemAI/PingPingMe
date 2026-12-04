@@ -32,6 +32,7 @@ import { WorkspaceController } from "./workspace/workspace.controller";
 import { SettingsService } from "./settings/settings.service";
 import { SettingsController } from "./settings/settings.controller";
 import { UsersService } from "./users/users.service";
+import { UsernameBackfill } from "./users/username.subscriber";
 import { CustomersController, UsersController } from "./users/users.controller";
 import { PortalService } from "./portal/portal.service";
 import { PortalController } from "./portal/portal.controller";
@@ -84,7 +85,7 @@ import { OpsController } from "./ops/ops.controller";
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     RealtimeGateway, AlertBus,
     ConversationsService, ContactsService, RequestsService, ResellersService, QuotesService, OrdersService, ExportService,
-    CasesService, WorkspaceService, SettingsService, UsersService, PortalService, StateService, QueryService, ActionsService, P2PService, PeopleService, PushService, GroupsService, CommunitiesService, SearchService, CatalogService, CustomerService, BroadcastsService, TasksService, TtsService, CallsService, ScheduledService, ScheduledWorker, ChatPrefsService, OfficeService,
+    CasesService, WorkspaceService, SettingsService, UsersService, UsernameBackfill, PortalService, StateService, QueryService, ActionsService, P2PService, PeopleService, PushService, GroupsService, CommunitiesService, SearchService, CatalogService, CustomerService, BroadcastsService, TasksService, TtsService, CallsService, ScheduledService, ScheduledWorker, ChatPrefsService, OfficeService,
   ],
 })
 export class AppModule {}

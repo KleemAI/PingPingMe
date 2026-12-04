@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MessagesSquare, Loader2, Moon, Sun, Eye, EyeOff, ChevronLeft, MailCheck } from "lucide-react";
 import { inputCls } from "@/components/ui";
+import { ClaimUsername } from "@/components/ClaimUsername";
 
 const DEMO = [
   { email: "nisha@company.in", label: "Nisha · Admin" },
@@ -19,8 +20,8 @@ const NAME_RE = /^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)*$/u;
 const PASSWORD_MIN = 8;
 const HOME: Record<string, string> = { reseller: "/portal", customer: "/c/products" };
 
-type Step = "email" | "password" | "signup" | "code";
-type Body = { error?: string; role?: string; exists?: boolean; needsVerification?: boolean; code?: string; email?: string; retryIn?: number; devCode?: string };
+type Step = "email" | "password" | "signup" | "code" | "username";
+type Body = { error?: string; role?: string; user?: { name: string; username?: string; usernameClaimed?: boolean }; exists?: boolean; needsVerification?: boolean; code?: string; email?: string; retryIn?: number; devCode?: string };
 
 export default function Login() {
   const [step, setStep] = useState<Step>("email");
@@ -61,7 +62,14 @@ export default function Login() {
       return [false, 0, { error: "Can't reach the server" }];
     }
   };
-  const go = (role?: string) => { window.location.href = HOME[role ?? ""] ?? "/"; };
+  const goHome = (role?: string) => { window.location.href = HOME[role ?? ""] ?? "/"; };
+  // signed in: a new account first claims its username (keep the random one or pick their own)
+  const [claim, setClaim] = useState<{ role?: string; name: string; username: string } | null>(null);
+  const go = (role?: string, d?: Body) => {
+    const u = d?.user;
+    if (u?.username && u.usernameClaimed === false) { setClaim({ role, name: u.name, username: u.username }); setErr(""); setStep("username"); return; }
+    goHome(role);
+  };
 
   // Step 1 — email: existing account → ask password; new email → sign-up form.
   const checkEmail = async (e: React.FormEvent) => {
@@ -87,7 +95,7 @@ export default function Login() {
     setBusy(false);
     if (status === 403 && data.code === "email_unverified") { setEmail(data.email ?? em); return askCode(data); } // confirm the email first
     if (!ok) return setErr(data.error ?? "Login failed");
-    go(data.role);
+    go(data.role, data);
   };
 
   // Step 2b — new email: name + password → account created and signed in.
@@ -102,7 +110,7 @@ export default function Login() {
     if (status === 409) { setStep("password"); setPassword(""); return setErr("This email already has an account — enter your password."); }
     if (!ok) return setErr(data.error ?? "Sign-up failed");
     if (data.needsVerification) return askCode(data); // a 6-digit code was emailed
-    go(data.role);
+    go(data.role, data);
   };
 
   // Step 3 — the code from the email → signed in.
@@ -113,7 +121,7 @@ export default function Login() {
     const [ok, , data] = await call("/api/auth/verify-email", { email, code: v });
     setBusy(false);
     if (!ok) return setErr(data.error ?? "That code didn't work");
-    go(data.role);
+    go(data.role, data);
   };
   const wait = sent ? Math.max(0, Math.ceil((sent.at + sent.retryIn - now) / 1000)) : 0;
   const resend = async () => {
@@ -151,7 +159,7 @@ export default function Login() {
           <span className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent)] text-white shadow-[var(--pill-glow)]"><MessagesSquare size={22} /></span>
           <div>
             <h1 className="text-xl font-bold">Business Messaging</h1>
-            <p className="text-sm text-[var(--muted)]">{step === "signup" ? "Create your account" : step === "code" ? "Confirm your email" : "Sign in or create an account"}</p>
+            <p className="text-sm text-[var(--muted)]">{step === "signup" ? "Create your account" : step === "username" ? "One last step" : step === "code" ? "Confirm your email" : "Sign in or create an account"}</p>
           </div>
         </div>
 
@@ -167,7 +175,11 @@ export default function Login() {
           </form>
         )}
 
-        {step !== "email" && (
+        {step === "username" && claim && (
+          <ClaimUsername name={claim.name} initial={claim.username} onDone={() => goHome(claim.role)} />
+        )}
+
+        {step !== "email" && step !== "username" && (
           <div className="mb-3 flex items-center justify-between gap-2 rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3.5 py-2 text-sm">
             <span className="truncate">{email}</span>
             <button type="button" onClick={back} className="flex shrink-0 items-center gap-0.5 text-[13px] font-medium text-[var(--accent-strong)]"><ChevronLeft size={15} /> Change</button>
@@ -219,7 +231,7 @@ export default function Login() {
           </form>
         )}
 
-        <div className="mt-6 border-t border-[var(--border)] pt-4">
+        {step !== "username" && <div className="mt-6 border-t border-[var(--border)] pt-4">
           <p className="mb-2 text-xs text-[var(--muted)]">Demo accounts (password <b>demo123</b>):</p>
           <div className="flex flex-wrap gap-1.5">
             {DEMO.map((d) => (
@@ -227,7 +239,7 @@ export default function Login() {
                 className="rounded-full border border-[var(--border-strong)] bg-[var(--input)] px-3 py-1 text-[12.5px] transition hover:bg-[var(--active)]">{d.label}</button>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
     </main>
   );

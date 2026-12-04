@@ -7,6 +7,7 @@ import { ENTITIES } from "./entities";
 import { SeedService } from "./seed/seed.service";
 import { UnitOfWork } from "./unit-of-work.service";
 import { retryDroppedConnections } from "./connection-retry";
+import { UsernameSubscriber } from "../users/username.subscriber";
 
 retryDroppedConnections();
 
@@ -20,6 +21,7 @@ retryDroppedConnections();
           type: "postgres" as const,
           ...(await pgConnection(env.databaseUrl, env.dbSsl)),
           entities: ENTITIES,
+          subscribers: [UsernameSubscriber], // every new account gets a username
           synchronize: env.dbSync,
           // Neon (and its pooler) closes connections that sit idle, so don't keep them long:
           // close idle ones after 10 s, recycle every connection after 4 minutes, and send TCP keep-alives.

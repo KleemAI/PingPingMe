@@ -15,6 +15,7 @@ import { ensureContact } from "../customer/customer-link";
 import { EmailVerification } from "./email-verification.service";
 import { AppError } from "../common/errors";
 import { env } from "../config/env";
+import { freeRandomUsername } from "../users/username";
 
 type TokenPayload = { sub: string; role: string; sid: string };
 
@@ -126,7 +127,9 @@ export class AuthService {
         return taken;
       }
       const confirmed = !env.emailVerification; // email codes switched off → the account works at once
-      const u = em.create(UserEntity, { id: newId("u"), name: n, email: e, role: "customer", active: true, verified: false, emailVerified: confirmed, passwordHash });
+      // a random username they can keep or change on the "Claim your username" step
+      const username = await freeRandomUsername(em);
+      const u = em.create(UserEntity, { id: newId("u"), name: n, email: e, username, usernameClaimed: false, role: "customer", active: true, verified: false, emailVerified: confirmed, passwordHash });
       await em.save(u);
       if (confirmed) await this.welcome(em, u);
       return (await em.findOne(UserEntity, { where: { id: u.id } }))!;

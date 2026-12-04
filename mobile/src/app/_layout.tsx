@@ -37,6 +37,7 @@ function Root() {
         }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="claim-username" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="(team)" options={{ headerShown: false }} />
         <Stack.Screen name="portal" options={{ headerShown: false }} />
         <Stack.Screen name="p2p" options={{ headerShown: false }} />

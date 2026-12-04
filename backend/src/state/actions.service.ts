@@ -28,6 +28,7 @@ import { BroadcastsService } from "../broadcasts/broadcasts.service";
 import { TasksService } from "../tasks/tasks.service";
 import { ScheduledService } from "../people/scheduled.service";
 import { ChatPrefsService } from "../people/chat-prefs.service";
+import { checkUsername, claimUsername, isUniqueViolation } from "../users/username";
 
 type Handler = (tx: Tx, p: Payload) => Promise<unknown>;
 
@@ -103,6 +104,11 @@ export class ActionsService {
       "chat.folder": (t, p) => chatPrefs.setFolder(t, p),
       "folder.save": (t, p) => chatPrefs.saveFolder(t, p),
       "folder.delete": (t, p) => chatPrefs.deleteFolder(t, p),
+    };
+    // your @username — everyone (check runs in run(), outside the write transaction)
+    const usernames: Record<string, Handler> = {
+      "username.check": async () => undefined,
+      "username.claim": (t, p) => claimUsername(t, p),
     };
     // P2P market — the same commands for everyone who trades (team, resellers, customers)
     const market: Record<string, Handler> = {
@@ -196,6 +202,7 @@ export class ActionsService {
       "user.create": (t, p) => users.create(t, p),
       "user.update": (t, p) => users.update(t, p),
       "me.password": (t, p) => users.changeOwnPassword(t, p),
+      ...usernames,
       "customer.verify": (t, p) => users.verifyCustomer(t, p),
       "customer.chat": (t, p) => customer.openChat(t, p),
       ...market,
@@ -220,6 +227,7 @@ export class ActionsService {
       "portal.availability": (t, p) => resellers.setOwnAvailability(t, p),
       "me.password": (t, p) => users.changeOwnPassword(t, p),
       "portal.product": (t, p) => catalog.propose(t, p),
+      ...usernames,
       ...todo,
       ...market,
     };
@@ -260,6 +268,7 @@ export class ActionsService {
       ...schedule,
       ...chatList,
       "me.password": (t, p) => users.changeOwnPassword(t, p),
+      ...usernames,
       ...market,
     };
   }
@@ -290,7 +299,19 @@ export class ActionsService {
     if (type === "todo.password.code") return this.tasks.sendCode(user);
     if (type === "todo.password.recover") return this.tasks.recoverKey(user, p);
     if (type === "todo.password.reset") await this.tasks.checkCode(user, type, p);
-    const result = await this.uow.write(user, (tx) => handler(tx, p));
+    // a read: one query, no transaction, no "changed" for everyone
+    if (type === "username.check") return checkUsername(this.uow.manager, p.username, user.id);
+    let result: unknown;
+    try {
+      result = await this.uow.write(user, (tx) => handler(tx, p));
+    } catch (e) {
+      // someone took the same @username at the same moment
+      if (type === "username.claim" && isUniqueViolation(e)) {
+        const c = await checkUsername(this.uow.manager, p.username, user.id);
+        throw new AppError(409, c.error ?? "That username was just taken", { code: "username_taken", suggestions: c.suggestions });
+      }
+      throw e;
+    }
     return result ?? null;
   }
 }

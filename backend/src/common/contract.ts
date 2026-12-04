@@ -9,6 +9,8 @@ export type User = {
   id: string;
   name: string;
   email: string;
+  username?: string; // @handle, unique (case-insensitive): random until they pick their own
+  usernameClaimed?: boolean; // false → show "Claim your username" (new accounts)
   role: Role;
   resellerId?: string; // for reseller users
   verified?: boolean; // customers only: may sell on P2P once our team has verified them
@@ -651,3 +653,6 @@ export type CallView = {
 export type CallJoin = { url: string; token: string; room: string; identity: string };
 /** The call log line written into the chat when a call ends. participants = how many people were in the call. */
 export type CallLog = { callId: string; media: CallMedia; outcome: CallEndReason; durationMs: number; participants: number };
+
+/** username.check → is this @handle free? When it isn't (or isn't allowed), up to 4 free names close to it. */
+export type UsernameCheck = { username: string; available: boolean; error?: string; suggestions: string[] };

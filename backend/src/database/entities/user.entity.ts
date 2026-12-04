@@ -7,6 +7,12 @@ export class UserEntity {
   @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
   @Column({ type: "varchar", length: 200 }) name: string;
   @Index({ unique: true }) @Column({ type: "varchar", length: 200 }) email: string;
+  /** @handle as they typed it (e.g. "Orange_1"). Every account gets a random one (kusamaburrito2422) until they pick their own. */
+  @Column({ type: "varchar", length: 30, nullable: true }) username: string | null;
+  /** lower-case copy of `username`: makes usernames unique without regard to case */
+  @Index({ unique: true }) @Column({ name: "username_key", type: "varchar", length: 30, nullable: true }) usernameKey: string | null;
+  /** false = a new account still on its random username → the app shows "Claim your username" once */
+  @Column({ name: "username_claimed", default: true }) usernameClaimed: boolean;
   /** admin | agent | reseller */
   @Column({ type: "varchar", length: 20 }) role: string;
   @Index() @Column({ name: "reseller_id", type: "varchar", length: 40, nullable: true }) resellerId: string | null;

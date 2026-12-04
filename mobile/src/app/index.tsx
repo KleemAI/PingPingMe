@@ -44,5 +44,7 @@ export default function Index() {
     );
   }
   if (!token || !state) return <Redirect href="/login" />;
+  // a new account first keeps or changes the random username it got
+  if (state.me.usernameClaimed === false && state.me.username) return <Redirect href="/claim-username" />;
   return <Redirect href={HOME[state.scope]} />;
 }
