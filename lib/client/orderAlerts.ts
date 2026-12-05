@@ -5,7 +5,8 @@ export type NewOrder = {
   product: string;
   qty: number;
   amount: number; // rupees
-  buyerName: string; // who placed it
+  buyerName: string; // who placed it (on a Buy ad: the person selling to you)
+  side?: "sell" | "buy"; // the ad's side: "buy" = someone is selling to you
   paymentMethod: string;
   expiresAt: number; // ms epoch, pay-by time
   at: number; // ms epoch

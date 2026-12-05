@@ -27,7 +27,7 @@ const inExpoGo = isRunningInExpoGo() || Constants.executionEnvironment === Execu
 /** notifications already opened (a tap is seen live and again as the "last response") */
 const handled = new Set<string>();
 
-type Data = { type?: string; id?: string; callId?: string; media?: string };
+type Data = { type?: string; id?: string; kind?: string; callId?: string; media?: string };
 
 /**
  * Takes a call's "Incoming call" notification out of the tray once it no longer rings for me (answered, declined or
@@ -53,6 +53,7 @@ function open(d: Data, role?: string): boolean {
   if ((d.type === "call" || d.type === "call_missed") && d.callId) {
     emitCallEvent({ type: "push", callId: d.callId, media: d.media === "video" ? "video" : "audio", missed: d.type === "call_missed" });
   } else if (d.type === "support") router.push("/shop/support");
+  else if (d.type === "p2p-order" && d.kind === "appeal") router.push("/p2p/appeals"); // the team decides it — not part of the order
   else if (d.type === "p2p-order" && d.id) router.push({ pathname: "/p2p/order/[id]", params: { id: d.id } });
   else if (d.type === "pm" && d.id) router.push({ pathname: "/people/[id]", params: { id: d.id } });
   else if (d.type === "group" && d.id) router.push({ pathname: "/people/group/[id]", params: { id: d.id } });

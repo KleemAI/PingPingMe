@@ -130,7 +130,7 @@ export default function OrderPage() {
             <h2 className="text-[16px] font-semibold">Order details</h2>
             <dl className="grid grid-cols-2 gap-4 text-[13.5px] sm:grid-cols-4">
               <div><dt className="text-[var(--muted)]">Product</dt><dd className="font-semibold">{o.product}</dd></div>
-              <div><dt className="text-[var(--muted)]">Quantity</dt><dd className="font-semibold">{o.qty} units</dd></div>
+              <div><dt className="text-[var(--muted)]">Quantity</dt><dd className="font-semibold">{o.qty} unit{o.qty === 1 ? "" : "s"}</dd></div>
               <div><dt className="text-[var(--muted)]">Price</dt><dd className="font-semibold">{inr(o.price)} / unit</dd></div>
               <div><dt className="text-[var(--muted)]">{role === "buyer" ? "You pay" : "You receive"}</dt><dd className="text-[19px] font-bold">{inr(o.amount)}</dd></div>
             </dl>
@@ -194,7 +194,7 @@ export default function OrderPage() {
           {role === "seller" && o.status === "pending_payment" && (
             <Card className="space-y-2 p-5">
               <h2 className="text-[16px] font-semibold">Buyer has not paid yet</h2>
-              <p className="text-[14px] text-[var(--muted)]">{o.qty} units are held for this order. Don&apos;t release anything until the buyer marks the order as paid and you see the money in your account. If time runs out the order is cancelled and the stock comes back to your ad.</p>
+              <p className="text-[14px] text-[var(--muted)]">{o.qty} unit{o.qty === 1 ? " is" : "s are"} held for this order. Don&apos;t release anything until the buyer marks the order as paid and you see the money in your account. If time runs out the order is cancelled and the stock comes back to your ad.</p>
             </Card>
           )}
 
@@ -223,7 +223,7 @@ export default function OrderPage() {
                   {err && <p role="alert" className="text-[13.5px] font-medium text-[var(--danger)]">{err}</p>}
                   <div className="flex flex-wrap gap-3">
                     <button onClick={() => { if (!checked) return setErr("Tick the box first — release cannot be undone."); run(p2p.release(o.id)); }}
-                      className="min-h-11 rounded-[14px] bg-[var(--primary)] px-5 text-[15px] font-semibold text-[var(--on-primary)] hover:brightness-90">Release {o.qty} units</button>
+                      className="min-h-11 rounded-[14px] bg-[var(--primary)] px-5 text-[15px] font-semibold text-[var(--on-primary)] hover:brightness-90">Release {o.qty} unit{o.qty === 1 ? "" : "s"}</button>
                     {o.status === "paid" && !appealOpen && <Button variant="outline" className="!h-11" onClick={() => setAppealOpen(true)}>Payment not received — appeal</Button>}
                   </div>
                 </div>
@@ -249,7 +249,7 @@ export default function OrderPage() {
           {o.status === "completed" && (
             <Card className="space-y-3 p-5">
               <h2 className="flex items-center gap-2 text-[16px] font-semibold"><CheckCircle2 size={19} className="text-emerald-500" /> Released {o.releasedAt ? `at ${time(o.releasedAt)}` : ""}</h2>
-              <p className="text-[14px] text-[var(--muted)]">{role === "buyer" ? `${seller.name} confirmed your payment and released ${o.qty} units.` : o.autoDelivery ? `You released ${o.qty} units to ${other.name}. They got the product automatically.` : `You released ${o.qty} units to ${other.name}. Ship them as per your terms.`}</p>
+              <p className="text-[14px] text-[var(--muted)]">{role === "buyer" ? `${seller.name} confirmed your payment and released ${o.qty} unit${o.qty === 1 ? "" : "s"}.` : o.autoDelivery ? `You released ${o.qty} unit${o.qty === 1 ? "" : "s"} to ${other.name}. They got the product automatically.` : `You released ${o.qty} unit${o.qty === 1 ? "" : "s"} to ${other.name}. Ship them as per your terms.`}</p>
               {role === "buyer" && !o.rating && (
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-[14px] font-medium">How was this seller?</span>

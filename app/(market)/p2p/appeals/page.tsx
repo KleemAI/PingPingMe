@@ -25,7 +25,9 @@ export default function P2PAppeals() {
 }
 
 function AppealCard({ o }: { o: P2POrder }) {
-  const { merchant, resolveAppeal } = useP2P();
+  const { s, merchant, resolveAppeal } = useP2P();
+  // you are the buyer or the seller: another team member decides (the server refuses it too)
+  const mine = o.buyerId === s.meId || o.sellerId === s.meId;
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,6 +73,9 @@ function AppealCard({ o }: { o: P2POrder }) {
           ))}
         </ol>
       </div>
+      {mine ? (
+        <p className="rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3 py-2 text-[13.5px] text-[var(--muted)]">You&apos;re the {o.buyerId === s.meId ? "buyer" : "seller"} in this order, so another team member has to decide this appeal.</p>
+      ) : <>
       <label className="block text-[13px] font-semibold">Decision note (both sides see it)
         <textarea value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} rows={2} maxLength={1000} className={`${inputCls} mt-1.5`} placeholder="e.g. Bank statement shows the payment arrived — goods released." />
       </label>
@@ -79,6 +84,7 @@ function AppealCard({ o }: { o: P2POrder }) {
         <Button disabled={busy} className="!h-10" onClick={() => decide("release")}>Release to buyer</Button>
         <Button disabled={busy} variant="outline" className="!h-10" onClick={() => decide("cancel")}>Cancel order</Button>
       </div>
+      </>}
     </Card>
   );
 }

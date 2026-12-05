@@ -45,7 +45,7 @@ type Ctx = {
   canSell: boolean;
   isCustomer: boolean;
   isTeam: boolean;
-  placeOrder: (adId: string, qty: number, method: PaymentMethod, email?: string) => Promise<Result>;
+  placeOrder: (adId: string, qty: number, method: PaymentMethod, email?: string, planId?: string) => Promise<Result>;
   markPaid: (orderId: string, proof?: File) => Promise<Result>;
   release: (orderId: string) => Promise<Result>;
   cancel: (orderId: string, reason?: string) => Promise<Result>;
@@ -131,7 +131,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       canSell: canSellAs(me),
       isCustomer: me.kind === "customer",
       isTeam: me.kind === "team",
-      placeOrder: (adId, qty, method, email) => run("p2p.order", { adId, qty, paymentMethod: method, email }),
+      placeOrder: (adId, qty, method, email, planId) => run("p2p.order", { adId, qty, paymentMethod: method, email, planId }),
       markPaid: async (id, file) => {
         let proof: string | undefined;
         if (file) {

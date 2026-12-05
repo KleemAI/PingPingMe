@@ -25,7 +25,9 @@ export default function Appeals() {
 function AppealCard({ o }: { o: P2POrder }) {
   const { c } = useTheme();
   const { openFile } = useStore();
-  const { merchant, run } = useP2P();
+  const { s, merchant, run } = useP2P();
+  // you are the buyer or the seller: another team member decides (the server refuses it too)
+  const mine = o.buyerId === s.meId || o.sellerId === s.meId;
   const [note, setNote] = useState("");
   const buyer = merchant(o.buyerId);
   const seller = merchant(o.sellerId);
@@ -52,11 +54,15 @@ function AppealCard({ o }: { o: P2POrder }) {
             </T>
           ))}
         </View>
-        <Input label="Decision note (both sides see it)" multiline value={note} onChangeText={setNote} maxLength={1000} placeholder="e.g. Bank statement shows the payment arrived — goods released." />
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <Button style={{ flex: 1 }} title="Release to buyer" disabled={note.trim().length < 5} onPress={() => decide("release")} />
-          <Button style={{ flex: 1 }} variant="outline" title="Cancel order" disabled={note.trim().length < 5} onPress={() => decide("cancel")} />
-        </View>
+        {mine ? (
+          <T muted size={13}>You're the {o.buyerId === s.meId ? "buyer" : "seller"} in this order, so another team member has to decide this appeal.</T>
+        ) : <>
+          <Input label="Decision note (both sides see it)" multiline value={note} onChangeText={setNote} maxLength={1000} placeholder="e.g. Bank statement shows the payment arrived — goods released." />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button style={{ flex: 1 }} title="Release to buyer" disabled={note.trim().length < 5} onPress={() => decide("release")} />
+            <Button style={{ flex: 1 }} variant="outline" title="Cancel order" disabled={note.trim().length < 5} onPress={() => decide("cancel")} />
+          </View>
+        </>}
       </View>
     </Card>
   );

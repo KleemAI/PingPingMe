@@ -6,6 +6,7 @@ import { badRequest } from "../common/errors";
 import { PushTokenEntity, SettingsEntity, UserEntity } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { AuthService } from "../auth/auth.service";
+import { AlertBus } from "../realtime/alerts.service";
 
 const TOKEN_RE = /^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]{10,}\]$/;
 const SEND_URL = () => process.env.EXPO_PUSH_URL ?? "https://exp.host/--/api/v2/push/send";
@@ -55,7 +56,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   /** the rate gate: when the next notification may go out */
   private nextSlot = 0;
 
-  constructor(private readonly uow: UnitOfWork, private readonly auth: AuthService) {}
+  constructor(private readonly uow: UnitOfWork, private readonly auth: AuthService, private readonly alerts: AlertBus) {}
 
   onModuleInit() {
     this.sub = this.auth.revoked$.subscribe((ids) => {
@@ -80,11 +81,19 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     return { ok: true };
   }
 
-  /** Queue a notification to these people (never to the person who caused it), sent after the commit. */
-  notify(tx: Tx, userIds: (string | null | undefined)[], push: Push) {
-    const ids = [...new Set(userIds.filter((x): x is string => !!x && x !== tx.user.id))];
+  /**
+   * Queue a notification to these people (never to the person who caused it), sent after the commit.
+   * Their open web apps get it too, live ("notice" over Socket.IO) — the web app decides which kinds it shows.
+   * `actor`: who caused it and so isn't told (default: the signed-in user; null = nobody, e.g. something that ran out
+   * on its own inside someone else's request).
+   */
+  notify(tx: Tx, userIds: (string | null | undefined)[], push: Push, actor: string | null = tx.user.id) {
+    const ids = [...new Set(userIds.filter((x): x is string => !!x && x !== actor))];
     if (!ids.length) return;
-    tx.afterCommit(async () => { void this.send(ids, push).catch((e) => this.log.warn(`push failed: ${e?.message ?? e}`)); });
+    tx.afterCommit(async () => {
+      if (!push.silent) for (const id of ids) this.alerts.emit(id, "notice", { title: push.title, body: push.body, data: push.data });
+      void this.send(ids, push).catch((e) => this.log.warn(`push failed: ${e?.message ?? e}`));
+    });
   }
 
   /**

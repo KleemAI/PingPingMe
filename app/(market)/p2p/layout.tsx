@@ -17,7 +17,7 @@ function P2PNav() {
     { href: "/p2p/chats", label: "Chats", icon: MessageSquare },
     { href: "/p2p/profile", label: "Profile", icon: User },
     // the team decides P2P appeals
-    ...(isTeam ? [{ href: "/p2p/appeals", label: "Appeals", icon: Scale, badge: s.appeals.length }] : []),
+    ...(isTeam ? [{ href: "/p2p/appeals", label: "Appeals", icon: Scale, badge: s.appeals.filter((o) => o.buyerId !== s.meId && o.sellerId !== s.meId).length }] : []),
   ];
   const on = (t: (typeof tabs)[number]) => ("exact" in t && t.exact ? path === t.href : path.startsWith(t.href));
   return (

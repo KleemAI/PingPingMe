@@ -14,8 +14,11 @@ export default function TradePage() {
   const router = useRouter();
   const { ad, merchant, placeOrder, s, canSell } = useP2P();
   const a = ad(adId);
+  // a listing with plans (e.g. 1 month · 3 months): the order is for one plan, at that plan's price
+  const [planId, setPlanId] = useState(() => a?.plans?.find((x) => !x.soldOut)?.id);
+  const startPrice = a?.plans?.find((x) => x.id === planId)?.price ?? a?.price ?? 1;
   // start at the smallest quantity this ad allows (e.g. 10 units for bulk-only ads)
-  const [qty, setQty] = useState(() => String(a ? Math.max(1, Math.ceil(a.minAmount / a.price)) : 1));
+  const [qty, setQty] = useState(() => String(a ? Math.max(1, Math.ceil(a.minAmount / startPrice)) : 1));
   const [method, setMethod] = useState<PaymentMethod | "">(a?.payments[0] ?? "");
   const [email, setEmail] = useState("");
   const [err, setErr] = useState("");
@@ -26,24 +29,28 @@ export default function TradePage() {
   }
   const m = merchant(a.merchantId)!;
   const iBuy = a.side === "sell";
+  const plan = a.plans?.find((x) => x.id === planId);
+  const price = plan?.price ?? a.price;
+  const needsPlan = !!a.plans?.length && !plan;
   const n = Number(qty);
-  const total = Number.isFinite(n) ? n * a.price : 0;
-  const minQty = Math.ceil(a.minAmount / a.price);
-  const maxQty = Math.min(a.availableQty, Math.floor(a.maxAmount / a.price));
+  const total = Number.isFinite(n) ? n * price : 0;
+  const minQty = Math.ceil(a.minAmount / price);
+  const maxQty = Math.min(a.availableQty, Math.floor(a.maxAmount / price));
   const own = a.merchantId === s.meId;
   const blocked = !iBuy && !canSell;
   const askEmail = iBuy && !!a.askEmail;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (needsPlan) return setErr("Pick a plan");
     if (!method) return setErr("Pick a payment method");
     const mail = email.trim().toLowerCase();
     if (askEmail && !mail) return setErr("Enter the email for activation");
     if (askEmail && !isEmail(mail)) return setErr("Enter a valid email for activation");
     setBusy(true);
-    const r = await placeOrder(a.id, n, method, askEmail ? mail : undefined);
-    setBusy(false);
-    if (!r.ok) return setErr(r.error);
+    const r = await placeOrder(a.id, n, method, askEmail ? mail : undefined, plan?.id);
+    // on success the button stays disabled until the order page opens (no second order by a double tap)
+    if (!r.ok) { setBusy(false); return setErr(r.error); }
     router.push(`/p2p/order/${r.id}`);
   };
 
@@ -74,7 +81,7 @@ export default function TradePage() {
           {iBuy && a.autoDelivery && <div className="mt-1"><InstantBadge /></div>}
         </div>
         <div className="shrink-0 pr-2 text-right">
-          <div className="text-[20px] font-bold">{inr(a.price)}</div>
+          <div className="text-[20px] font-bold">{inr(price)}</div>
           <div className="text-[12.5px] text-[var(--muted)]">{a.unit ?? "/ unit"}</div>
         </div>
       </Card>
@@ -82,6 +89,19 @@ export default function TradePage() {
         <Card className="min-w-[300px] flex-[2] p-5">
           <h1 className="mb-4 text-[20px] font-bold">{iBuy ? "Buy" : "Sell"} {a.product}</h1>
           <form onSubmit={submit} className="space-y-4" noValidate>
+            {!!a.plans?.length && (
+              <fieldset>
+                <legend className="mb-1.5 text-[13px] font-semibold">Plan</legend>
+                <div className="flex flex-wrap gap-2">
+                  {a.plans.map((p) => (
+                    <label key={p.id} className={`flex min-h-11 items-center gap-2 rounded-[14px] border-[1.5px] px-4 text-[14px] transition ${p.soldOut ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${planId === p.id ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold" : "border-[var(--border-strong)] bg-[var(--input)] hover:bg-[var(--hover)]"}`}>
+                      <input type="radio" name="plan" disabled={p.soldOut} checked={planId === p.id} onChange={() => { setPlanId(p.id); setErr(""); }} className="accent-[var(--accent)]" />
+                      {p.label} · {inr(p.price)}{p.soldOut ? " · sold out" : ""}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <label className="block text-[13px] font-semibold">
               Quantity (units)
               <input value={qty} onChange={(e) => { setQty(e.target.value.replace(/[^\d]/g, "")); setErr(""); }} inputMode="numeric"
@@ -121,7 +141,7 @@ export default function TradePage() {
                 {SELL_BLOCKED} <Link href="/p2p/profile" className="font-semibold underline">See your status</Link>
               </p>
             )}
-            <button type="submit" disabled={own || blocked || busy}
+            <button type="submit" disabled={own || blocked || busy || needsPlan}
               className="flex min-h-14 w-full items-center justify-center rounded-[16px] bg-[var(--primary)] text-[17px] font-extrabold text-[var(--on-primary)] shadow-[var(--pill-glow)] transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-45">
               {iBuy ? `Buy ${n > 0 ? n : ""} for ${inr(total)}` : `Sell ${n > 0 ? n : ""} for ${inr(total)}`}
             </button>
@@ -135,7 +155,7 @@ export default function TradePage() {
         <Card className="min-w-[280px] flex-1 space-y-4 p-5">
           <MerchantLine m={m} />
           <dl className="grid grid-cols-2 gap-3 text-[13.5px]">
-            <div><dt className="text-[var(--muted)]">Price</dt><dd className="font-semibold">{inr(a.price)} / unit</dd></div>
+            <div><dt className="text-[var(--muted)]">Price</dt><dd className="font-semibold">{inr(price)} / unit</dd></div>
             <div><dt className="text-[var(--muted)]">Available</dt><dd className="font-semibold">{a.availableQty} units</dd></div>
             <div><dt className="text-[var(--muted)]">Limit</dt><dd className="font-semibold">{inr(a.minAmount)} – {inr(a.maxAmount)}</dd></div>
             <div><dt className="text-[var(--muted)]">Payment time</dt><dd className="flex items-center gap-1 font-semibold"><Clock size={13} /> {a.payWindowMin} min</dd></div>

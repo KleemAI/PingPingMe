@@ -6,7 +6,7 @@ import { Payload, clean, newId, oneOf, optStr, str, MAX_MESSAGE } from "../commo
 import { SYSTEM_USER } from "../common/system-user";
 import { isTeam } from "../auth/decorators";
 import { FilesService } from "../files/files.service";
-import { PushService } from "../push/push.service";
+import { PushService, preview } from "../push/push.service";
 import { AlertBus } from "../realtime/alerts.service";
 import { FileEntity, P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity, UserEntity } from "../database/entities";
 import { nextCounter, UnitOfWork, type Tx } from "../database/unit-of-work.service";
@@ -20,6 +20,9 @@ const MAX_OPEN_BUYS = 5; // unpaid orders a buyer may hold at once (stops people
 const UPI_RE = /^[\w.-]{2,}@[a-zA-Z][\w]{1,}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const READY_NOTE = "Your product is ready — see 'Your product' above.";
+const units = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const clip = (t: string) => (t.length > 120 ? `${t.slice(0, 117)}…` : t);
 
 export const SELL_BLOCKED = "Selling unlocks after verification is complete.";
 
@@ -226,6 +229,26 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       await tx.em.save(ad);
     }
     await this.sys(tx, o.id, note);
+    if (by === "buyer") this.tell(tx, [o.sellerId], o, "Order cancelled", `${tx.user.name} cancelled the order — ${units(o.qty)} of ${o.product} ${o.qty === 1 ? "is" : "are"} back on your ad.`);
+    if (by === "expired") {
+      // the time ran out on its own — tell both even when this runs inside one of them placing another order
+      this.tell(tx, [o.buyerId], o, "Order cancelled", `The payment time ran out, so the order for ${o.product} was cancelled.`, { actor: null });
+      this.tell(tx, [o.sellerId], o, "Order expired", `The buyer didn't pay in time — ${units(o.qty)} of ${o.product} ${o.qty === 1 ? "is" : "are"} back on your ad.`, { actor: null });
+    }
+  }
+
+  /**
+   * Tell the other side about a step of an order: a push to their phones and a live notice in their open web apps
+   * (PushService sends both, after the commit). Never to the person who did it.
+   */
+  private tell(tx: Tx, userIds: (string | null | undefined)[], o: P2POrderEntity, title: string, body: string,
+    opts: { loud?: boolean; kind?: string; actor?: string | null } = {}) {
+    this.push.notify(tx, userIds, {
+      title: `${title} · ${o.ref}`, body,
+      // kind "appeal": for the team deciding it — opens the appeals screen, not the order (they aren't part of it)
+      data: { type: "p2p-order", id: o.id, ...(opts.kind ? { kind: opts.kind } : {}) },
+      ...(opts.loud ? { channelId: "orders" } : {}),
+    }, opts.actor === undefined ? tx.user.id : opts.actor);
   }
 
   // ------------------------------------------------------------------ orders
@@ -291,12 +314,13 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
 
     // ring the ad owner (Zomato-style): a full-screen alert in their open apps, a loud push when the phone app is closed.
     // buyerName is whoever placed the order — on a buy ad that is the seller.
-    const alert = { id: o.id, ref: o.ref, product, qty, amount, buyerName: tx.user.name, paymentMethod: method, expiresAt: o.expiresAt, at: now };
+    const alert = { id: o.id, ref: o.ref, product, qty, amount, buyerName: tx.user.name, side: a.side, paymentMethod: method, expiresAt: o.expiresAt, at: now };
     tx.afterCommit(async () => this.alerts.emit(owner.id, "p2p_order", alert));
     this.push.notify(tx, [owner.id], {
       title: `New order · ${o.ref}`,
-      body: `${tx.user.name} ordered ${qty} × ${product} · ₹${amount.toLocaleString("en-IN")}`,
-      data: { type: "p2p-order", id: o.id },
+      body: iBuy ? `${tx.user.name} ordered ${qty} × ${product} · ${rupees(amount)}` : `${tx.user.name} wants to sell you ${qty} × ${product} · ${rupees(amount)}`,
+      // kind "new": the web app shows its own full-screen alert for this one (p2p_order above), not a notice
+      data: { type: "p2p-order", id: o.id, kind: "new" },
       channelId: "orders", sound: "new_order.wav",
     });
     return o.id;
@@ -314,6 +338,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     o.proof = proof ?? null;
     await tx.em.save(o);
     await this.sys(tx, o.id, `Buyer marked the order as paid${proof ? " · proof attached" : ""}.`);
+    this.tell(tx, [o.sellerId], o, "Payment sent", `${tx.user.name} says they sent ${rupees(o.amount)} for ${units(o.qty)} of ${o.product} — check your account, then release.`, { loud: true });
   }
 
   /** p2p.release { id } — seller confirms the money arrived and releases the goods. Cannot be undone. */
@@ -328,6 +353,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     await tx.em.save(o);
     await this.sys(tx, o.id, "Seller confirmed the payment and released the goods. Order completed.");
     if (o.deliveryLink || o.deliveryFile) await this.sys(tx, o.id, READY_NOTE);
+    this.tell(tx, [o.buyerId], o, "Order completed", `${tx.user.name} confirmed your payment and released ${units(o.qty)} of ${o.product}.`);
   }
 
   /** p2p.cancel { id, reason? } — buyer cancels before paying; the stock goes back to the ad. */
@@ -349,6 +375,10 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     o.appealBy = tx.user.id;
     await tx.em.save(o);
     await this.sys(tx, o.id, `Appeal opened by the ${role}: ${reason}. Our support team will review both sides.`);
+    this.tell(tx, [role === "buyer" ? o.sellerId : o.buyerId], o, "Appeal opened", `${tx.user.name}: ${clip(reason)}. Our team will review both sides.`, { loud: true });
+    // the team decides — everyone on it but the two people in this order (they can't decide their own appeal)
+    const team = (await this.push.teamIds(tx)).filter((id) => id !== o.buyerId && id !== o.sellerId);
+    this.tell(tx, team, o, "New P2P appeal", `${tx.user.name} (${role}): ${clip(reason)}`, { kind: "appeal" });
   }
 
   /** p2p.rate { id, positive } — the buyer rates the seller once, after a completed trade. */
@@ -358,6 +388,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     if (o.rating) throw conflict("You have already rated this trade");
     o.rating = p.positive ? "positive" : "negative";
     await tx.em.save(o);
+    this.tell(tx, [o.sellerId], o, "New rating", `${tx.user.name} rated your sale of ${o.product} ${o.rating === "positive" ? "👍 good" : "👎 bad"}.`);
   }
 
   /** p2p.message { id, text?, attachments?: fileId[] } — chat between buyer and seller (text, pictures, videos, documents, voice). */
@@ -369,12 +400,15 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const text = optStr(p.text, MAX_MESSAGE) ?? "";
     if (!text && !attachments.length) throw badRequest("Type a message or attach a file");
     await tx.em.insert(P2PMessageEntity, { id: newId("pm"), orderId: o.id, from: role, authorId: tx.user.id, text, attachments, at: Date.now() });
+    this.push.notify(tx, [role === "buyer" ? o.sellerId : o.buyerId], { title: `${tx.user.name} · ${o.ref}`, body: preview(text, attachments), data: { type: "p2p-order", id: o.id, kind: "message" } });
   }
 
   /** p2p.resolveAppeal { id, outcome: "release" | "cancel", note } — team decision on an appeal. Never moves money. */
   async resolveAppeal(tx: Tx, p: Payload) {
     const o = await this.order(tx, p.id);
     if (o.status !== "appeal") throw conflict("This order is not in appeal");
+    // a team member who is the buyer or the seller can't be the judge of their own appeal
+    if (o.buyerId === tx.user.id || o.sellerId === tx.user.id) throw forbidden("You're part of this order — another team member has to decide this appeal");
     const outcome = oneOf(p.outcome, ["release", "cancel"] as const, "outcome");
     const note = str(p.note, "Decision note", 1000);
     o.appealResolution = note;
@@ -387,6 +421,8 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     } else {
       await this.cancelOrder(tx, o, "team", "Cancelled by our team after an appeal", `Our team resolved the appeal: the order is cancelled and the stock returned. ${note}`);
     }
+    this.tell(tx, [o.buyerId, o.sellerId], o, "Appeal decided",
+      `${outcome === "release" ? `${units(o.qty)} of ${o.product} released to the buyer` : "The order was cancelled and the stock returned"}. ${clip(note)}`);
   }
 
   // ------------------------------------------------------------------ ads & profile

@@ -6,7 +6,9 @@ import { io, type Socket } from "socket.io-client";
 import type { AppState, ResellerState, TeamState, Attachment } from "../types";
 import { shrinkPhoto } from "./media";
 import { emitOrder, type NewOrder } from "./orderAlerts";
+import { emitNotice, type Notice } from "./notices";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
+import { LiveNotices } from "@/components/LiveNotices";
 import { ConfirmHost } from "@/components/Confirm";
 import { CallProvider } from "@/components/calls/CallProvider";
 import { emitCallEvent } from "./calls/events";
@@ -97,6 +99,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       socket.on("ready", () => { live = true; refresh(); emitCallEvent({ type: "ready" }); });
       socket.on("changed", () => refresh());
       socket.on("p2p_order", (o: NewOrder) => emitOrder(o)); // someone ordered on my P2P ad → ring
+      socket.on("notice", (n: Notice) => emitNotice(n)); // what my phone gets as a push (a message, a P2P order step…)
       // voice / video calls: the call manager (components/calls/CallProvider) rings, updates and closes calls
       socket.on("call:incoming", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "incoming", call: p.call }); });
       socket.on("call:update", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "update", call: p.call }); });
@@ -157,6 +160,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     <StoreCtx.Provider value={{ state, act, refresh, toast, upload, now }}>
       <CallProvider>{children}</CallProvider>
       <NewOrderAlert />
+      <LiveNotices />
       <ConfirmHost />
       <div className="pointer-events-none fixed bottom-4 left-1/2 z-[220] flex -translate-x-1/2 flex-col items-center gap-2">
         {toasts.map((t) => (

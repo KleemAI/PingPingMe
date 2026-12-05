@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui";
 import { emitOrder, subscribeOrders, type NewOrder } from "@/lib/client/orderAlerts";
+import { subscribeNotices } from "@/lib/client/notices";
 import { HAS_SOCKET, useStore } from "@/lib/client/store";
 import type { P2PState } from "@/lib/p2p/types";
 import { time } from "@/lib/format";
@@ -67,7 +68,7 @@ export function NewOrderAlert() {
     if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
       try {
         const n = new Notification(`New order · ${o.ref}`, {
-          body: `${o.buyerName} ordered ${o.qty} × ${o.product} · ${inr(o.amount)}`,
+          body: o.side === "buy" ? `${o.buyerName} wants to sell you ${o.qty} × ${o.product} · ${inr(o.amount)}` : `${o.buyerName} ordered ${o.qty} × ${o.product} · ${inr(o.amount)}`,
           tag: `p2p-order-${o.id}`,
         });
         n.onclick = () => {
@@ -79,6 +80,12 @@ export function NewOrderAlert() {
       } catch { /* some browsers only allow notifications from a service worker */ }
     }
   }), [router]);
+
+  // The order moved on (paid, cancelled, expired…) while its alert was still up: it isn't new any more — drop it.
+  useEffect(() => subscribeNotices((n) => {
+    const id = n.data?.type === "p2p-order" && n.data.kind !== "new" && n.data.kind !== "message" && n.data.kind !== "appeal" ? n.data.id : undefined;
+    if (id) setQueue((q) => q.filter((x) => x.id !== id));
+  }), []);
 
   // Ring while any order is waiting; stop when the queue is empty.
   const ringing = queue.length > 0;
@@ -119,7 +126,7 @@ export function NewOrderAlert() {
           <p className="truncate text-[15px] font-semibold">{current.product}</p>
           <p className="mt-0.5 text-[13px] text-[var(--muted)]">{current.qty} × {inr(price)}</p>
           <p className="mt-2 text-[24px] font-bold">{inr(current.amount)}</p>
-          <p className="mt-1 text-[13px]">from <span className="font-semibold">{current.buyerName}</span>{current.paymentMethod ? ` · ${current.paymentMethod}` : ""}</p>
+          <p className="mt-1 text-[13px]">{current.side === "buy" ? "seller " : "from "}<span className="font-semibold">{current.buyerName}</span>{current.paymentMethod ? ` · ${current.paymentMethod}` : ""}</p>
           <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">Pay by {time(current.expiresAt)}</p>
         </div>
 
