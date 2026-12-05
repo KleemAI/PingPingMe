@@ -53,7 +53,7 @@ export default function Office() {
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const open = async (f: OfficeDocInfo | OfficeDoc) => {
-    if (f.kind !== "doc") return router.push({ pathname: "/office/[id]", params: { id: f.id } });
+    if (f.kind !== "doc") return router.push({ pathname: "/office/[id]", params: { id: f.id, name: f.title } });
     setBusy(f.id);
     try {
       const doc = "content" in f ? f : await openFile(api, f.id);

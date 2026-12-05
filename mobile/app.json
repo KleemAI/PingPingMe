@@ -67,8 +67,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow $(PRODUCT_NAME) to add your photos to notes.",
-          "cameraPermission": "Allow $(PRODUCT_NAME) to take photos for your notes and use the camera in video calls."
+          "photosPermission": "Allow $(PRODUCT_NAME) to add your photos to notes and scanned PDFs.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to take photos for your notes, scan documents and use the camera in video calls."
         }
       ]
     ],

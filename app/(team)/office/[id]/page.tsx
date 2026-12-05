@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Check, CloudOff, CloudUpload, Download, FileWarning, Loader2, PenLine, Play, Search } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CloudOff, CloudUpload, Download, Eye, FileWarning, Loader2, PenLine, Play, Search } from "lucide-react";
 import { useStore } from "@/lib/client/store";
 import { EXPORT_AS, exportPath, hasUnsaved, makeSaver, OfficeError, type OfficeDocInfo, OFFICE_TITLE_MAX, officeCall, openFile, pdfFileId, UNTITLED, type OfficeDoc, type SaveState } from "@/lib/office";
 import { noteEditorHtml, type EditorTheme } from "@/lib/noteEditorHtml";
@@ -44,6 +44,11 @@ export default function OfficeFilePage() {
   const [failed, setFailed] = useState<string | null>(null);
   const [save, setSave] = useState<SaveState>("saved");
   const [title, setTitle] = useState("");
+  // ?name=… (from the Office list / Scanner): show the file's name while it's still loading
+  useEffect(() => {
+    const n = new URLSearchParams(window.location.search).get("name");
+    if (n) setTitle((t) => t || n.slice(0, OFFICE_TITLE_MAX));
+  }, []);
   const [link, setLink] = useState<{ url: string; text: string } | null>(null);
   const [playing, setPlaying] = useState(false);
   // Find & replace (documents and presentations; a spreadsheet has its own, Ctrl+F in the sheet)
@@ -57,11 +62,14 @@ export default function OfficeFilePage() {
   const frame = useRef<HTMLIFrameElement>(null);
   const photo = useRef<HTMLInputElement>(null);
   const autoTitle = useRef(false);
+  /** opened from Scanner → "Sign a PDF" (?sign=1): a PDF starts in edit mode with the signature sheet open (once) */
+  const signTool = useRef(false);
   const saver = useMemo(() => (doc ? makeSaver(api, doc.id, setSave, 400, doc.updatedAt) : null), [doc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     openFile(api, id).then((d) => {
       if (d.kind === "slides") setDeck(parseDeck(d.content));
+      if (d.kind === "pdf" && new URLSearchParams(window.location.search).get("sign") === "1") { signTool.current = true; setPdfEdit(true); }
       setDoc(d);
       setTitle(d.title);
       autoTitle.current = (d.kind === "doc" || d.kind === "slides") && d.title === UNTITLED[d.kind];
@@ -231,7 +239,9 @@ export default function OfficeFilePage() {
       let m: { type: string; b64?: string; dirty?: boolean; message?: string };
       try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === "ready") {
-        frame.current?.contentWindow?.postMessage(JSON.stringify({ office: "load", url: `/api/v1/files/${fid}`, editable: true, startEditing: true, dark: document.documentElement.classList.contains("dark") }), "*");
+        const sign = signTool.current;
+        signTool.current = false;
+        frame.current?.contentWindow?.postMessage(JSON.stringify({ office: "load", url: `/api/v1/files/${fid}`, editable: true, startEditing: true, dark: document.documentElement.classList.contains("dark"), ...(sign ? { tool: "sign" } : {}) }), "*");
       } else if (m.type === "dirty") setPdfDirty(!!m.dirty);
       else if (m.type === "error") toast(m.message ?? "Something went wrong with this PDF", "error");
       else if (m.type === "saved" && m.b64) {
@@ -284,10 +294,9 @@ export default function OfficeFilePage() {
 
   const editable = !!doc;
   const pdf = doc?.kind === "pdf" ? pdfFileId(doc.content) : null;
-  const status = save === "saving" ? <><CloudUpload size={15} /> Saving…</>
-    : save === "error" ? <><CloudOff size={15} className="text-[var(--danger)]" /> Not saved — retries with your next change</>
-    : save === "conflict" ? <><AlertTriangle size={15} className="text-[var(--danger)]" /> Changed on another device — reload to get it</>
-    : <><Check size={15} /> Saved</>;
+  // on narrow screens only the icon shows (the words have a tooltip), so the file's name keeps its room
+  const statusText = save === "saving" ? "Saving…" : save === "error" ? "Not saved — retries with your next change" : save === "conflict" ? "Changed on another device — reload to get it" : "Saved";
+  const status = <>{save === "saving" ? <CloudUpload size={15} /> : save === "error" ? <CloudOff size={15} className="text-[var(--danger)]" /> : save === "conflict" ? <AlertTriangle size={15} className="text-[var(--danger)]" /> : <Check size={15} />}<span className="hidden sm:inline">{statusText}</span></>;
 
   return (
     <div className="flex h-full flex-col">
@@ -299,11 +308,11 @@ export default function OfficeFilePage() {
             e.preventDefault();
             if (await ask({ title: "Leave without saving?", message: "Your changes to this PDF will be lost. Click Save in the PDF first to keep them.", ok: "Leave", danger: true })) { pdfDirtyRef.current = false; router.push("/office"); }
           }}><ArrowLeft size={19} /></Link>
-        <input aria-label="Name" value={title} maxLength={OFFICE_TITLE_MAX} disabled={!doc}
+        <input aria-label="Name" value={title} placeholder={doc ? undefined : "Opening…"} maxLength={OFFICE_TITLE_MAX} disabled={!doc}
           onChange={(e) => { autoTitle.current = false; setTitle(e.target.value); }}
           onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTitle(doc?.title ?? ""); e.currentTarget.blur(); } }}
           className="min-w-0 flex-1 rounded-lg bg-transparent px-2 py-1 text-[16px] font-semibold outline-none hover:bg-[var(--hover)] focus:bg-[var(--input)]" />
-        {editable && <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-[var(--muted)]">{status}</span>}
+        {editable && <span title={statusText} className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-[var(--muted)]">{status}</span>}
         {(doc?.kind === "doc" || doc?.kind === "slides") && (
           <button onClick={() => setFind((f) => (f ? null : { replace: true, n: 1 }))} title="Find & replace (Ctrl+H)" aria-label="Find and replace"
             className={`rounded-full p-1.5 ${find ? "bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)]"}`}><Search size={18} /></button>
@@ -313,7 +322,7 @@ export default function OfficeFilePage() {
           <Button size="sm" variant={pdfEdit ? "outline" : "primary"} onClick={async () => {
             if (pdfEdit && pdfDirty && !(await ask({ title: "Stop editing without saving?", message: "Your changes to this PDF will be lost.", ok: "Discard", danger: true }))) return;
             setPdfEdit((v) => !v); setPdfDirty(false);
-          }}>{pdfEdit ? "Back to viewer" : <><PenLine size={15} /> Edit PDF</>}</Button>
+          }} aria-label={pdfEdit ? "Back to viewer" : "Edit PDF"}>{pdfEdit ? <><Eye size={15} /><span className="hidden sm:inline">Back to viewer</span></> : <><PenLine size={15} /><span className="hidden sm:inline">Edit PDF</span></>}</Button>
         )}
         {doc && (
           <button onClick={download} disabled={downloading} title={`Download as ${EXPORT_AS[doc.kind].app} (.${EXPORT_AS[doc.kind].ext})`}

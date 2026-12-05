@@ -153,7 +153,7 @@ export default function OfficePage() {
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ background: `${KIND_COLOR[f.kind]}1f`, color: KIND_COLOR[f.kind] }}>
                       <Icon size={20} />
                     </span>
-                    <Link href={`/office/${f.id}`} className="min-w-0 flex-1">
+                    <Link href={`/office/${f.id}?name=${encodeURIComponent(f.title)}`} className="min-w-0 flex-1">
                       <div className="truncate text-[14.5px] font-medium">{f.title}</div>
                       <div className="text-[12.5px] text-[var(--muted)]">{KIND_LABEL[f.kind]} · {fileDate(f.updatedAt)} · {fileSize(f.size)}</div>
                     </Link>

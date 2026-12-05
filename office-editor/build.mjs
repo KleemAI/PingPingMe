@@ -8,7 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "..", "backend", "public", "office");
 mkdirSync(out, { recursive: true });
 await build({
-  entryPoints: { sheet: join(here, "src", "sheet.js"), pdf: join(here, "src", "pdf.js") },
+  entryPoints: { sheet: join(here, "src", "sheet.js"), pdf: join(here, "src", "pdf.js"), scan: join(here, "src", "scan.js") },
   outdir: out,
   bundle: true,
   minify: true,
@@ -21,6 +21,7 @@ await build({
 });
 copyFileSync(join(here, "src", "sheet.html"), join(out, "sheet.html"));
 copyFileSync(join(here, "src", "pdf.html"), join(out, "pdf.html"));
+copyFileSync(join(here, "src", "scan.html"), join(out, "scan.html"));
 // pdf.js draws pages in a worker of its own
 copyFileSync(join(here, "node_modules", "pdfjs-dist", "legacy", "build", "pdf.worker.min.mjs"), join(out, "pdf.worker.min.mjs"));
 console.log("built →", out);

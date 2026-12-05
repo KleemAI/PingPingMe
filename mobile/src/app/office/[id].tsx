@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, View } from "react-native";
-import { Stack, useLocalSearchParams, useNavigation, usePreventRemove } from "expo-router";
+import { ActivityIndicator, Alert, Platform, Pressable, View } from "react-native";
+import { Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { confirm } from "@/components/Confirm";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { shrinkPhoto } from "@/lib/media";
@@ -25,7 +26,10 @@ const STATUS: Record<SaveState, string> = { saved: "Saved", saving: "Saving…",
  * presentation: the app's own slide editor. Every change is saved on the server.
  */
 export default function OfficeFile() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `name`: the file's name from the list, so the header shows it while the file is still loading (not "Office")
+  const { id, sign, name } = useLocalSearchParams<{ id: string; sign?: string; name?: string }>();
+  // ?sign=1 (Scanner → Sign a PDF): the PDF opens in edit mode with the signature sheet open — the first time only
+  const signFirst = useRef(sign === "1");
   const { c, dark } = useTheme();
   const { api, server, token, toast, upload } = useStore();
   const [doc, setDoc] = useState<OfficeDoc | null>(null);
@@ -85,11 +89,43 @@ export default function OfficeFile() {
   // a PDF with edits not saved yet: going back asks first
   const [pdfDirty, setPdfDirty] = useState(false);
   const pdfPage = useRef<((m: Record<string, unknown>) => void) | null>(null);
-  const nav = useNavigation();
-  usePreventRemove(pdfDirty, ({ data }) => {
+  // (Leave: `repeat()` lifts the block and goes back — dispatching the action again would only be blocked again)
+  usePreventRemove(pdfDirty, ({ repeat }) => {
     void confirm({ title: "Leave without saving?", message: "Your changes to this PDF will be lost. Tap Save in the PDF first to keep them.", ok: "Leave", danger: true, icon: "warning-outline" })
-      .then((ok) => { if (ok) nav.dispatch(data.action); });
+      .then((ok) => { if (ok) { setPdfDirty(false); repeat(); } });
   });
+
+  // Sign → Photo in the PDF page: a photo of a signature on paper (camera or library), made small (1600 px at most)
+  // and handed back as a JPEG data URL — the page takes the paper away itself. Cancel → nothing is sent.
+  const signPicking = useRef(false); // a second tap while the camera / photos are opening does nothing
+  const signPhoto = async (source: "camera" | "library") => {
+    if (signPicking.current) return;
+    signPicking.current = true;
+    try {
+      const camera = source === "camera";
+      const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(camera ? "Camera not allowed" : "Photos not allowed",
+          camera ? "To take a photo of your signature, allow the camera for this app in your phone's settings." : "To use a photo of your signature, allow photos for this app in your phone's settings.");
+        return;
+      }
+      const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.9, allowsMultipleSelection: false };
+      const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+      if (r.canceled || !r.assets[0]) return;
+      const a = r.assets[0];
+      const MAX = 1600;
+      const ctx = ImageManipulator.manipulate(a.uri);
+      const long = Math.max(a.width || 0, a.height || 0);
+      if (long > MAX) ctx.resize(a.width >= a.height ? { width: MAX } : { height: MAX });
+      const out = await (await ctx.renderAsync()).saveAsync({ compress: 0.9, format: SaveFormat.JPEG, base64: true });
+      if (!out.base64) throw new Error("no picture");
+      pdfPage.current?.({ office: "signImage", image: `data:image/jpeg;base64,${out.base64}` });
+    } catch {
+      toast("Couldn't use that photo — try another one", "error");
+    } finally {
+      signPicking.current = false;
+    }
+  };
 
   // an edited PDF (Save in the PDF page): uploaded as a new file that takes the old one's place
   const savePdf = async (b64: string) => {
@@ -188,10 +224,15 @@ export default function OfficeFile() {
     const fid = pdfFileId(doc.content);
     body = !fid ? <Empty icon="alert-circle-outline" title="This PDF is missing" /> : (
       // key: a saved (edited) PDF is a new file — the page starts again with it
-      <PageHost key={fid} server={server} page="pdf.html" title="PDF" load={() => ({ url: fileUrl(fid), dark, editable: save !== "conflict" })} sendRef={pdfPage}
+      <PageHost key={fid} server={server} page="pdf.html" title="PDF" load={() => {
+          const tool = signFirst.current && save !== "conflict" ? "sign" : undefined;
+          signFirst.current = false;
+          return { url: fileUrl(fid), dark, editable: save !== "conflict", ...(tool ? { tool } : {}) };
+        }} sendRef={pdfPage}
         onMessage={(m) => {
           if (m.type === "saved" && typeof m.b64 === "string") void savePdf(m.b64);
           else if (m.type === "dirty") setPdfDirty(!!m.dirty);
+          else if (m.type === "signPhoto") void signPhoto(m.source === "camera" ? "camera" : "library");
           else if (m.type === "error") toast(String(m.message ?? "Something went wrong with this PDF"), "error");
         }} />
     );
@@ -223,7 +264,7 @@ export default function OfficeFile() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.screen }}>
-      <Stack.Screen options={{ title: title ?? doc?.title ?? "Office", headerRight }} />
+      <Stack.Screen options={{ title: title ?? doc?.title ?? (name || "Opening…"), headerRight }} />
       {doc && <OfficeTip kind={doc.kind} />}
       {body}
     </View>

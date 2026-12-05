@@ -60,6 +60,7 @@ function Root() {
         <Stack.Screen name="task/note" options={{ title: "Note" }} />
         <Stack.Screen name="office/index" options={{ title: "Office" }} />
         <Stack.Screen name="office/[id]" options={{ title: "Spreadsheet" }} />
+        <Stack.Screen name="scanner" options={{ title: "Scanner" }} />
       </Stack>
       <Toasts />
       <NewOrderAlert />

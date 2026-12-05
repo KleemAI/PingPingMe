@@ -1,5 +1,5 @@
 import { createElement, useEffect, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { WebView as RNWebView } from "react-native-webview";
 import { useTheme } from "@/lib/theme";
 import { Empty } from "@/components/ui";
@@ -34,6 +34,9 @@ export function PageHost({ server, page, title, load, onMessage, sendRef }: {
   const web = useRef<WebViewHandle>(null);
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [failed, setFailed] = useState(false);
+  // the page stays hidden (a loader in the app's own colours instead) until it is ready and has its theme — no white flash
+  const [shown, setShown] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setShown(true), 10000); return () => clearTimeout(t); }, []); // never hide it for good
   const latest = useRef({ load, onMessage });
   latest.current = { load, onMessage };
 
@@ -44,6 +47,7 @@ export function PageHost({ server, page, title, load, onMessage, sendRef }: {
       const msg = latest.current.load();
       if (Platform.OS === "web") frame.current?.contentWindow?.postMessage(JSON.stringify({ office: "load", ...msg }), "*");
       else web.current?.injectJavaScript(`window.officeLoad(${JSON.stringify(msg)}); true;`);
+      setTimeout(() => setShown(true), 120); // after the page has applied its theme
       return;
     }
     latest.current.onMessage(m);
@@ -72,9 +76,21 @@ export function PageHost({ server, page, title, load, onMessage, sendRef }: {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (failed) return <Empty icon="cloud-offline-outline" title="It didn't load" text={`Check that the phone can reach ${base || "the server"} and try again.`} />;
-  if (Platform.OS === "web") return createElement("iframe", { ref: frame, src: url, title, style: { flex: 1, border: 0, width: "100%", height: "100%" } });
+  const loader = !shown && (
+    <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", backgroundColor: c.bg }}>
+      <ActivityIndicator color={c.accent} />
+    </View>
+  );
+  if (Platform.OS === "web") {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.bg }}>
+        {createElement("iframe", { ref: frame, src: url, title, style: { flex: 1, border: 0, width: "100%", height: "100%", opacity: shown ? 1 : 0, transition: "opacity .15s" } })}
+        {loader}
+      </View>
+    );
+  }
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
       <WebView
         ref={web}
         source={{ uri: url }}
@@ -86,8 +102,9 @@ export function PageHost({ server, page, title, load, onMessage, sendRef }: {
         onHttpError={() => setFailed(true)}
         // the page itself never navigates; links (in a cell, in a PDF) stay out
         onShouldStartLoadWithRequest={(r) => r.url.startsWith(url) || r.url.startsWith("about:")}
-        style={{ flex: 1, backgroundColor: c.card }}
+        style={{ flex: 1, backgroundColor: c.bg, opacity: shown ? 1 : 0 }}
       />
+      {loader}
     </View>
   );
 }
