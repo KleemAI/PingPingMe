@@ -62,7 +62,7 @@ export class UploadLimitGuard implements CanActivate {
     if (!user) return true;
     const err = overAllowance(await uploadAllowance(this.uow, user));
     if (err) { await drain(req); throw err; }
-    const release = this.limiter.begin(`upload:${user.id}`, LIMITS.parallelUploads);
+    const release = await this.limiter.begin(`upload:${user.id}`, LIMITS.parallelUploads);
     if (!release) { await drain(req); throw new AppError(429, "Please wait for your other uploads to finish."); }
     res.on("close", release);
     return true;

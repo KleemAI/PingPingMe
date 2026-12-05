@@ -218,9 +218,12 @@ export class AuthService {
     if (id !== "others" && !targets.length) throw notFound("Device");
     if (!targets.length) return 0;
     const now = Date.now();
-    await em.update(SessionEntity, targets.map((t) => t.id), { revokedAt: now });
     const what = id === "others" ? `${targets.length} other device${targets.length > 1 ? "s" : ""}` : `"${targets[0].name}"`;
-    await em.insert(ActivityEntity, { id: newId("a"), entity: "user", entityId: user.id, actorId: user.id, text: `${user.name} signed out ${what}`, sensitive: true, at: now });
+    // a write like any other (the activity line is part of GET /state): bumps the data version, tells the apps
+    await this.uow.write(user, async (tx) => {
+      await tx.em.update(SessionEntity, targets.map((t) => t.id), { revokedAt: now });
+      await tx.em.insert(ActivityEntity, { id: newId("a"), entity: "user", entityId: user.id, actorId: user.id, text: `${user.name} signed out ${what}`, sensitive: true, at: now });
+    });
     this.revoked$.next(targets.map((t) => t.id));
     return targets.length;
   }

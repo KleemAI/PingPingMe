@@ -1,10 +1,11 @@
-import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from "@nestjs/common";
 import { InjectDataSource } from "@nestjs/typeorm";
 import { DataSource, EntityManager } from "typeorm";
 import { env } from "../../config/env";
 import { digits } from "../../common/util";
 import { hashPassword } from "../../auth/password";
 import { ChangeBus } from "../change-bus";
+import { RedisService } from "../../redis/redis.service";
 import {
   ActivityEntity, AssignmentEntity, CaseEntity, CaseEvidenceEntity, CaseHistoryEntity, CompanyEntity, ContactEntity,
   ConversationEntity, CounterEntity, ENTITIES, MessageEntity, OrderEntity, OrderHistoryEntity, QuoteEntity,
@@ -19,11 +20,14 @@ export const DEMO_PASSWORD = "demo123";
 export class SeedService implements OnApplicationBootstrap {
   private readonly log = new Logger("Seed");
 
-  constructor(@InjectDataSource() private readonly ds: DataSource, private readonly bus: ChangeBus) {}
+  constructor(@InjectDataSource() private readonly ds: DataSource, private readonly bus: ChangeBus, @Optional() private readonly redis?: RedisService) {}
 
   async onApplicationBootstrap() {
     const hasSettings = await this.ds.getRepository(SettingsEntity).count();
     if (hasSettings) return;
+    // a database set up from scratch starts its data version again — copies of GET /state made for an earlier one
+    // (with the same version numbers and demo ids) must not be served
+    await this.redis?.delMatching("state:*");
     if (env.seedDemo) {
       await this.ds.transaction((em) => this.insertDemo(em));
       this.log.log(`Demo data inserted — sign in as nisha@company.in / ${DEMO_PASSWORD}`);

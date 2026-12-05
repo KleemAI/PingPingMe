@@ -46,6 +46,8 @@ export class UsernameBackfill implements OnApplicationBootstrap {
             AND NOT EXISTS (SELECT 1 FROM users x WHERE x.username_key = lower(v.n))`,
         params,
       );
+      // a new data version, so the apps (and copies of GET /state in Redis) show the new names
+      await this.ds.query(`INSERT INTO counters(key, value) VALUES ('version', 1) ON CONFLICT (key) DO UPDATE SET value = counters.value + 1`);
       this.log.log(`Gave ${rows.length} existing account(s) a random username`);
     } catch (e) {
       this.log.error(`Username backfill failed: ${(e as Error).message}`);

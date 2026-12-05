@@ -43,7 +43,7 @@ export class SearchService {
     const q = String(rawQ ?? "").trim().slice(0, 100);
     const type = (SEARCH_TYPES as readonly string[]).includes(String(rawType)) ? (String(rawType) as SearchType) : "all";
     if (q.replace(/\s/g, "").length < 2) return { hits: [] };
-    this.limiter.take(`search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
+    await this.limiter.take(`search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
     const want = (t: SearchType) => type === "all" || type === t;
     const chatty = canChat(user);
     const parts = await Promise.all([

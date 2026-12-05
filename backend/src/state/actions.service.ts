@@ -293,7 +293,7 @@ export class ActionsService {
       throw new AppError(exists ? 403 : 400, exists ? "Not allowed for your role" : `Unknown action: ${type}`);
     }
     const rule = LIMITS.userActions;
-    this.limiter.take(`act:${user.id}`, isTeam(user) ? { ...rule, limit: rule.limit * 5 } : rule, "You're doing that too fast");
+    await this.limiter.take(`act:${user.id}`, isTeam(user) ? { ...rule, limit: rule.limit * 5 } : rule, "You're doing that too fast");
     const p = payload && typeof payload === "object" ? payload : {};
     // To-Do password: the email work (send / check a code) runs before — and outside — the write transaction
     if (type === "todo.password.code") return this.tasks.sendCode(user);

@@ -94,7 +94,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     const target = body?.target as Payload | undefined;
     if (target?.type !== "personal" && target?.type !== "group") throw badRequest("Pick who to call");
     if (!env.callsEnabled) throw callsUnavailable();
-    this.limiter.take(`call-start:${user.id}`, LIMITS.callStart, "Too many calls");
+    await this.limiter.take(`call-start:${user.id}`, LIMITS.callStart, "Too many calls");
     const toId = target.type === "personal" ? str(target.userId, "userId", 40) : str(target.groupId, "groupId", 40);
     // The LiveKit room is made before the write, not inside it: every write in the API waits on one lock, and a slow or
     // unreachable LiveKit must not hold it (up to the 5 s timeout). A 503 here writes nothing and costs no target limit.
@@ -107,7 +107,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
         : this.uow.write(user, (tx) => this.startGroup(tx, sid, run, toId, media, host)));
     } catch (e) {
       // rolled back: the ring that never happened doesn't count towards the per-person limit
-      if (run.taken) this.limiter.refund(run.taken);
+      if (run.taken) await this.limiter.refund(run.taken);
       run.used = false;
       throw e;
     } finally {
@@ -215,7 +215,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       if (mine?.rung) return this.enter(tx, call, sid, host);
     }
 
-    this.limiter.take(`call-target:${me.id}:${to.id}`, LIMITS.callTarget, "Too many calls to this person");
+    await this.limiter.take(`call-target:${me.id}:${to.id}`, LIMITS.callTarget, "Too many calls to this person");
     run.taken = `call-target:${me.id}:${to.id}`;
     // they blocked you: the call exists for you only (it rings out); they never hear of it
     const silent = await blockedBy(tx.em, to.id, me.id);
@@ -257,7 +257,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     const live = await tx.em.findOne(CallEntity, { where: { groupId: g.id, state: In(["ringing", "active"]) } });
     if (live) return this.enter(tx, live, sid, host);
 
-    this.limiter.take(`call-target:${me.id}:${g.id}`, LIMITS.callTarget, "Too many calls in this group");
+    await this.limiter.take(`call-target:${me.id}:${g.id}`, LIMITS.callTarget, "Too many calls in this group");
     run.taken = `call-target:${me.id}:${g.id}`;
     const max = media === "video" ? env.callMaxVideo : env.callMaxVoice;
     const now = Date.now();
@@ -331,7 +331,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       // an answered call wasn't ringing someone for nothing: it doesn't count towards the 3-calls-per-10-minutes limit
       // (after the commit: an answer that rolls back gives nothing back)
       const key = `call-target:${call.createdBy}:${call.kind === "personal" ? me.id : call.groupId}`;
-      tx.afterCommit(async () => this.limiter.refund(key));
+      tx.afterCommit(() => this.limiter.refund(key));
     }
     await this.changed(tx, call, "call:update");
     return { call: await this.viewFor(tx.em, call, me.id), join: await this.joinFor(me, sid, call.id, host) };

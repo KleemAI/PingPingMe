@@ -4,17 +4,22 @@ import { forbidden } from "../common/errors";
 import { env } from "../config/env";
 import { SeedService } from "../database/seed/seed.service";
 import { UnitOfWork } from "../database/unit-of-work.service";
+import { RedisService } from "../redis/redis.service";
+import { RateLimiter } from "../security/rate-limiter.service";
 
 @Controller()
 export class OpsController {
-  constructor(private readonly uow: UnitOfWork, private readonly seed: SeedService) {}
+  constructor(private readonly uow: UnitOfWork, private readonly seed: SeedService, private readonly redis: RedisService, private readonly limiter: RateLimiter) {}
 
   /** Liveness + database check. */
   @Public() @Get("health")
   async health() {
     const started = Date.now();
     await this.uow.manager.query("SELECT 1");
-    return { ok: true, db: "up", dbLatencyMs: Date.now() - started, version: await this.uow.version(), time: new Date().toISOString() };
+    const dbLatencyMs = Date.now() - started;
+    // redis: "off" (no REDIS_URL — memory is used), "up", or "down" (memory is used until it is back)
+    const redis = !this.redis.client ? "off" : this.redis.ready ? "up" : "down";
+    return { ok: true, db: "up", dbLatencyMs, redis, version: await this.uow.version(), time: new Date().toISOString() };
   }
 
   /** Admin only: wipe and restore the demo data (needs ALLOW_RESET=true). */
@@ -22,6 +27,7 @@ export class OpsController {
   async reset() {
     if (!env.allowReset) throw forbidden("Demo reset is disabled (ALLOW_RESET=false)");
     await this.seed.reset();
+    await this.limiter.reset(); // a fresh start: rate limits and login locks too (they live in Redis across restarts)
     return { ok: true };
   }
 }

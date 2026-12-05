@@ -31,30 +31,30 @@ export class AuthController {
    */
   @Public() @Post("login") @HttpCode(200)
   async login(@Body() body: { email?: string; password?: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    this.limiter.take(`login:${clientIp(req)}`, LIMITS.loginPerIp, "Too many sign-in attempts from your network");
+    await this.limiter.take(`login:${clientIp(req)}`, LIMITS.loginPerIp, "Too many sign-in attempts from your network");
     const lockKey = `lock:${String(body?.email ?? "").trim().toLowerCase()}`;
-    const locked = this.limiter.lockedFor(lockKey);
+    const locked = await this.limiter.lockedFor(lockKey);
     if (locked) throw tooMany("This account is locked for a while after too many wrong passwords", locked);
     let result: Awaited<ReturnType<AuthService["login"]>>;
     try {
       result = await this.auth.login(body?.email, body?.password, signInContext(req));
     } catch (e) {
       if (e instanceof AppError && e.getStatus() === 401) {
-        const left = this.limiter.failure(lockKey, LIMITS.wrongPasswords, LIMITS.lockMs);
+        const left = await this.limiter.failure(lockKey, LIMITS.wrongPasswords, LIMITS.lockMs);
         if (left === 0) throw tooMany("Too many wrong passwords — this account is locked", LIMITS.lockMs);
         if (left <= 2) throw unauthorized(`Wrong email or password — ${left} ${left === 1 ? "try" : "tries"} left before the account is locked for a while`);
       }
       throw e;
     }
-    this.limiter.success(lockKey);
+    await this.limiter.success(lockKey);
     setSessionCookie(res, result.accessToken);
     return result;
   }
 
   /** `{ email }` → `{ email, exists }`. The login screen asks for the password when it exists, else shows sign-up. */
   @Public() @Post("check-email") @HttpCode(200)
-  checkEmail(@Body() body: { email?: string }, @Req() req: Request) {
-    this.limiter.take(`check:${clientIp(req)}`, LIMITS.checkEmailPerIp, "Too many checks from your network");
+  async checkEmail(@Body() body: { email?: string }, @Req() req: Request) {
+    await this.limiter.take(`check:${clientIp(req)}`, LIMITS.checkEmailPerIp, "Too many checks from your network");
     return this.auth.emailExists(body?.email);
   }
 
@@ -69,9 +69,9 @@ export class AuthController {
   async signup(@Body() body: { name?: string; email?: string; password?: string; website?: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     if (body?.website) throw badRequest("Sign-up failed — please try again"); // honeypot: people never see this field
     const ip = clientIp(req);
-    this.limiter.take(`signup-h:${ip}`, LIMITS.signupPerIpHour, "Too many new accounts from your network");
-    this.limiter.take(`signup-d:${ip}`, LIMITS.signupPerIpDay, "Too many new accounts from your network today");
-    this.limiter.take("signup-all", LIMITS.signupGlobalHour, "Sign-ups are busy right now");
+    await this.limiter.take(`signup-h:${ip}`, LIMITS.signupPerIpHour, "Too many new accounts from your network");
+    await this.limiter.take(`signup-d:${ip}`, LIMITS.signupPerIpDay, "Too many new accounts from your network today");
+    await this.limiter.take("signup-all", LIMITS.signupGlobalHour, "Sign-ups are busy right now");
     const result = await this.auth.signup(body?.name, body?.email, body?.password, signInContext(req));
     // signed in at once — or, with EMAIL_VERIFICATION on, `{ needsVerification, email }` and a code is emailed
     if ("accessToken" in result) setSessionCookie(res, result.accessToken);
@@ -81,7 +81,7 @@ export class AuthController {
   /** `{ email, code }` → email confirmed and signed in (same answer as login, plus the session cookie). */
   @Public() @Post("verify-email") @HttpCode(200)
   async verifyEmail(@Body() body: { email?: string; code?: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    this.limiter.take(`verify:${clientIp(req)}`, LIMITS.verifyPerIp, "Too many tries from your network");
+    await this.limiter.take(`verify:${clientIp(req)}`, LIMITS.verifyPerIp, "Too many tries from your network");
     const result = await this.auth.verifyEmail(body?.email, body?.code, signInContext(req));
     setSessionCookie(res, result.accessToken);
     return result;
@@ -89,8 +89,8 @@ export class AuthController {
 
   /** `{ email }` → sends a new code (one a minute). */
   @Public() @Post("resend-code") @HttpCode(200)
-  resendCode(@Body() body: { email?: string }, @Req() req: Request) {
-    this.limiter.take(`resend:${clientIp(req)}`, LIMITS.resendPerIp, "Too many codes requested from your network");
+  async resendCode(@Body() body: { email?: string }, @Req() req: Request) {
+    await this.limiter.take(`resend:${clientIp(req)}`, LIMITS.resendPerIp, "Too many codes requested from your network");
     return this.auth.resendCode(body?.email);
   }
 

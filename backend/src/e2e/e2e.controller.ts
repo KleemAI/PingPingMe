@@ -27,7 +27,7 @@ export class E2EController {
     if (!sid) throw badRequest("Sign in again on this device");
     const key = String(body?.publicKey ?? "");
     if (!KEY.test(key)) throw badRequest("Bad key");
-    this.limiter.take(`e2e-key:${user.id}`, { limit: 30, windowMs: 60 * 60_000 }, "Too many key changes — try again later");
+    await this.limiter.take(`e2e-key:${user.id}`, { limit: 30, windowMs: 60 * 60_000 }, "Too many key changes — try again later");
     const s = await this.uow.manager.findOne(SessionEntity, { where: { id: sid, userId: user.id } });
     if (!s) throw badRequest("Sign in again on this device");
     if (s.e2eKey !== key) await this.uow.manager.update(SessionEntity, { id: s.id }, { e2eKey: key });

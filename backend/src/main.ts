@@ -28,6 +28,8 @@ import { env } from "./config/env";
 import { clientIp } from "./security/client-ip";
 import { LIMITS } from "./security/limits";
 import { RateLimiter } from "./security/rate-limiter.service";
+import { RedisService } from "./redis/redis.service";
+import { RedisIoAdapter } from "./realtime/redis-io.adapter";
 
 /**
  * The web app calls /api/v1/…; the mobile app (and older builds) call /api/…
@@ -49,10 +51,11 @@ async function bootstrap() {
   const limiter = app.get(RateLimiter);
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.method === "OPTIONS" || !req.url.startsWith("/api/") || req.url.startsWith("/api/v1/health")) return next();
-    const retry = limiter.hit(`ip:${clientIp(req)}`, LIMITS.ipRequests);
-    if (!retry) return next();
-    res.setHeader("Retry-After", String(Math.ceil(retry / 1000)));
-    res.status(429).json({ error: "Too many requests from your network — please slow down and try again in a minute.", statusCode: 429 });
+    limiter.hit(`ip:${clientIp(req)}`, LIMITS.ipRequests).then((retry) => {
+      if (!retry) return next();
+      res.setHeader("Retry-After", String(Math.ceil(retry / 1000)));
+      res.status(429).json({ error: "Too many requests from your network — please slow down and try again in a minute.", statusCode: 429 });
+    }, () => next()); // (hit() never fails — Redis trouble falls back to memory — but a limit must never block the API)
   });
   app.setGlobalPrefix("api/v1");
   // Office files: a spreadsheet can be a few MB of JSON, sent as a JSON string (escaped, so bigger again);
@@ -70,6 +73,9 @@ async function bootstrap() {
   });
   app.enableCors({ origin: (origin: string | undefined, cb: (e: Error | null, ok?: boolean) => void) => cb(null, env.allowOrigin(origin)), credentials: true });
   app.enableShutdownHooks();
+  // several API servers: live updates go through Redis to the sockets on every server
+  const redis = app.get(RedisService);
+  if (redis.client) app.useWebSocketAdapter(new RedisIoAdapter(app, redis.client, redis.prefix));
   await app.listen(env.port, "0.0.0.0");
   Logger.log(`API ready → http://localhost:${env.port}/api/v1   (Socket.IO on the same port)`, "Bootstrap");
 }

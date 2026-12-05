@@ -4,6 +4,7 @@ import { TtsService } from "./tts/tts.service";
 import { CallsController } from "./calls/calls.controller";
 import { CallsService } from "./calls/calls.service";
 import { SecurityModule } from "./security/security.module";
+import { RedisModule } from "./redis/redis.module";
 import { APP_FILTER } from "@nestjs/core";
 import { AllExceptionsFilter } from "./common/all-exceptions.filter";
 import { DatabaseModule } from "./database/database.module";
@@ -37,6 +38,7 @@ import { CustomersController, UsersController } from "./users/users.controller";
 import { PortalService } from "./portal/portal.service";
 import { PortalController } from "./portal/portal.controller";
 import { StateService } from "./state/state.service";
+import { StateCache } from "./state/state-cache.service";
 import { P2PService } from "./p2p/p2p.service";
 import { CatalogService } from "./catalog/catalog.service";
 import { BroadcastsService } from "./broadcasts/broadcasts.service";
@@ -70,6 +72,7 @@ import { OpsController } from "./ops/ops.controller";
 @Module({
   imports: [
     DatabaseModule,
+    RedisModule,
     SecurityModule,
     AuthModule,
     AuditModule,
@@ -85,7 +88,7 @@ import { OpsController } from "./ops/ops.controller";
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     RealtimeGateway, AlertBus,
     ConversationsService, ContactsService, RequestsService, ResellersService, QuotesService, OrdersService, ExportService,
-    CasesService, WorkspaceService, SettingsService, UsersService, UsernameBackfill, PortalService, StateService, QueryService, ActionsService, P2PService, PeopleService, PushService, GroupsService, CommunitiesService, SearchService, CatalogService, CustomerService, BroadcastsService, TasksService, TtsService, CallsService, ScheduledService, ScheduledWorker, ChatPrefsService, OfficeService,
+    CasesService, WorkspaceService, SettingsService, UsersService, UsernameBackfill, PortalService, StateService, StateCache, QueryService, ActionsService, P2PService, PeopleService, PushService, GroupsService, CommunitiesService, SearchService, CatalogService, CustomerService, BroadcastsService, TasksService, TtsService, CallsService, ScheduledService, ScheduledWorker, ChatPrefsService, OfficeService,
   ],
 })
 export class AppModule {}

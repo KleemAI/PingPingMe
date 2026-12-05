@@ -74,6 +74,13 @@ export const env = {
   /** Most people in one call (video costs far more bandwidth than voice). */
   get callMaxVideo() { return posNum(process.env.CALL_MAX_VIDEO, 16); },
   get callMaxVoice() { return posNum(process.env.CALL_MAX_VOICE, 32); },
+  /**
+   * Redis (optional): rate limits shared by every API server, a cache for GET /state, and Socket.IO across servers.
+   * Empty = all of that stays in this server's memory (fine for one server). Example: redis://localhost:6379
+   */
+  get redisUrl() { return (process.env.REDIS_URL ?? "").trim(); },
+  /** Start of every key this app writes, so one Redis can be shared. */
+  get redisPrefix() { return process.env.REDIS_PREFIX?.trim() || "bm:"; },
   get corsOrigins() {
     return (process.env.CORS_ORIGINS ?? process.env.WEB_ORIGIN ?? "http://localhost:3000").split(",").map((s) => s.trim()).filter(Boolean);
   },

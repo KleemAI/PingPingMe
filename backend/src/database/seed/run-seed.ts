@@ -31,6 +31,8 @@ async function main() {
     await repo.insert({ id: newId("u"), name: name.join(" ") || "Admin", email: email.toLowerCase(), role: "admin", active: true, passwordHash: await hashPassword(password) });
     console.log(`Created admin ${email}.`);
   }
+  // a new data version: the apps (and any copy of GET /state kept in Redis) pick the change up
+  await ds.query(`INSERT INTO counters(key, value) VALUES ('version', 1) ON CONFLICT (key) DO UPDATE SET value = counters.value + 1`);
   await ds.destroy();
 }
 main().catch((e) => { console.error(e.message); process.exit(1); });

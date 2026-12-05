@@ -62,7 +62,7 @@ export class PeopleService {
   /** GET /people/search?q= — people you can chat with, by name, email or phone (at least 2 letters or 6 digits). */
   async search(user: User, q: unknown) {
     if (!canChat(user)) throw forbidden("Personal chats are for customers and our team");
-    this.limiter.take(`people-search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
+    await this.limiter.take(`people-search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
     const text = String(q ?? "").trim().slice(0, 100);
     const digits = text.replace(/\D/g, "");
     const words = text.replace(/[\d+\s()-]/g, "");
@@ -356,7 +356,7 @@ export class PeopleService {
   /** file.forward { ids } — copies of files you can open, to attach to a forwarded message (encrypted files stay encrypted). */
   async forwardFiles(tx: Tx, p: Payload) {
     if (!canChat(tx.user)) throw forbidden("Personal chats are for customers and our team");
-    this.limiter.take(`forward:${tx.user.id}`, { limit: 60, windowMs: 60_000 }, "Too many forwards — try again in a minute");
+    await this.limiter.take(`forward:${tx.user.id}`, { limit: 60, windowMs: 60_000 }, "Too many forwards — try again in a minute");
     return this.files.forwardCopies(tx, p.ids);
   }
 

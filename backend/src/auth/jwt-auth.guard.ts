@@ -24,7 +24,7 @@ export class JwtAuthGuard implements CanActivate {
     req.sid = sid;
     // every signed-in account has its own request budget (the team gets more)
     const rule = LIMITS.userRequests;
-    this.limiter.take(`user:${user.id}`, user.role === "admin" || user.role === "agent" ? { ...rule, limit: rule.limit * 5 } : rule, "Too many requests from your account");
+    await this.limiter.take(`user:${user.id}`, user.role === "admin" || user.role === "agent" ? { ...rule, limit: rule.limit * 5 } : rule, "Too many requests from your account");
     // Customers can only reach routes that are explicitly opened to them.
     if (user.role === "customer" && !this.reflector.getAllAndOverride<boolean>(ALLOW_CUSTOMER, targets)) throw forbidden("Not available for customer accounts");
     const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES, targets);

@@ -73,7 +73,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   /**
    * A scoped write (a message in a group of up to 200,000, a read) reaches only the people it matters to who are online
-   * here: one query per push, instead of every connected user refetching GET /people.
+   * here (this server's sockets): one query per push, instead of every connected user refetching GET /people.
    */
   private async flush() {
     const version = this.latest, all = this.pendingAll, groups = [...this.pendingGroups], users = new Set(this.pendingUsers);
@@ -81,7 +81,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.pendingGroups.clear();
     this.pendingUsers.clear();
     if (!this.server) return;
-    if (all) { this.server.to("users").emit("changed", { version }); return; }
+    // every server hears every write (ChangeBus, through Redis) and tells only its own sockets — `local`, so with the
+    // Redis adapter an app connected elsewhere doesn't get the same "changed" once per server
+    const here = this.server.local;
+    if (all) { here.to("users").emit("changed", { version }); return; }
     if (groups.length) {
       const online = [...new Set([...this.server.sockets.sockets.values()].map((s) => (s.data?.user as { id?: string } | undefined)?.id).filter((x): x is string => !!x))];
       const rows: { user_id: string }[] = online.length
@@ -90,7 +93,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         : [];
       for (const r of rows) users.add(r.user_id);
     }
-    if (users.size) this.server.to([...users].map((u) => `user:${u}`)).emit("changed", { version });
+    if (users.size) here.to([...users].map((u) => `user:${u}`)).emit("changed", { version });
   }
 
   onModuleDestroy() {
@@ -101,7 +104,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   async handleConnection(socket: Socket) {
-    if (this.limiter.hit(`ws:${clientIp(socket.request)}`, LIMITS.socketPerIp)) {
+    if (await this.limiter.hit(`ws:${clientIp(socket.request)}`, LIMITS.socketPerIp)) {
       socket.emit("busy", { message: "Too many connections — try again in a minute" }); // not auth_error: that would sign the user out
       socket.disconnect(true);
       return;

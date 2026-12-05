@@ -31,6 +31,12 @@ export class StateService {
 
   version() { return this.uow.version(); }
 
+  /** The account as it is in the database now (as the sign-in check gives it), or null when it is gone. */
+  async currentUser(id: string): Promise<User | null> {
+    const row = await this.uow.manager.findOne(UserEntity, { where: { id } });
+    return row ? toUser(row) : null;
+  }
+
   async forUser(user: User): Promise<TeamState | ResellerState | CustomerState> {
     const [state, broadcasts, shared, tasks, chatPrefs] = await Promise.all([
       user.role === "customer" ? this.customer.state(user) : isTeam(user) ? this.team(user) : this.reseller(user),

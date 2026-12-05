@@ -36,7 +36,7 @@ export class TtsService {
       this.clips.delete(key); this.clips.set(key, cached); // most recently used last
       return cached;
     }
-    this.limiter.take(`tts:${u.id}`, { limit: 120, windowMs: 3_600_000 }, "Too many spoken reminders");
+    await this.limiter.take(`tts:${u.id}`, { limit: 120, windowMs: 3_600_000 }, "Too many spoken reminders");
     const p = this.fetchClip(text);
     this.clips.set(key, p);
     p.catch(() => this.clips.delete(key)); // try again next time

@@ -55,7 +55,7 @@ export class CallsController {
   @Post("test-token") @HttpCode(200)
   async testToken(@CurrentUser() u: User, @CurrentSession() sid: string, @Body() b: { room?: string }, @Req() req: Request) {
     if (env.isProd) throw new AppError(404, "Not found");
-    this.limiter.take(`call-test:${u.id}`, { limit: 30, windowMs: 60_000 }, "Too many call tests");
+    await this.limiter.take(`call-test:${u.id}`, { limit: 30, windowMs: 60_000 }, "Too many call tests");
     const room = (b?.room ?? "p0-test").trim().toLowerCase();
     if (!/^[a-z0-9-]{1,40}$/.test(room)) throw badRequest("Room name: letters, numbers and - only");
     return { url: livekitClientUrl(req.hostname), room, ...(await roomToken(u, sid, room, "10m")) };

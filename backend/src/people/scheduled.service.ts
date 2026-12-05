@@ -85,7 +85,7 @@ export class ScheduledService {
    */
   async create(tx: Tx, p: Payload) {
     const me = tx.user;
-    this.limiter.take(`schedule:${me.id}`, LIMITS.scheduleWrites, "Too many scheduled messages — try again in a minute");
+    await this.limiter.take(`schedule:${me.id}`, LIMITS.scheduleWrites, "Too many scheduled messages — try again in a minute");
     const kind = oneOf(p.kind, SCHEDULED_KINDS, "kind");
     const targetId = kind === "chat" ? "" : str(p.targetId, "targetId", 40);
     await this.checkTarget(tx, kind, targetId);
@@ -119,7 +119,7 @@ export class ScheduledService {
    * repeat (null or [] = stop repeating; left out = as it was). A failed one is scheduled again.
    */
   async edit(tx: Tx, p: Payload) {
-    this.limiter.take(`schedule:${tx.user.id}`, LIMITS.scheduleWrites, "Too many changes — try again in a minute");
+    await this.limiter.take(`schedule:${tx.user.id}`, LIMITS.scheduleWrites, "Too many changes — try again in a minute");
     const r = await this.mine(tx, p.id);
     if (p.sendAt !== undefined) r.sendAt = this.sendAt(p.sendAt);
     else if (r.state === "failed" || r.sendAt < Date.now() + MIN_AHEAD_MS) throw badRequest("Pick a new time");
@@ -156,7 +156,7 @@ export class ScheduledService {
    */
   async sendNow(tx: Tx, p: Payload) {
     // a repeating one stays open after "Send now", so this is the only thing stopping a loop of copies
-    this.limiter.take(`schedule:${tx.user.id}`, LIMITS.scheduleWrites, "Too many messages — try again in a minute");
+    await this.limiter.take(`schedule:${tx.user.id}`, LIMITS.scheduleWrites, "Too many messages — try again in a minute");
     const r = await this.mine(tx, p.id);
     if (this.sender) {
       const now = Date.now();
