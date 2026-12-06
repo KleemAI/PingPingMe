@@ -9,6 +9,12 @@ import { formFile, shrinkPhoto } from "./media";
 import { emitOrderAlert, type OrderAlert } from "./orderAlerts";
 import { emitCallEvent } from "./calls/events";
 import { flushLogout, queueLogout } from "./pushToken";
+import { quietly, track } from "./busy";
+
+/** Things the app does by itself while a chat is open (mark it read): no loader for these. */
+const automatic = (type: string, p: Record<string, unknown>) =>
+  type === "conv.read" || type === "pm.read" || type === "group.read" || (type === "chat.unread" && p.on === false);
+const wait = <T,>(quiet: boolean, work: () => Promise<T>) => (quiet ? quietly(work) : track(work));
 
 /** A sign-up code was emailed. `devCode` only while the server has no email set up (testing). */
 export type CodeSent = { email: string; retryIn: number; devCode?: string };
@@ -265,7 +271,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, []);
 
-  const act = useCallback(async (type: string, payload: Record<string, unknown> = {}, okText?: string) => {
+  // the loader (BusyBar) stays on until the screen shows the result, not just until the server answers
+  const act = useCallback((type: string, payload: Record<string, unknown> = {}, okText?: string) => wait(automatic(type, payload), async () => {
     let res: Response;
     try {
       res = await call(`${API}/actions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, payload }) });
@@ -284,7 +291,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } else await refresh();
     setTimeout(refresh, 1800); // pick up delivery receipts
     return data.result;
-  }, [call, refresh, toast]);
+  }), [call, refresh, toast]);
 
   const upload = useCallback(async (picked: { uri: string; name: string; mimeType?: string; size?: number; file?: Blob }, opts?: { raw?: boolean }) => {
     // photos: 1080 px JPEG before they leave the phone — except raw files (a product sold for download keeps its full quality)

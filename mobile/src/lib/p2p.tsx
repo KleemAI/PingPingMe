@@ -4,6 +4,7 @@ import { useStore } from "./store";
 import { useTheme } from "./theme";
 import { T } from "@/components/ui";
 import type { Merchant, P2PAd, P2POrder, P2PState } from "./p2p-types";
+import { track } from "./busy";
 
 /**
  * P2P market on mobile — same backend as the web app: GET /api/v1/p2p for data, POST /actions { type: "p2p.*" } to act.
@@ -95,11 +96,12 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     if (s?.orders.some((o) => o.status === "pending_payment" && o.expiresAt <= now) && Math.floor(now / 1000) % 10 === 0) reload();
   }, [now, s, reload]);
 
-  const run = useCallback(async (type: string, payload: Record<string, unknown>, okText?: string) => {
+  // track: the loader (BusyBar) stays on until the order on screen has the new step
+  const run = useCallback((type: string, payload: Record<string, unknown>, okText?: string) => track(async () => {
     const r = await act(type, payload, okText);
     await reload();
     return r;
-  }, [act, reload]);
+  }), [act, reload]);
 
   const value = useMemo<Ctx | null>(() => {
     if (!s) return null;

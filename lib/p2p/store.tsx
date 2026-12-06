@@ -8,6 +8,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useStore } from "@/lib/client/store";
+import { track } from "@/lib/client/busy";
 import type { Merchant, P2PAd, P2POrder, P2PState, PayTo, PaymentMethod } from "./types";
 
 export const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
@@ -100,11 +101,13 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     if (busy.current) return { ok: false, error: "Please wait…" };
     busy.current = true;
     try {
+      return await track(async (): Promise<Result> => {
       const res = await fetch("/api/actions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, payload }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data.error ?? "Something went wrong" };
-      await refresh();
+      await refresh(); // the loader (BusyBar) stays on until the order on screen has the new step
       return { ok: true, id: typeof data.result === "string" ? data.result : undefined };
+      });
     } catch {
       return { ok: false, error: "Can't reach the server" };
     } finally {

@@ -9,6 +9,7 @@ import { usePushNotifications } from "@/lib/push";
 import { ThemeProvider, useTheme } from "@/lib/theme";
 import { Toasts } from "@/components/ui";
 import { ConfirmHost } from "@/components/Confirm";
+import { BusyBar } from "@/components/BusyBar";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
 import { CallProvider } from "@/components/calls/CallProvider";
 import { IncomingCall } from "@/components/calls/IncomingCall";
@@ -66,6 +67,7 @@ function Root() {
       <NewOrderAlert />
       <IncomingCall />
       <ConfirmHost />
+      <BusyBar />
     </View>
     </CallProvider>
   );

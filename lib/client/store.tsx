@@ -6,6 +6,13 @@ import { io, type Socket } from "socket.io-client";
 import type { AppState, ResellerState, TeamState, Attachment } from "../types";
 import { shrinkPhoto } from "./media";
 import { emitOrder, type NewOrder } from "./orderAlerts";
+import { quietly, track } from "./busy";
+
+/** Things the app does by itself while a chat is open (mark it read): no loader for these. */
+const automatic = (type: string, p: Record<string, unknown>) =>
+  type === "conv.read" || type === "pm.read" || type === "group.read" || (type === "chat.unread" && p.on === false);
+const wait = <T,>(quiet: boolean, work: () => Promise<T>) => (quiet ? quietly(work) : track(work));
+
 import { emitNotice, type Notice } from "./notices";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
 import { LiveNotices } from "@/components/LiveNotices";
@@ -120,7 +127,8 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
   }, [refresh, router]);
 
   const act = useCallback(
-    async (type: string, payload: Record<string, unknown> = {}, okText?: string) => {
+    // the loader (BusyBar) stays on until the screen shows the result, not just until the server answers
+    (type: string, payload: Record<string, unknown> = {}, okText?: string) => wait(automatic(type, payload), async () => {
       let res: Response;
       try {
         res = await fetch("/api/actions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, payload }) });
@@ -142,11 +150,11 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       // pick up async delivery receipts shortly after sending
       setTimeout(refresh, 1800);
       return data.result;
-    },
+    }),
     [refresh, toast]
   );
 
-  const upload = useCallback(async (picked: File) => {
+  const upload = useCallback((picked: File) => track(async () => {
     const f = await shrinkPhoto(picked); // photos: 1080 px JPEG before upload (videos: 720p on the server)
     const fd = new FormData();
     fd.append("file", f);
@@ -154,7 +162,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     const data = await res.json().catch(() => ({ error: `Upload failed (${res.status})` }));
     if (!res.ok) { toast(data.error ?? "Upload failed", "error"); throw new Error(data.error); }
     return data as Attachment;
-  }, [toast]);
+  }), [toast]);
 
   return (
     <StoreCtx.Provider value={{ state, act, refresh, toast, upload, now }}>
