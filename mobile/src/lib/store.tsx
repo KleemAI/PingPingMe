@@ -10,6 +10,7 @@ import { emitOrderAlert, type OrderAlert } from "./orderAlerts";
 import { emitCallEvent } from "./calls/events";
 import { flushLogout, queueLogout } from "./pushToken";
 import { quietly, track } from "./busy";
+import { clearOutbox } from "./outbox";
 
 /** Things the app does by itself while a chat is open (mark it read): no loader for these. */
 const automatic = (type: string, p: Record<string, unknown>) =>
@@ -58,6 +59,8 @@ export function deviceName(): string | undefined {
 }
 const DEVICE_HEADER: Record<string, string> = deviceName() ? { "x-device-name": deviceName()! } : {};
 
+export type ActOpts = { quiet?: boolean; silent?: boolean };
+
 type Ctx = {
   ready: boolean;
   server: string;
@@ -76,7 +79,8 @@ type Ctx = {
   api: (path: string, init?: RequestInit) => Promise<Response>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
-  act: (type: string, payload?: Record<string, unknown>, okText?: string) => Promise<unknown>;
+  /** opts.quiet: no loader (BusyBar) · opts.silent: no error toast (the caller shows the failure itself, e.g. a "Not sent" bubble) */
+  act: (type: string, payload?: Record<string, unknown>, okText?: string, opts?: ActOpts) => Promise<unknown>;
   toast: (text: string, kind?: Toast["kind"]) => void;
   upload: (file: { uri: string; name: string; mimeType?: string; size?: number; file?: Blob }, opts?: { raw?: boolean }) => Promise<Attachment>;
   openFile: (a: Attachment) => Promise<void>;
@@ -110,6 +114,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearSession = useCallback(async () => {
+    clearOutbox(); // unsent messages belong to this account only
     await storage.remove("bm_token");
     version.current = 0;
     setToken(null);
@@ -272,23 +277,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // the loader (BusyBar) stays on until the screen shows the result, not just until the server answers
-  const act = useCallback((type: string, payload: Record<string, unknown> = {}, okText?: string) => wait(automatic(type, payload), async () => {
+  const act = useCallback((type: string, payload: Record<string, unknown> = {}, okText?: string, opts: ActOpts = {}) => wait(!!opts.quiet || automatic(type, payload), async () => {
     let res: Response;
     try {
       res = await call(`${API}/actions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, payload }) });
     } catch {
-      toast("No connection to the server", "error");
-      throw new Error("offline");
+      if (!opts.silent) toast("No connection to the server", "error");
+      // "offline": the toast already said it (callers skip a second one); silent callers show the reason themselves
+      throw new Error(opts.silent ? "No connection to the server" : "offline");
     }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { toast(data.error ?? "Something went wrong", "error"); throw new Error(data.error); }
+    if (!res.ok) { if (!opts.silent) toast(data.error ?? "Something went wrong", "error"); throw new Error(data.error ?? "Something went wrong"); }
     if (okText) toast(okText);
     if (type.startsWith("scheduled.")) {
       // nothing on screen waits for the whole app state here: answer now, reload it in the background (the database is
       // far away, so a reload costs seconds)
       for (const fn of scheduledListeners) fn();
       void refresh();
-    } else await refresh();
+    } else if (opts.silent) void refresh(); // instant send: the bubble is on screen already, ✓ as soon as the server has it
+    else await refresh();
     setTimeout(refresh, 1800); // pick up delivery receipts
     return data.result;
   }), [call, refresh, toast]);

@@ -15,13 +15,14 @@ import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
 import { CallHeaderButtons, GroupCallBanner } from "@/components/calls/CallButtons";
 import { useCalls } from "@/components/calls/CallProvider";
 import { ScheduledBar, repeatPayload, scheduledE2E, scheduledToast, useScheduled } from "@/components/Scheduled";
+import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
 
 /** A group chat. Tap the title for group info (members, add / remove, admins, rename, leave). */
 export default function GroupChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
   const { act, state } = useStore();
-  const me = (state as { me?: { id: string } } | null)?.me;
+  const me = (state as { me?: { id: string; name: string } } | null)?.me;
   const headerHeight = useHeaderHeight();
   const { chats, groups, starred, reload } = usePersonalChats();
   const group = groups.find((g) => g.id === id) ?? null;
@@ -55,6 +56,11 @@ export default function GroupChatScreen() {
     text: msgText(m, e2e.me), attachments: m.e2e ? filesOf(openMessage(m.id, m.e2e, e2e.me), m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
     opened: m.opened, system: m.system, replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e, call: m.call,
   } as Message)), [group, me?.id, e2e.me]);
+  // the server's messages plus mine still sending
+  const outKey = `group:${id}`;
+  const out = useOutbox(outKey);
+  const shown = useMemo(() => withOutbox(outKey, out, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
+    [outKey, out, messages, me?.id, me?.name]);
 
   if (!group) return chats ? <Empty icon="people-outline" title="Group not found" text="You may have left it or been removed." /> : null;
   // the announcements of a community open the community; other groups open group info
@@ -91,7 +97,7 @@ export default function GroupChatScreen() {
             <T size={12} muted numberOfLines={1}>{LARGE_GROUP_TEXT}</T>
           </View>
         )}
-        <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
+        <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
           onCallPress={liveCall ? () => joinGroup(liveCall.id) : undefined} />
         {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         <Composer
@@ -114,11 +120,17 @@ export default function GroupChatScreen() {
               });
               return;
             }
-            const sealed = await e2e.sealFor(text, attachments);
-            // plain: this app knows the message isn't encrypted (the server turns away plain text from old apps in bigger groups)
-            await act("group.send", { groupId: group.id, ...sealed, plain: "text" in sealed || undefined, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, replyTo: replyTo?.id });
+            // instant send: the bubble shows now and the box clears; sealing and the send run in the background
+            const groupId = group.id;
+            const viewOnce = opts?.viewOnce;
+            const reply = replyTo?.id;
             setReplyTo(null);
-            await reload();
+            sendNow(`group:${groupId}`, { text, attachments, viewOnce, replyTo: reply }, messages.map((m) => m.id), async () => {
+              const sealed = await e2e.sealFor(text, attachments);
+              // plain: this app knows the message isn't encrypted (the server turns away plain text from old apps in bigger groups)
+              await act("group.send", { groupId, ...sealed, plain: "text" in sealed || undefined, attachments: attachments.map((a) => a.id), viewOnce, replyTo: reply }, undefined, { quiet: true, silent: true });
+              void reload(); // the server has it: ✓ now; the reload brings its copy in the background
+            });
           }}
           onSchedule={async (_m, text, attachments, sendAt, opts) => {
             const sealed = await e2e.sealFor(text, attachments);

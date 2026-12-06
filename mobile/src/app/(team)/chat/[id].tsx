@@ -15,6 +15,7 @@ import { usePersonalChats } from "@/lib/people";
 import type { Message } from "@/lib/types";
 import { CallHeaderButtons } from "@/components/calls/CallButtons";
 import { ScheduledBar, plainSave, repeatPayload, scheduledToast, useScheduled } from "@/components/Scheduled";
+import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
 
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -31,6 +32,9 @@ export default function Chat() {
   const edits = usePendingEdits();
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
   const scheduled = useScheduled("conv", conv ? conv.id : null);
+  // instant send: the bubble shows at once with a clock, the real send runs in the background
+  const outKey = conv ? `conv:${conv.id}` : null;
+  const outbox = useOutbox(outKey);
   const tools = useMessageTools({
     starred, pinned: conv?.pinned, canPin: true, reload, onReply: (m) => { setEditing(null); setReplyTo(m); }, onForward: setForwarding, meId: me?.id,
     // Delete for me: any message. Edit (50 minutes) / delete for everyone: your own notes and app / web-chat replies
@@ -53,6 +57,8 @@ export default function Chat() {
   const owner = db.users.find((u) => u.id === conv.assigneeId);
   const channel = { whatsapp: "WhatsApp", web: "Web chat", email: "Email" }[conv.channel];
   const messages = db.messages.filter((m) => m.conversationId === conv.id && m.audience !== "reseller");
+  // what's on screen: the server's messages plus mine still sending (or not sent)
+  const shown = withOutbox(outKey, outbox, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" });
   // team-wide block on the contact: their new messages never reach the inbox, and nobody can message them until unblocked
   const blocked = !!ct.blockedAt;
   const blockedBy = db.users.find((u) => u.id === ct.blockedBy);
@@ -94,7 +100,7 @@ export default function Chat() {
         ),
       }} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
-        <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")}
+        <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")}
           onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} tools={tools} />
         {!blocked && <ScheduledBar items={scheduled.items} textOf={(s) => s.text} onSave={plainSave(act)} />}
         <Composer
@@ -120,8 +126,12 @@ export default function Chat() {
             }
             // a reply to the customer can only quote what the customer can see
             const quote = replyTo && (mode === "internal" || replyTo.audience === "customer") ? replyTo.id : undefined;
-            await act("conv.send", { conversationId: conv.id, audience: mode, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce, replyTo: quote });
+            const audience = mode === "internal" ? "internal" : "customer";
+            const viewOnce = opts?.viewOnce;
             setReplyTo(null);
+            // not awaited: the box clears now, the bubble shows how it went (act reloads, so the server's copy is here when it resolves)
+            sendNow(outKey!, { text, attachments: att, viewOnce, replyTo: quote, audience }, messages.map((m) => m.id),
+              () => act("conv.send", { conversationId: conv.id, audience, text, attachments: att.map((a) => a.id), viewOnce, replyTo: quote }, undefined, { quiet: true, silent: true }));
           }}
           onSchedule={(mode, text, att, sendAt, opts) => act("scheduled.create", { kind: "conv", targetId: conv.id, audience: mode, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) },
             `${mode === "internal" ? "Note" : "Reply"} ${scheduledToast(sendAt, opts?.repeat).replace(/^Scheduled/, "scheduled")}`)}

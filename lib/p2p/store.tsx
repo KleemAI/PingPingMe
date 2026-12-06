@@ -8,7 +8,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useStore } from "@/lib/client/store";
-import { track } from "@/lib/client/busy";
+import { quietly, track } from "@/lib/client/busy";
 import type { Merchant, P2PAd, P2POrder, P2PState, PayTo, PaymentMethod } from "./types";
 
 export const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
@@ -52,7 +52,8 @@ type Ctx = {
   cancel: (orderId: string, reason?: string) => Promise<Result>;
   appeal: (orderId: string, reason: string) => Promise<Result>;
   rate: (orderId: string, positive: boolean) => Promise<Result>;
-  send: (orderId: string, text: string, attachments?: string[]) => Promise<Result>;
+  /** a chat message (instant send, lib/client/outbox): resolves once the order on screen has it, throws the reason if it didn't go */
+  send: (orderId: string, text: string, attachments?: string[]) => Promise<void>;
   createAd: (a: NewAd) => Promise<Result>;
   toggleAd: (adId: string) => Promise<Result>;
   adOptions: (adId: string, o: AdOptions) => Promise<Result>; // replaces both options of your ad
@@ -115,6 +116,20 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refresh]);
 
+  // chat messages skip run(): typing a message must not wait for (or hold up) paying / releasing, and the bubble with
+  // its clock is the feedback, so no loader bar either
+  const sendMessage = useCallback(async (id: string, text: string, attachments?: string[]) => {
+    let res: Response;
+    try {
+      res = await quietly(() => fetch("/api/actions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "p2p.message", payload: { id, text, attachments } }) }));
+    } catch {
+      throw new Error("No connection to the server");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? "Something went wrong");
+    void refresh(); // ✓ now; brings the server's copy in place of the bubble (if the reload fails, the message still went)
+  }, [refresh]);
+
   // a picked delivery file is uploaded first; the action gets its id
   const withFile = useCallback(async <T extends Partial<AdOptions>>(a: T): Promise<{ ok: true; v: Omit<T, "deliveryFile"> & { deliveryFile?: string } } | { ok: false; error: string }> => {
     if (!(a.deliveryFile instanceof File)) return { ok: true, v: { ...a, deliveryFile: a.deliveryFile as string | undefined } };
@@ -146,14 +161,14 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       cancel: (id, reason) => run("p2p.cancel", { id, reason }),
       appeal: (id, reason) => run("p2p.appeal", { id, reason }),
       rate: (id, positive) => run("p2p.rate", { id, positive }),
-      send: (id, text, attachments) => run("p2p.message", { id, text, attachments }),
+      send: sendMessage,
       createAd: async (a) => { const r = await withFile(a); return r.ok ? run("p2p.ad.create", r.v) : r; },
       toggleAd: (id) => run("p2p.ad.toggle", { id }),
       adOptions: async (id, o) => { const r = await withFile(o); return r.ok ? run("p2p.ad.options", { id, ...r.v }) : r; },
       setPayTo: (p) => run("p2p.payTo", p),
       resolveAppeal: (id, outcome, note) => run("p2p.resolveAppeal", { id, outcome, note }),
     };
-  }, [s, now, run, upload, withFile]);
+  }, [s, now, run, sendMessage, upload, withFile]);
 
   if (!value) {
     return (

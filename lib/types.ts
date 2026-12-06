@@ -105,6 +105,8 @@ export type Message = {
   deleted?: boolean; // "This message was deleted"
   fromChat?: boolean; // inbox: a chat reply typed by the team (quotes, order updates and notices are records and never change)
   call?: CallLog; // personal chats / groups: a call log line, drawn as a compact call row
+  /** this device only: a message sent from here that the server hasn't confirmed yet (instant send, lib outbox) */
+  local?: { state: "sending" | "sent" | "failed"; error?: string; retry: () => void; discard: () => void };
 };
 
 export type ResellerStatus = "pending" | "active" | "suspended";

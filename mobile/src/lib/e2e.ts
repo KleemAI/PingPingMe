@@ -3,7 +3,7 @@
  * Keychain (SecureStore), one per signed-in person; its public key is registered on the session. A new phone (or the
  * app installed again) gets a new key, so older encrypted messages can't be opened there — like WhatsApp without a backup.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
@@ -13,7 +13,7 @@ import { formFile, shrinkPhoto } from "./media";
 import { E2E_GROUP_LIMIT } from "./people";
 import type { Attachment } from "./types";
 import {
-  E2E_MIME, decryptFile, decryptMessage, encryptFile, encryptMessage, newDevice, publicKeyOf, setRandom,
+  E2E_MIME, decryptFile, decryptMessage, encryptFile, encryptMessage, newDevice, publicKeyOf, setRandom, warmSharedKey,
   type DeviceKey, type E2EBody, type E2EEnvelope, type MyDevice,
 } from "./e2eCore";
 
@@ -223,13 +223,28 @@ export function useE2E(meId: string | undefined, people: string[]) {
     if (!meId || !others.length) return null;
     const k = await devicesOf([meId, ...others], api);
     setKeys(k);
+    if (k) fresh.current = { at: Date.now(), k, who: others.join(",") };
     return k;
   }, [meId, others.join(","), api]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the device list fetched in the last minute: a send uses it (one server call less, about a second) and refreshes it
+  // in the background — a phone added that very minute picks up the next message
+  const fresh = useRef<{ at: number; k: Record<string, DeviceKey[]>; who: string } | null>(null);
   useEffect(() => { load(); }, [load]);
+  // work out the per-device secrets now, one at a time between frames, so pressing Send doesn't have to (slow on a phone)
+  useEffect(() => {
+    if (!me || !keys) return;
+    const all = Object.values(keys).flat();
+    let timer: ReturnType<typeof setTimeout>;
+    const step = () => { if (warmSharedKey(me, all) > 0) timer = setTimeout(step, 30); };
+    timer = setTimeout(step, 300);
+    return () => clearTimeout(timer);
+  }, [me, keys]);
   const enabled = !!me && !!keys && others.length > 0 && others.every((id) => (keys[id]?.length ?? 0) > 0);
   const seal = useCallback(async (body: E2EBody): Promise<E2EEnvelope | null> => {
     if (!me) return null;
-    const k = await load();
+    const recent = fresh.current && fresh.current.who === others.join(",") && Date.now() - fresh.current.at < 60_000 ? fresh.current.k : null;
+    const k = recent ?? (await load());
+    if (recent) void load();
     if (!k || !others.every((id) => (k[id]?.length ?? 0) > 0)) return null;
     return encryptMessage(body, me, Object.values(k).flat());
   }, [me, load, others.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps

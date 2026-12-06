@@ -6,12 +6,13 @@ import {
   ArrowLeft, MessageCircle, Store, UserCog, Bell, Scale, CheckCircle2, XCircle, RotateCcw, Clock, ShieldCheck, MapPin, Tag, Send, FileText, Package, History, Star, Sparkles, Truck,
 } from "lucide-react";
 import { useTeam } from "@/lib/client/store";
-import type { Order, OrderStatus, Quote, Request } from "@/lib/types";
+import type { Message, Order, OrderStatus, Quote, Request } from "@/lib/types";
 import { PRIORITY, REQ_STATUS, ORDER_STATUS, CASE_STATUS, dateTime, duration, relative, rupees, resellerOverdue } from "@/lib/format";
 import { Avatar, Button, Card, Empty, Field, Modal, Pill, StatusPill, inputCls } from "@/components/ui";
 import { Composer, DisappearingPicker, MessageList, disappearLabel } from "@/components/Thread";
 import { OrderPanel } from "@/components/OrderPanel";
 import { OpenCaseModal, ReminderModal } from "@/components/forms";
+import { sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 
 const STEPS: Request["status"][] = ["new", "assigned", "accepted", "quoting", "approved", "fulfilment", "completed"];
 
@@ -22,6 +23,11 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
   const r = db.requests.find((x) => x.id === id);
   const [tab, setTab] = useState<"customer" | "reseller">("reseller");
   const [modal, setModal] = useState<null | "assign" | "reminder" | "case" | "cancel" | "feedback">(null);
+  // instant send: my messages still on their way, per thread (the customer one is the inbox chat's, same key)
+  const resKey = `req:${id}`;
+  const custKey = r?.conversationId ? `conv:${r.conversationId}` : null;
+  const resOutbox = useOutbox(resKey);
+  const custOutbox = useOutbox(custKey);
 
   if (!r) return <Empty icon={FileText} title="Request not found" />;
 
@@ -40,6 +46,9 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
   const od = resellerOverdue(r, now);
   const stepIdx = STEPS.indexOf(r.status);
   const name = (uid: string) => db.users.find((u) => u.id === uid)?.name ?? "—";
+  const mine = { direction: "out" as const, authorId: team!.me.id, authorName: team!.me.name };
+  const resShown = withOutbox(resKey, resOutbox, resMsgs, { ...mine, audience: "reseller" });
+  const custShown = withOutbox(custKey, custOutbox, custMsgs, { ...mine, audience: "customer" });
 
   return (
     <div className="pb-10">
@@ -138,7 +147,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
         {/* CENTER: separate threads */}
         <Card className="flex h-[640px] flex-col overflow-hidden xl:sticky xl:top-4 xl:h-[calc(100dvh-140px)] xl:min-h-[520px]">
           <div className="flex border-b border-[var(--border)]">
-            {([["reseller", `Reseller thread`, Store, resMsgs.length], ["customer", "Customer thread", MessageCircle, custMsgs.length]] as const).map(([k, l, Icon, n]) => (
+            {([["reseller", `Reseller thread`, Store, resShown.length], ["customer", "Customer thread", MessageCircle, custShown.length]] as const).map(([k, l, Icon, n]) => (
               <button key={k} onClick={() => setTab(k)} className={`flex flex-1 items-center justify-center gap-2 border-b-2 py-3 text-[13.5px] font-medium ${tab === k ? (k === "reseller" ? "border-sky-500 text-sky-600 dark:text-sky-300" : "border-[var(--accent)] text-[var(--accent-strong)]") : "border-transparent text-[var(--muted)]"}`}>
                 <Icon size={15} /> {l} <span className="text-[11px] opacity-70">{n}</span>
               </button>
@@ -151,7 +160,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
                   <DisappearingPicker value={r.resellerDisappearSeconds} onChange={(v) => act("request.disappearing", { id: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />
                 </div>
               )}
-              <MessageList messages={resMsgs} side={(m) => (m.direction === "out" ? "right" : "left")} wallpaper={false} />
+              <MessageList messages={resShown} side={(m) => (m.direction === "out" ? "right" : "left")} wallpaper={false} />
               <Composer
                 allowViewOnce
                 disabled={closed ? "Request is closed" : undefined}
@@ -160,12 +169,21 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
                   ...(res ? [{ id: "reseller", kind: "reseller" as const, label: `Message ${res.name}`, hint: "Visible to the reseller only — never to the customer" }] : []),
                   { id: "internal", kind: "internal", label: "Internal note", hint: "Team only" },
                 ]}
-                onSend={(mode, text, att, opts) => act("request.send", { id: r.id, audience: mode, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce })}
+                onSend={async (mode, text, att, opts) => {
+                  // shows at once with a clock; the bubble itself says if it didn't go
+                  const audience = mode as Message["audience"];
+                  const viewOnce = opts?.viewOnce;
+                  // request.send files an internal note on the linked customer conversation (when there is one): the bubble
+                  // waits there (customer tab, inbox), where the note will show up
+                  const toCust = audience === "internal" && !!custKey;
+                  sendNow(toCust ? custKey! : resKey, { text, attachments: att, viewOnce, audience }, (toCust ? custMsgs : resMsgs).map((m) => m.id),
+                    () => act("request.send", { id: r.id, audience, text, attachments: att.map((a) => a.id), viewOnce }, undefined, { quiet: true, silent: true }));
+                }}
               />
             </>
           ) : conv ? (
             <>
-              <MessageList messages={custMsgs} side={(m) => (m.direction === "out" ? "right" : "left")}
+              <MessageList messages={custShown} side={(m) => (m.direction === "out" ? "right" : "left")}
                 onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} />
               <Composer
                 savedReplies={db.savedReplies}
@@ -173,7 +191,11 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
                   { id: "customer", kind: "customer", label: `Reply to ${ct.name.split(" ")[0]}`, hint: "Sent to the customer — reseller never sees this" },
                   { id: "internal", kind: "internal", label: "Internal note", hint: "Team only" },
                 ]}
-                onSend={(mode, text, att) => act("conv.send", { conversationId: conv.id, audience: mode, text, attachments: att.map((a) => a.id) })}
+                onSend={async (mode, text, att) => {
+                  const audience = mode as Message["audience"];
+                  sendNow(custKey!, { text, attachments: att, audience }, custMsgs.map((m) => m.id),
+                    () => act("conv.send", { conversationId: conv.id, audience, text, attachments: att.map((a) => a.id) }, undefined, { quiet: true, silent: true }));
+                }}
               />
             </>
           ) : <Empty icon={MessageCircle} title="No linked conversation" />}

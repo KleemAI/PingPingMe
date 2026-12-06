@@ -74,16 +74,37 @@ export function newDevice(): { publicKey: string; secretKey: string } {
 export const publicKeyOf = (secretKey: string) => toB64(nacl.box.keyPair.fromSecretKey(fromB64(secretKey)).publicKey);
 
 /** Encrypt a message for these devices (include your own). */
+/**
+ * The secret shared by my device and one other device (one X25519 step — the slow part of sealing: on a phone, a chat
+ * with 20 devices took seconds per message). Worked out once per pair and kept for this session.
+ */
+const sharedKeys = new Map<string, Uint8Array>();
+function sharedKey(theirKey: string, me: MyDevice): Uint8Array {
+  const id = `${me.publicKey}|${theirKey}`;
+  let s = sharedKeys.get(id);
+  if (!s) {
+    s = nacl.box.before(fromB64(theirKey), fromB64(me.secretKey));
+    sharedKeys.set(id, s);
+  }
+  return s;
+}
+
+/** Work out the shared secrets ahead (when a chat opens), one per call, so the first send is quick too. Returns how many are left. */
+export function warmSharedKey(me: MyDevice, devices: DeviceKey[]): number {
+  const todo = devices.filter((d) => !sharedKeys.has(`${me.publicKey}|${d.key}`));
+  if (todo.length) sharedKey(todo[0].key, me);
+  return Math.max(0, todo.length - 1);
+}
+
 export function encryptMessage(body: E2EBody, me: MyDevice, devices: DeviceKey[]): E2EEnvelope {
   const k = nacl.randomBytes(nacl.secretbox.keyLength);
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
   const ct = nacl.secretbox(utf8(JSON.stringify(body)), nonce, k);
-  const sk = fromB64(me.secretKey);
   const keys: Record<string, string> = {};
   const all = devices.some((d) => d.id === me.id) ? devices : [...devices, { id: me.id, key: me.publicKey }];
   for (const d of all) {
     const n = nacl.randomBytes(nacl.box.nonceLength);
-    const sealed = nacl.box(k, n, fromB64(d.key), sk);
+    const sealed = nacl.box.after(k, n, sharedKey(d.key, me));
     const both = new Uint8Array(n.length + sealed.length);
     both.set(n); both.set(sealed, n.length);
     keys[d.id] = toB64(both);
@@ -97,7 +118,7 @@ export function decryptMessage(e: E2EEnvelope, me: MyDevice): E2EBody | null {
     const sealed = e.keys?.[me.id];
     if (!sealed) return null;
     const both = fromB64(sealed);
-    const k = nacl.box.open(both.subarray(nacl.box.nonceLength), both.subarray(0, nacl.box.nonceLength), fromB64(e.fromKey), fromB64(me.secretKey));
+    const k = nacl.box.open.after(both.subarray(nacl.box.nonceLength), both.subarray(0, nacl.box.nonceLength), sharedKey(e.fromKey, me));
     if (!k) return null;
     const plain = nacl.secretbox.open(fromB64(e.ct), fromB64(e.nonce), k);
     if (!plain) return null;

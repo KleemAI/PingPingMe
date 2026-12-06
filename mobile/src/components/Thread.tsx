@@ -19,12 +19,30 @@ import { SchedulePicker, repeatBlocked } from "./Scheduled";
 
 export function Ticks({ m, size = 15 }: { m: Message; size?: number }) {
   const { c } = useTheme();
+  // sent from this device and not confirmed yet (instant send, lib/outbox)
+  if (m.local) {
+    if (m.local.state === "failed") return <Ionicons name="alert-circle" size={size - 2} color={c.danger} />;
+    if (m.local.state === "sent") return <Ionicons name="checkmark" size={size} color={c.muted} />;
+    return <Ionicons name="time-outline" size={size - 3} color={c.muted} accessibilityLabel="Sending" />;
+  }
   if (m.status === "queued") return <Ionicons name="time-outline" size={size - 3} color={c.muted} />;
   if (m.status === "failed") return <Ionicons name="alert-circle" size={size - 2} color={c.danger} />;
   if (m.status === "sent") return <Ionicons name="checkmark" size={size} color={c.muted} />;
   if (m.status === "delivered") return <Ionicons name="checkmark-done" size={size} color={c.muted} />;
   if (m.status === "read") return <Ionicons name="checkmark-done" size={size} color={c.tickRead} />;
   return null;
+}
+
+/** A message sent from this device that the server refused or never got: try again, or drop it. */
+function NotSent({ m }: { m: Message }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.danger, marginTop: 4, paddingTop: 4 }}>
+      <Text style={{ color: c.danger, fontSize: 12, flex: 1 }}>Not sent{m.local?.error ? ` · ${m.local.error}` : ""}</Text>
+      <Pressable onPress={m.local?.retry} hitSlop={8}><Text style={{ color: c.danger, fontWeight: "700", fontSize: 12.5 }}>↻ Retry</Text></Pressable>
+      <Pressable onPress={m.local?.discard} hitSlop={8} accessibilityLabel="Delete this message"><Ionicons name="close" size={15} color={c.danger} /></Pressable>
+    </View>
+  );
 }
 
 const AttachmentChip = MediaAttachment;
@@ -238,6 +256,19 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
   };
   const ys = useRef(new Map<string, number>()); // where each message sits in the list (for jumping to a quote / pin)
   const jumped = useRef(false); // don't snap back to the bottom right after a jump
+  // keep the newest message in sight: when the keyboard opens (the list gets shorter) and right after a send. Only when
+  // the list was at the bottom — someone reading older messages is left where they are.
+  const atBottom = useRef(true);
+  const listH = useRef(0);
+  const toEnd = () => {
+    ref.current?.scrollToEnd({ animated: false });
+    // once more after the layout settles (the keyboard / a new bubble can still be moving things)
+    setTimeout(() => ref.current?.scrollToEnd({ animated: true }), 80);
+  };
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidShow", () => { if (atBottom.current) toEnd(); });
+    return () => sub.remove();
+  }, []);
   const jump = (id: string) => {
     const y = ys.current.get(id);
     if (y === undefined) { toast("That message isn't in this chat any more", "error"); return; }
@@ -332,7 +363,17 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
       </Pressable>
     )}
     <ScrollView ref={ref} style={{ flex: 1, backgroundColor: wallpaper ? c.bg : c.screen, backgroundImage: glows }} contentContainerStyle={{ paddingVertical: 10, paddingHorizontal: 10 }}
-      onContentSizeChange={() => { if (jumped.current) { jumped.current = false; return; } ref.current?.scrollToEnd({ animated: false }); }}>
+      onContentSizeChange={() => { if (jumped.current) { jumped.current = false; return; } toEnd(); }}
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        if (h < listH.current && atBottom.current) toEnd(); // got shorter (keyboard, a reply bar): keep the end in sight
+        listH.current = h;
+      }}
+      scrollEventThrottle={100}
+      onScroll={(e) => {
+        const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+        atBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120;
+      }}>
       {messages.length === 0 && <T muted style={{ textAlign: "center", marginTop: 60 }}>No messages yet</T>}
       {messages.map((m, i) => {
         const prev = messages[i - 1];
@@ -366,7 +407,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
           );
         }
         if (m.audience === "internal") {
-          const usable = !!tools && !m.disappeared;
+          const usable = !!tools && !m.disappeared && !m.local; // a bubble still sending has no id on the server yet
           const selected = sel.includes(m.id);
           const quoted = m.replyTo ? byId.get(m.replyTo) : undefined;
           return (
@@ -412,7 +453,9 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
                     {tools?.starred.has(m.id) && <Ionicons name="star" size={11} color={c.muted} />}
                     {tools?.pinned.includes(m.id) && <Ionicons name="pin" size={11} color={c.muted} />}
                     <T size={11} muted>{time(m.createdAt)}</T>
+                    {!!m.local && <Ticks m={m} />}
                   </View>
+                  {m.local?.state === "failed" && <NotSent m={m} />}
                 </View>
               </Pressable>
             </Fragment>
@@ -422,7 +465,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
         const resellerIn = m.audience === "reseller" && viewer === "team" && !mine;
         const bare = !m.attachments.length && !m.viewOnce && isBare(m.text); // sticker or big emoji: no bubble
         const bg = bare ? "transparent" : resellerIn ? c.bubbleReseller : mine ? c.bubbleOut : c.bubbleIn;
-        const usable = !!tools && !m.disappeared;
+        const usable = !!tools && !m.disappeared && !m.local; // a bubble still sending has no id on the server yet
         const selected = sel.includes(m.id);
         const quoted = m.replyTo ? byId.get(m.replyTo) : undefined;
         const gone = !!m.deleted && !keptForAudit(m); // admins keep an inbox copy (audit)
@@ -439,7 +482,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
               </View>
             )}
             <View style={{ flex: 1, alignItems: mine ? "flex-end" : "flex-start" }}>
-              <View style={{ maxWidth: "84%", backgroundColor: bg, borderRadius: 10, borderTopRightRadius: mine && first ? 2 : 10, borderTopLeftRadius: !mine && first ? 2 : 10, paddingHorizontal: 9, paddingTop: 6, paddingBottom: 4, borderWidth: m.status === "failed" ? 1 : 0, borderColor: c.danger, shadowColor: "#000", shadowOpacity: bare ? 0 : 0.06, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: bare ? 0 : 1, opacity: m.disappeared ? 0.6 : 1 }}>
+              <View style={{ maxWidth: "84%", backgroundColor: bg, borderRadius: 10, borderTopRightRadius: mine && first ? 2 : 10, borderTopLeftRadius: !mine && first ? 2 : 10, paddingHorizontal: 9, paddingTop: 6, paddingBottom: 4, borderWidth: m.status === "failed" || m.local?.state === "failed" ? 1 : 0, borderColor: c.danger, shadowColor: "#000", shadowOpacity: bare ? 0 : 0.06, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: bare ? 0 : 1, opacity: m.disappeared ? 0.6 : 1 }}>
                 {m.disappeared && <Text style={{ fontSize: 11, fontWeight: "700", color: "#d97706", marginBottom: 2 }}>Disappeared for everyone else · admins only (audit)</Text>}
                 {m.forwarded && !m.deleted && (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginBottom: 1 }}>
@@ -461,7 +504,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
                 )}
                 {!!m.text && !gone && <RichText text={m.text} />}
                 {gone ? null : m.viewOnce
-                  ? <ViewOnceBody m={m} mine={mine} onOpen={() => openViewOnce(m)} press={{ onLongPress: usable ? () => toggle(m.id) : () => {}, onPressInstead: usable && sel.length ? () => toggle(m.id) : undefined }} />
+                  ? <ViewOnceBody m={m} mine={mine} onOpen={() => { if (!m.local) void openViewOnce(m); }} press={{ onLongPress: usable ? () => toggle(m.id) : () => {}, onPressInstead: usable && sel.length ? () => toggle(m.id) : undefined }} />
                   : m.attachments.map((a) => <AttachmentChip key={a.id} a={a} onLongPress={usable ? () => toggle(m.id) : () => {}} onPressInstead={usable && sel.length ? () => toggle(m.id) : undefined} />)}
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 3, marginTop: 1 }}>
                   {tools?.starred.has(m.id) && <Ionicons name="star" size={11} color={c.muted} />}
@@ -469,9 +512,10 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
                   {!!m.expiresAt && <Ionicons name="timer-outline" size={11} color={c.muted} />}
                   {!!m.editedAt && !m.deleted && <T size={11} muted>Edited</T>}
                   <T size={11} muted>{time(m.createdAt)}</T>
-                  {mine && m.audience === "customer" && <Ticks m={m} />}
+                  {mine && (m.audience === "customer" || !!m.local) && <Ticks m={m} />}
                 </View>
-                {m.status === "failed" && (
+                {m.local?.state === "failed" && <NotSent m={m} />}
+                {m.status === "failed" && !m.local && (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.danger, marginTop: 4, paddingTop: 4 }}>
                     <Text style={{ color: c.danger, fontSize: 12, flex: 1 }}>Not sent: {m.error}</Text>
                     {onRetry && <Pressable onPress={() => onRetry(m)} hitSlop={8}><Text style={{ color: c.danger, fontWeight: "700", fontSize: 12.5 }}>↻ Retry</Text></Pressable>}

@@ -7,6 +7,7 @@ import type { AppState, ResellerState, TeamState, Attachment } from "../types";
 import { shrinkPhoto } from "./media";
 import { emitOrder, type NewOrder } from "./orderAlerts";
 import { quietly, track } from "./busy";
+import { clearOutbox } from "./outbox";
 
 /** Things the app does by itself while a chat is open (mark it read): no loader for these. */
 const automatic = (type: string, p: Record<string, unknown>) =>
@@ -35,9 +36,12 @@ function realtimeOrigin() {
 
 type Toast = { id: number; text: string; kind: "ok" | "error" };
 
+export type ActOpts = { quiet?: boolean; silent?: boolean };
+
 type Ctx = {
   state: AppState | null;
-  act: (type: string, payload?: Record<string, unknown>, okText?: string) => Promise<unknown>;
+  /** opts.quiet: no loader (BusyBar) · opts.silent: no error toast (the caller shows the failure itself, e.g. a "Not sent" bubble) */
+  act: (type: string, payload?: Record<string, unknown>, okText?: string, opts?: ActOpts) => Promise<unknown>;
   refresh: () => Promise<void>;
   toast: (text: string, kind?: Toast["kind"]) => void;
   upload: (f: File) => Promise<Attachment>;
@@ -128,25 +132,27 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
 
   const act = useCallback(
     // the loader (BusyBar) stays on until the screen shows the result, not just until the server answers
-    (type: string, payload: Record<string, unknown> = {}, okText?: string) => wait(automatic(type, payload), async () => {
+    (type: string, payload: Record<string, unknown> = {}, okText?: string, opts: ActOpts = {}) => wait(!!opts.quiet || automatic(type, payload), async () => {
       let res: Response;
       try {
         res = await fetch("/api/actions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, payload }) });
       } catch {
-        toast("Can't reach the server", "error");
-        throw new Error("offline");
+        if (!opts.silent) toast("Can't reach the server", "error");
+        // "offline": the toast already said it (callers skip a second one); silent callers show the reason themselves
+        throw new Error(opts.silent ? "No connection to the server" : "offline");
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast(data.error ?? "Something went wrong", "error");
-        throw new Error(data.error);
+        if (!opts.silent) toast(data.error ?? "Something went wrong", "error");
+        throw new Error(data.error ?? "Something went wrong");
       }
       if (okText) toast(okText);
       if (type.startsWith("scheduled.")) {
         // nothing on screen waits for the whole app state here: answer now, reload it in the background
         for (const fn of scheduledListeners) fn();
         void refresh();
-      } else await refresh();
+      } else if (opts.silent) void refresh(); // instant send: the bubble is on screen already, ✓ as soon as the server has it
+      else await refresh();
       // pick up async delivery receipts shortly after sending
       setTimeout(refresh, 1800);
       return data.result;
@@ -202,6 +208,7 @@ let signingOut = false;
 
 export async function logout() {
   signingOut = true;
+  clearOutbox(); // unsent messages belong to this account only
   await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   window.location.replace("/login");
 }

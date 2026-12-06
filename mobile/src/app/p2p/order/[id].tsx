@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Linking, Platform, Pressable, ScrollView, Share, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { time } from "@/lib/format";
 import { inr, mmss, STATUS, useP2P } from "@/lib/p2p";
+import { discardItem, retryItem, sendNow, stillPending, useOutbox } from "@/lib/outbox";
 import { Button, Card, Empty, Input, KV, Pill, Sheet, T } from "@/components/ui";
 import { MerchantLine } from "@/components/P2P";
 import { MediaAttachment } from "@/components/Media";
@@ -23,17 +24,22 @@ export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
   const { upload, openFile, toast } = useStore();
-  const { order, merchant, myRole, now, run } = useP2P();
+  const { order, merchant, myRole, now, run, say } = useP2P();
   const [proof, setProof] = useState<{ uri: string; name: string; mimeType?: string; file?: Blob } | null>(null);
   const [appealOpen, setAppealOpen] = useState(false);
   const [reason, setReason] = useState("");
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const o = order(id);
-  const count = o?.messages.length ?? 0;
+  const role = o ? myRole(o) : null;
+  // instant send: my messages still on their way to the server (a "p2p:<orderId>" thread in the outbox)
+  const outKey = `p2p:${id}`;
+  const outbox = useOutbox(id ? outKey : null);
+  const pending = o && role ? stillPending(outbox, o.messages, (m) => ({ id: m.id, mine: m.from === role, text: m.text, files: (m.attachments ?? []).map((a) => a.id) })) : [];
+  // a bubble that just appeared scrolls into view too, not only the server's messages
+  const count = (o?.messages.length ?? 0) + pending.length;
   useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: false }), 50); }, [count]);
 
   if (!o) return <Empty icon="alert-circle-outline" title="Order not found" />;
-  const role = myRole(o);
   if (!role) return <Empty icon="lock-closed-outline" title="You are not part of this order" />;
   const other = merchant(role === "buyer" ? o.sellerId : o.buyerId);
   const seller = merchant(o.sellerId);
@@ -212,13 +218,37 @@ export default function OrderScreen() {
                   <T muted size={10.5} style={{ alignSelf: "flex-end" }}>{time(m.at)}</T>
                 </View>
               ))}
+            {pending.map((it) => (
+              <View key={it.tmpId} style={{ alignSelf: "flex-end", maxWidth: "82%", backgroundColor: !it.attachments.length && isBare(it.text) ? "transparent" : c.bubbleOut, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>
+                {!!it.text && <RichText text={it.text} size={14.5} />}
+                {it.attachments.map((x) => <MediaAttachment key={x.id} a={x} />)}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 3, alignSelf: "flex-end" }}>
+                  <T muted size={10.5}>{time(it.createdAt)}</T>
+                  {it.state !== "failed" && <Ionicons name={it.state === "sent" ? "checkmark" : "time-outline"} size={12} color={c.muted} />}
+                </View>
+                {/* same as NotSent in components/Thread.tsx */}
+                {it.state === "failed" && (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.danger, marginTop: 4, paddingTop: 4 }}>
+                    <T size={12} color={c.danger} style={{ flex: 1 }}>Not sent{it.error ? ` · ${it.error}` : ""}</T>
+                    <Pressable onPress={() => retryItem(outKey, it.tmpId)} hitSlop={8}><T weight="700" size={12.5} color={c.danger}>↻ Retry</T></Pressable>
+                    <Pressable onPress={() => discardItem(outKey, it.tmpId)} hitSlop={8} accessibilityLabel="Delete this message"><Ionicons name="close" size={15} color={c.danger} /></Pressable>
+                  </View>
+                )}
+              </View>
+            ))}
           </View>
         </Card>
       </ScrollView>
 
       {o.status !== "cancelled" && (
         <Composer modes={[{ id: "p2p", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
-          onSend={(_m, text, att) => run("p2p.message", { id: o.id, text, attachments: att.map((x) => x.id) })} />
+          onSend={(_m, text, att) => {
+            // instant send: the bubble shows at once and the box clears; the real send runs in the background
+            // (one after another per order) and the bubble says how it went — so nothing is awaited or thrown here
+            const orderId = o.id;
+            sendNow(outKey, { text, attachments: att }, o.messages.map((m) => m.id), () => say(orderId, text, att.map((x) => x.id)));
+            return Promise.resolve();
+          }} />
       )}
 
       <Sheet open={appealOpen} onClose={() => setAppealOpen(false)} title="Open an appeal">

@@ -7,6 +7,7 @@ import { useReseller } from "@/lib/client/store";
 import { ORDER_STATUS, REQ_STATUS, dateTime, rupees, relative } from "@/lib/format";
 import { Button, Card, Empty, Field, Modal, Pill, StatusPill, inputCls } from "@/components/ui";
 import { Composer, DisappearingPicker, MessageList, disappearLabel } from "@/components/Thread";
+import { sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 
 export default function PortalRequest({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -15,11 +16,15 @@ export default function PortalRequest({ params }: { params: Promise<{ id: string
   const r = s.requests.find((x) => x.id === id);
   const [modal, setModal] = useState<null | "decline" | "clarify">(null);
   const [reason, setReason] = useState("");
+  const outKey = `portal:${id}`;
+  const outbox = useOutbox(outKey); // before the early return: hooks run on every render
   if (!r) return <Empty icon={FileText} title="Request not found" text="It may have been reassigned to another partner." />;
 
   const mine = r.resellerId === s.reseller.id;
   const c = s.contacts.find((x) => x.id === r.contactId);
   const msgs = s.messages.filter((m) => m.requestId === r.id);
+  // my messages still on their way show at once with a clock ("in" = from me, the reseller)
+  const shown = withOutbox(outKey, outbox, msgs, { direction: "in", authorId: s.me.id, authorName: s.me.name, audience: "reseller" });
   const quote = s.quotes.find((q) => q.requestId === r.id && q.status !== "superseded");
   const orders = s.orders.filter((o) => o.requestId === r.id);
   const canRespond = mine && (r.resellerResponse === "pending" || r.resellerResponse === "clarification");
@@ -82,10 +87,15 @@ export default function PortalRequest({ params }: { params: Promise<{ id: string
             Messages with our team
             {mine && <DisappearingPicker value={r.resellerDisappearSeconds} onChange={(v) => act("portal.disappearing", { requestId: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
           </div>
-          <MessageList viewer="reseller" messages={msgs} side={(m) => (m.direction === "in" ? "right" : "left")} wallpaper={false} />
+          <MessageList viewer="reseller" messages={shown} side={(m) => (m.direction === "in" ? "right" : "left")} wallpaper={false} />
           <Composer allowViewOnce disabled={!mine ? "This request is no longer assigned to you" : undefined}
             modes={[{ id: "team", kind: "reseller", label: "Message our team", hint: "Your coordinator will reply here" }]}
-            onSend={(_m, text, att, opts) => act("portal.message", { requestId: r.id, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce })} />
+            onSend={async (_m, text, att, opts) => {
+              // the bubble shows at once and says itself if it didn't go, so the box clears right away
+              const viewOnce = opts?.viewOnce;
+              sendNow(outKey, { text, attachments: att, viewOnce, audience: "reseller" }, msgs.map((m) => m.id),
+                () => act("portal.message", { requestId: r.id, text, attachments: att.map((a) => a.id), viewOnce }, undefined, { quiet: true, silent: true }));
+            }} />
         </Card>
       </div>
 

@@ -16,6 +16,7 @@ import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
 import { CallHeaderButtons } from "@/components/calls/CallButtons";
 import { useCalls } from "@/components/calls/CallProvider";
 import { ScheduledBar, repeatPayload, scheduledE2E, scheduledToast, useScheduled } from "@/components/Scheduled";
+import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
 
 /** One personal chat (`id` = chat id, or "new" with the person found by search). */
 export default function PersonalChatScreen() {
@@ -69,6 +70,11 @@ export default function PersonalChatScreen() {
       replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e, call: m.call,
     } as Message;
   }), [chat, me?.id, me?.name, e2e.me]);
+  // the server's messages plus mine still sending — keyed by the person, so a first message (no chat yet) shows too
+  const outKey = person ? `pm:${person.id}` : null;
+  const out = useOutbox(outKey);
+  const shown = useMemo(() => withOutbox(outKey, out, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
+    [outKey, out, messages, me?.id, me?.name]);
 
   const tools = useMessageTools({
     starred, pinned: chat?.pinned, canPin: !!chat && !blocked, reload, onReply: (m) => { setEditing(null); setReplyTo(m); }, onForward: setForwarding,
@@ -99,9 +105,9 @@ export default function PersonalChatScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         {chat && !blocked && <DisappearingButton row value={chat.disappearSeconds}
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
-        {!chat && chatId && chats === null
+        {!chat && chatId && chats === null && !out.length
           ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={c.muted} /></View> /* loading, not "no messages" */
-          : <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? tools : undefined}
+          : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? tools : undefined}
               onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio") : undefined} />}
         {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         {person && (
@@ -127,11 +133,18 @@ export default function PersonalChatScreen() {
                 });
                 return;
               }
-              const sealed = await e2e.sealFor(text, attachments);
-              const id = (await act("pm.send", { ...(chat ? { chatId: chat.id } : { userId: person.id }), ...sealed, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, replyTo: replyTo?.id })) as string;
+              // instant send: the bubble shows now (plaintext, even when it goes encrypted) and the box clears; sealing and the
+              // send run in the background — a seal that fails ("Couldn't encrypt…") fails the bubble, with Retry
+              const target = chat ? { chatId: chat.id } : { userId: person.id }; // no chat yet: the server makes it (or finds it, on a second quick send)
+              const viewOnce = opts?.viewOnce;
+              const reply = replyTo?.id;
               setReplyTo(null);
-              setChatId(id);
-              await reload();
+              sendNow(`pm:${person.id}`, { text, attachments, viewOnce, replyTo: reply }, messages.map((m) => m.id), async () => {
+                const sealed = await e2e.sealFor(text, attachments);
+                const id = (await act("pm.send", { ...target, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, replyTo: reply }, undefined, { quiet: true, silent: true })) as string;
+                setChatId(id);
+                void reload(); // the server has it: ✓ now; the reload brings its copy in the background
+              });
             }}
             onSchedule={async (_m, text, attachments, sendAt, opts) => {
               const sealed = await e2e.sealFor(text, attachments);

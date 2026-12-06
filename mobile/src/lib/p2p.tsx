@@ -60,6 +60,9 @@ type Ctx = {
   isTeam: boolean;
   /** Run a p2p.* action (errors are shown as a toast and re-thrown) and reload the market. */
   run: (type: string, payload: Record<string, unknown>, okText?: string) => Promise<unknown>;
+  /** Send a chat message for the outbox (instant send): no loader, no toast — the bubble shows how it went. Throws the
+   *  reason on failure; resolves once the reloaded order has the message, so its bubble can give way. */
+  say: (orderId: string, text: string, attachments: string[]) => Promise<void>;
   reload: () => Promise<void>;
 };
 
@@ -102,6 +105,10 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     await reload();
     return r;
   }), [act, reload]);
+  const say = useCallback(async (orderId: string, text: string, attachments: string[]) => {
+    await act("p2p.message", { id: orderId, text, attachments }, undefined, { quiet: true, silent: true });
+    void reload(); // ✓ now; the server's copy comes with the reload
+  }, [act, reload]);
 
   const value = useMemo<Ctx | null>(() => {
     if (!s) return null;
@@ -109,7 +116,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     const me = merchant(s.meId);
     if (!me) return null;
     return {
-      s, now, me, merchant, run, reload,
+      s, now, me, merchant, run, say, reload,
       ad: (id) => s.ads.find((a) => a.id === id),
       order: (id) => s.orders.find((o) => o.id === id) ?? s.appeals.find((o) => o.id === id),
       myRole: (o) => (o.buyerId === s.meId ? "buyer" : o.sellerId === s.meId ? "seller" : null),
@@ -117,7 +124,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       isCustomer: me.kind === "customer",
       isTeam: me.kind === "team",
     };
-  }, [s, now, run, reload]);
+  }, [s, now, run, say, reload]);
 
   if (!value) {
     return (

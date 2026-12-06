@@ -60,7 +60,7 @@ export function quietly<T>(start: () => T): T {
 }
 
 // requests that happen by themselves (live updates, timers, autosave, files shown in a chat): no loader for these
-const BACKGROUND_GET = /^\/api\/(v1\/)?(state|p2p|people|scheduled|files\/usage|files\/[^/]+|calls(\/active)?|auth\/devices|e2e\/me)\/?$/;
+const BACKGROUND_GET = /^\/api\/(v1\/)?(state|p2p|people|scheduled|files\/usage|files\/[^/]+|calls(\/active)?|auth\/devices|e2e\/me|e2e\/keys)\/?$/;
 const HOUSEKEEPING = /^\/api\/(v1\/)?(push\/|e2e\/device|tts\/)/;
 const AUTOSAVE = /^\/api\/(v1\/)?office\/[^/]+$/; // PUT while typing: the editor shows "Saving…" itself
 

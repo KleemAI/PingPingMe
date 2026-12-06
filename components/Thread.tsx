@@ -14,6 +14,12 @@ import { MAX_MESSAGE, plain, wrapSelection } from "@/lib/chatFormat";
 import { SchedulePicker, repeatBlocked } from "./Scheduled";
 
 export function Ticks({ m }: { m: Message }) {
+  // sent from this device and not confirmed yet (instant send, lib/client/outbox)
+  if (m.local) {
+    if (m.local.state === "failed") return <AlertCircle size={13} className="text-rose-500" />;
+    if (m.local.state === "sent") return <Check size={15} className="text-[var(--muted)]" />;
+    return <Clock3 size={12} className="animate-pulse text-[var(--muted)]" aria-label="Sending" />;
+  }
   if (m.status === "queued") return <Clock3 size={12} className="text-[var(--muted)]" />;
   if (m.status === "failed") return <AlertCircle size={13} className="text-rose-500" />;
   if (m.status === "sent") return <Check size={15} className="text-[var(--muted)]" />;
@@ -347,7 +353,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
           );
         }
         if (m.audience === "internal") {
-          const usable = !!tools && !m.disappeared;
+          const usable = !!tools && !m.disappeared && !m.local; // a bubble still sending has no id on the server yet
           const selected = sel.includes(m.id);
           return (
             <Fragment key={m.id}>
@@ -379,8 +385,9 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
                     {m.editedAt && !m.deleted && <span>Edited</span>}
                     {tools?.starred.has(m.id) && <span title="Starred"><Star size={11} className="fill-current" /></span>}
                     {tools?.pinned.includes(m.id) && <span title="Pinned"><Pin size={11} /></span>}
-                    {time(m.createdAt)}
+                    {time(m.createdAt)} {m.local && <Ticks m={m} />}
                   </div>
+                  {m.local?.state === "failed" && <NotSent m={m} />}
                 </div>
               </div>
             </Fragment>
@@ -391,7 +398,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
         const bare = !m.attachments.length && !m.viewOnce && isBare(m.text); // sticker or big emoji: no bubble
         const bg = bare ? "bg-transparent !shadow-none" : isReseller && viewer === "team" && !mine ? "bg-[var(--reseller-bubble)]" : mine ? "bg-[var(--bubble-out)]" : "bg-[var(--bubble-in)]";
         const selected = sel.includes(m.id);
-        const usable = !!tools && !m.disappeared;
+        const usable = !!tools && !m.disappeared && !m.local; // a bubble still sending has no id on the server yet
         return (
           <Fragment key={m.id}>
             {newDay && <DayDivider ts={m.createdAt} />}
@@ -402,7 +409,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
               {usable && sel.length > 0 && (
                 <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${mine ? "mr-auto" : "mr-2"} ${selected ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-strong)]"}`}>{selected && <Check size={13} />}</span>
               )}
-              <div className={`relative max-w-[85%] rounded-2xl px-3 pt-1.5 pb-1 text-[14px] leading-[19px] shadow-[0_1px_2px_rgba(0,0,0,0.12)] md:max-w-[70%] ${usable && sel.length ? "[&_*]:pointer-events-none" : ""} ${tail && !bare ? (mine ? "rounded-tr-md" : "rounded-tl-md") : ""} ${bg} ${m.status === "failed" ? "ring-1 ring-rose-400" : ""} ${m.disappeared ? "opacity-60" : ""}`}>
+              <div className={`relative max-w-[85%] rounded-2xl px-3 pt-1.5 pb-1 text-[14px] leading-[19px] shadow-[0_1px_2px_rgba(0,0,0,0.12)] md:max-w-[70%] ${usable && sel.length ? "[&_*]:pointer-events-none" : ""} ${tail && !bare ? (mine ? "rounded-tr-md" : "rounded-tl-md") : ""} ${bg} ${m.status === "failed" || m.local?.state === "failed" ? "ring-1 ring-rose-400" : ""} ${m.disappeared ? "opacity-60" : ""}`}>
                 {m.disappeared && <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-300"><EyeOff size={12} /> Disappeared for everyone else · admins only (audit)</div>}
                 {usable && !sel.length && (
                   <button type="button" onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === m.id ? null : m.id); }} aria-label="Message menu" title="Reply, forward, star, pin…"
@@ -416,7 +423,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
                   {m.replyTo && <Quote m={byId.get(m.replyTo)} meId={tools?.meId} onClick={() => jump(m.replyTo!)} />}
                   {m.text && <RichText text={m.text} />}
                   {m.viewOnce
-                    ? <ViewOnceBody m={m} mine={mine} onOpen={() => openViewOnce(m)} />
+                    ? <ViewOnceBody m={m} mine={mine} onOpen={() => { if (!m.local) void openViewOnce(m); }} />
                     : m.attachments.map((a) => <AttachmentChip key={a.id} a={a} />)}
                 </>}
                 <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-[var(--muted)]">
@@ -424,9 +431,10 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
                   {tools?.starred.has(m.id) && <span title="Starred"><Star size={11} className="fill-current" /></span>}
                   {tools?.pinned.includes(m.id) && <span title="Pinned"><Pin size={11} /></span>}
                   {m.expiresAt && <span title={`Disappears ${new Date(m.expiresAt).toLocaleString()}`}><Timer size={11} /></span>}
-                  {time(m.createdAt)} {mine && m.audience === "customer" && <Ticks m={m} />}
+                  {time(m.createdAt)} {mine && (m.audience === "customer" || m.local) && <Ticks m={m} />}
                 </div>
-                {m.status === "failed" && (
+                {m.local?.state === "failed" && <NotSent m={m} />}
+                {m.status === "failed" && !m.local && (
                   <div className="mt-1 flex items-center gap-2 border-t border-rose-300/50 pt-1 text-[12px] text-rose-600 dark:text-rose-300">
                     <span className="flex-1">Not sent: {m.error}</span>
                     {onRetry && <button onClick={() => onRetry(m)} className="flex items-center gap-1 font-semibold"><RotateCw size={12} /> Retry</button>}
@@ -438,6 +446,17 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
         );
       })}
     </div>
+    </div>
+  );
+}
+
+/** A message sent from this device that the server refused or never got: try again, or drop it. */
+function NotSent({ m }: { m: Message }) {
+  return (
+    <div className="mt-1 flex items-center gap-2 border-t border-rose-300/50 pt-1 text-[12px] text-rose-600 dark:text-rose-300">
+      <span className="min-w-0 flex-1">Not sent{m.local?.error ? ` · ${m.local.error}` : ""}</span>
+      <button onClick={m.local?.retry} className="flex shrink-0 items-center gap-1 font-semibold"><RotateCw size={12} /> Retry</button>
+      <button onClick={m.local?.discard} aria-label="Delete this message" title="Delete" className="shrink-0 rounded-full p-0.5 hover:bg-rose-500/10"><X size={13} /></button>
     </div>
   );
 }

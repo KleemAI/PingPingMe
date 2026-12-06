@@ -25,6 +25,7 @@ import { CreateRequestModal, OpenCaseModal, ReminderModal } from "./forms";
 import { CallHeaderButtons } from "./calls/CallButtons";
 import { plain } from "@/lib/chatFormat";
 import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
+import { sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 
 /** Team-wide block of a customer / contact: their new messages never reach the inbox. Any team member can block or unblock. */
 export function useContactBlock() {
@@ -402,6 +403,10 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
   const ct = db.contacts.find((c) => c.id === conv.contactId)!;
   const co = db.companies.find((x) => x.id === ct.companyId);
   const messages = db.messages.filter((m) => m.conversationId === conv.id && m.audience !== "reseller");
+  // instant send: my messages still on their way show at once (same key as the request's customer tab)
+  const outKey = `conv:${conv.id}`;
+  const outbox = useOutbox(outKey);
+  const shown = withOutbox(outKey, outbox, messages, { direction: "out", authorId: meId, authorName: team!.me.name, audience: "customer" });
   const owner = db.users.find((u) => u.id === conv.assigneeId);
   const channel = { whatsapp: "WhatsApp", web: "Web chat", email: "Email" }[conv.channel];
   const blocked = !!ct.blockedAt;
@@ -465,7 +470,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
           <button onClick={() => setDetails(!details)} title="Details" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--active)]">{details ? <PanelRightClose size={19} /> : <PanelRightOpen size={19} />}</button>
         </header>
         <MessageList
-          messages={edits.apply(messages)}
+          messages={edits.apply(shown)}
           side={(m) => (m.direction === "out" ? "right" : "left")}
           onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")}
           tools={tools}
@@ -495,7 +500,11 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
             }
             // a reply to the customer can only quote what the customer can see
             const quote = replyTo && (mode === "internal" || replyTo.audience === "customer") ? replyTo.id : undefined;
-            await act("conv.send", { conversationId: conv.id, audience: mode, text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, replyTo: quote });
+            const audience = mode as Message["audience"];
+            const viewOnce = opts?.viewOnce;
+            // shows at once with a clock; the box clears now and the bubble itself says if it didn't go
+            sendNow(outKey, { text, attachments, viewOnce, replyTo: quote, audience }, messages.map((m) => m.id),
+              () => act("conv.send", { conversationId: conv.id, audience, text, attachments: attachments.map((a) => a.id), viewOnce, replyTo: quote }, undefined, { quiet: true, silent: true }));
             setReplyTo(null);
           }}
           onSchedule={(mode, text, attachments, sendAt, opts) => act("scheduled.create", { kind: "conv", targetId: conv.id, audience: mode, text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) },

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
-import { ChevronLeft, Copy, Download, ExternalLink, Gift, Mail, Paperclip, Zap, ThumbsDown, ThumbsUp, AlertTriangle, CheckCircle2, XCircle, Scale, Timer } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronLeft, Clock3, Copy, RotateCw, X, Download, ExternalLink, Gift, Mail, Paperclip, Zap, ThumbsDown, ThumbsUp, AlertTriangle, CheckCircle2, XCircle, Scale, Timer } from "lucide-react";
 import { inr, mmss, STATUS, useP2P, type Result } from "@/lib/p2p/store";
 import type { P2POrder } from "@/lib/p2p/types";
 import { AttachmentChip, Button, Card, Pill, inputCls } from "@/components/ui";
@@ -11,6 +11,7 @@ import { Composer } from "@/components/Thread";
 import { MerchantLine } from "../../_components/bits";
 import { RichText, isBare } from "@/components/RichText";
 import { ask } from "@/components/Confirm";
+import { discardItem, retryItem, sendNow, stillPending, useOutbox } from "@/lib/client/outbox";
 
 const time = (t: number) => new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 const kb = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -80,6 +81,18 @@ export default function OrderPage() {
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
+  // my chat messages still on their way (instant send): shown at once with a clock
+  const outKey = `p2p:${id}`;
+  const outbox = useOutbox(outKey);
+  // keep the newest message in view when one arrives or is sent
+  const chatRef = useRef<HTMLDivElement>(null);
+  const count = (o?.messages.length ?? 0) + outbox.length;
+  const seen = useRef(0);
+  useEffect(() => {
+    const el = chatRef.current;
+    if (el && count > seen.current) el.scrollTop = el.scrollHeight;
+    seen.current = count;
+  }, [count]);
 
   if (!o) return <p className="text-[14px]">Order not found. <Link href="/p2p/orders" className="text-[var(--accent-strong)] underline">My orders</Link></p>;
   const role = myRole(o);
@@ -88,6 +101,7 @@ export default function OrderPage() {
   const seller = merchant(o.sellerId)!;
   const left = o.expiresAt - now;
   const payTo = o.paymentMethod === "UPI" ? seller.payTo?.upi ?? seller.payTo?.bank : seller.payTo?.bank ?? seller.payTo?.upi;
+  const pending = stillPending(outbox, o.messages, (m) => ({ id: m.id, mine: m.from === role, text: m.text, files: m.attachments?.map((x) => x.id) ?? [] }));
   const run = async (p: Promise<Result>) => { const r = await p; setErr(r.ok ? "" : r.error); return r.ok; };
 
   const headline = {
@@ -270,7 +284,7 @@ export default function OrderPage() {
         {/* ---------- chat ---------- */}
         <aside aria-label="Order chat" className="glass flex min-w-0 flex-[1_1_340px] flex-col overflow-hidden rounded-[20px]">
           <div className="border-b border-[var(--border)] px-4 py-3 text-[15px] font-semibold">Chat with {other.name}</div>
-          <div className="chat-wallpaper scroll-thin flex max-h-[520px] min-h-[360px] flex-col gap-2 overflow-y-auto p-4">
+          <div ref={chatRef} className="chat-wallpaper scroll-thin flex max-h-[520px] min-h-[360px] flex-col gap-2 overflow-y-auto p-4">
             {o.messages.map((m) => {
               if (m.from === "system") return <p key={m.id} className="self-center rounded-full border border-[var(--border)] bg-[var(--panel-solid)] px-3 py-1 text-center text-[12px] text-[var(--muted)]">{m.text}</p>;
               const mine = m.from === role;
@@ -282,11 +296,32 @@ export default function OrderPage() {
                 </div>
               );
             })}
+            {pending.map((it) => (
+              <div key={it.tmpId} className={`max-w-[80%] self-end rounded-2xl bg-[var(--bubble-out)] px-3 py-1.5 text-[14px] shadow-sm ${it.state === "sending" ? "opacity-80" : ""}`}>
+                {it.text && <RichText text={it.text} />}
+                {it.attachments.map((x) => <AttachmentChip key={x.id} a={x} />)}
+                <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-[var(--muted)]">
+                  {time(it.createdAt)}
+                  {it.state === "sending" && <Clock3 size={12} className="animate-pulse" aria-label="Sending" />}
+                  {it.state === "sent" && <Check size={14} />}
+                </div>
+                {it.state === "failed" && (
+                  <div className="mt-1 flex items-center gap-2 border-t border-rose-300/50 pt-1 text-[12px] text-rose-600 dark:text-rose-300">
+                    <span className="min-w-0 flex-1">Not sent{it.error ? ` · ${it.error}` : ""}</span>
+                    <button onClick={() => retryItem(outKey, it.tmpId)} className="flex shrink-0 items-center gap-1 font-semibold"><RotateCw size={12} /> Retry</button>
+                    <button onClick={() => discardItem(outKey, it.tmpId)} aria-label="Delete this message" title="Delete" className="shrink-0 rounded-full p-0.5 hover:bg-rose-500/10"><X size={13} /></button>
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
           {o.status === "cancelled"
             ? <p className="border-t border-[var(--border)] px-4 py-3 text-center text-[13px] text-[var(--muted)]">This order was cancelled.</p>
             : <Composer modes={[{ id: "p2p", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
-                onSend={async (_m, text, att) => { const r = await p2p.send(o.id, text, att.map((x) => x.id)); if (!r.ok) { setErr(r.error); throw new Error(r.error); } }} />}
+                onSend={async (_m, text, att) => {
+                  // the bubble shows at once and says itself if it didn't go, so the box clears right away
+                  sendNow(outKey, { text, attachments: att }, o.messages.map((m) => m.id), () => p2p.send(o.id, text, att.map((x) => x.id)));
+                }} />}
         </aside>
       </div>
     </div>

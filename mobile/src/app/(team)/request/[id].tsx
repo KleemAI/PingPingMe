@@ -12,6 +12,7 @@ import { ScrollPad } from "@/components/ScrollPad";
 import { Composer, MessageList, DisappearingButton, disappearLabel } from "@/components/Thread";
 import { OrderCard } from "@/components/OrderCard";
 import { OpenCaseSheet, PRIOS, ReasonSheet, ReminderSheet } from "@/components/forms";
+import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
 
 const STEPS: Request["status"][] = ["new", "assigned", "accepted", "quoting", "approved", "fulfilment", "completed"];
 type Tab = "details" | "reseller" | "customer" | "deal";
@@ -19,11 +20,17 @@ type Tab = "details" | "reseller" | "customer" | "deal";
 export default function RequestWorkspace() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
-  const { db, act, now } = useTeam();
+  const { db, act, now, me } = useTeam();
   const headerHeight = useHeaderHeight();
   const [tab, setTab] = useState<Tab>("details");
   const [sheet, setSheet] = useState<null | "assign" | "reminder" | "case" | "cancel" | "feedback">(null);
   const r = db.requests.find((x) => x.id === id);
+  // instant send on both tabs: the bubble shows at once with a clock, the real send runs in the background. The customer
+  // tab shares its key with the team inbox, so a reply still sending shows in both places
+  const resKey = r ? `req:${r.id}` : null;
+  const custKey = r?.conversationId ? `conv:${r.conversationId}` : null;
+  const resOutbox = useOutbox(resKey);
+  const custOutbox = useOutbox(custKey);
   if (!r) return <Empty icon="clipboard-outline" title="Request not found" />;
 
   const ct = db.contacts.find((x) => x.id === r.contactId)!;
@@ -35,6 +42,9 @@ export default function RequestWorkspace() {
   const log = db.activity.filter((a) => a.entity === "request" && a.entityId === r.id).sort((a, b) => b.at - a.at);
   const resMsgs = db.messages.filter((m) => m.requestId === r.id && (m.audience === "reseller" || (m.audience === "internal" && !m.conversationId)));
   const custMsgs = db.messages.filter((m) => !!r.conversationId && m.conversationId === r.conversationId && m.audience !== "reseller");
+  const mineAs = { direction: "out" as const, authorId: me?.id, authorName: me?.name ?? "You" };
+  const resShown = withOutbox(resKey, resOutbox, resMsgs, { ...mineAs, audience: "reseller" });
+  const custShown = withOutbox(custKey, custOutbox, custMsgs, { ...mineAs, audience: "customer" });
   const closed = r.status === "completed" || r.status === "cancelled";
   const od = resellerOverdue(r, now);
   const stepIdx = STEPS.indexOf(r.status);
@@ -70,19 +80,32 @@ export default function RequestWorkspace() {
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 56}>
           {res && <DisappearingButton row value={r.resellerDisappearSeconds}
             onChange={(v) => act("request.disappearing", { id: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
-          <MessageList messages={resMsgs} side={(m) => (m.direction === "out" ? "right" : "left")} wallpaper={false} />
+          <MessageList messages={resShown} side={(m) => (m.direction === "out" ? "right" : "left")} wallpaper={false} />
           <Composer allowViewOnce disabled={closed ? "Request is closed" : undefined} savedReplies={db.savedReplies}
             modes={[...(res ? [{ id: "reseller", kind: "reseller" as const, label: `Message ${res.name}`, hint: "reseller only" }] : []), { id: "internal", kind: "internal", label: "Internal note", hint: "team only" }]}
-            onSend={(mode, text, att, opts) => act("request.send", { id: r.id, audience: mode, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce })} />
+            onSend={async (mode, text, att, opts) => {
+              // not awaited: the box clears now, the bubble shows how it went
+              const audience = mode === "internal" ? "internal" : "reseller";
+              const viewOnce = opts?.viewOnce;
+              // request.send files an internal note on the linked customer conversation (when there is one): the bubble
+              // waits there (customer tab, inbox), where the note will show up
+              const toCust = audience === "internal" && !!custKey;
+              sendNow(toCust ? custKey! : resKey!, { text, attachments: att, viewOnce, audience }, (toCust ? custMsgs : resMsgs).map((m) => m.id),
+                () => act("request.send", { id: r.id, audience, text, attachments: att.map((a) => a.id), viewOnce }, undefined, { quiet: true, silent: true }));
+            }} />
         </KeyboardAvoidingView>
       )}
 
       {tab === "customer" && (conv ? (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 56}>
-          <MessageList messages={custMsgs} side={(m) => (m.direction === "out" ? "right" : "left")} onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} />
+          <MessageList messages={custShown} side={(m) => (m.direction === "out" ? "right" : "left")} onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} />
           <Composer savedReplies={db.savedReplies}
             modes={[{ id: "customer", kind: "customer", label: `Reply to ${ct.name.split(" ")[0]}`, hint: "reseller never sees this" }, { id: "internal", kind: "internal", label: "Internal note", hint: "team only" }]}
-            onSend={(mode, text, att) => act("conv.send", { conversationId: conv.id, audience: mode, text, attachments: att.map((a) => a.id) })} />
+            onSend={async (mode, text, att) => {
+              const audience = mode === "internal" ? "internal" : "customer";
+              sendNow(custKey!, { text, attachments: att, audience }, custMsgs.map((m) => m.id),
+                () => act("conv.send", { conversationId: conv.id, audience, text, attachments: att.map((a) => a.id) }, undefined, { quiet: true, silent: true }));
+            }} />
         </KeyboardAvoidingView>
       ) : <Empty icon="chatbubble-outline" title="No linked conversation" />)}
 

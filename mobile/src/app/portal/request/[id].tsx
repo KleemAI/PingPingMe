@@ -11,6 +11,7 @@ import { Button, Card, Empty, Input, Pill, StatusPill, T } from "@/components/ui
 import { ScrollPad } from "@/components/ScrollPad";
 import { Composer, MessageList, DisappearingButton, disappearLabel } from "@/components/Thread";
 import { ReasonSheet } from "@/components/forms";
+import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
 
 export default function PortalRequest() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -20,11 +21,16 @@ export default function PortalRequest() {
   const [tab, setTab] = useState<"job" | "chat">("job");
   const [sheet, setSheet] = useState<null | "decline" | "clarify">(null);
   const r = rs.requests.find((x) => x.id === id);
+  // instant send: the bubble shows at once with a clock, the real send runs in the background
+  const outKey = r ? `portal:${r.id}` : null;
+  const outbox = useOutbox(outKey);
   if (!r) return <Empty icon="clipboard-outline" title="Request not found" text="It may have been reassigned." />;
 
   const mine = r.resellerId === rs.reseller.id;
   const ct = rs.contacts.find((x) => x.id === r.contactId);
   const msgs = rs.messages.filter((m) => m.requestId === r.id);
+  // my messages are "in" here (they come in to the team); the tab count includes the ones still sending
+  const shown = withOutbox(outKey, outbox, msgs, { direction: "in", authorId: rs.me.id, authorName: rs.me.name, audience: "reseller" });
   const quote = rs.quotes.find((q) => q.requestId === r.id && q.status !== "superseded");
   const orders = rs.orders.filter((o) => o.requestId === r.id);
   const canRespond = mine && (r.resellerResponse === "pending" || r.resellerResponse === "clarification");
@@ -34,7 +40,7 @@ export default function PortalRequest() {
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: r.ref }} />
       <View style={{ flexDirection: "row", backgroundColor: c.header, borderBottomWidth: 1, borderColor: c.border }}>
-        {([["job", "Job", "briefcase-outline"], ["chat", `Messages (${msgs.length})`, "chatbubbles-outline"]] as const).map(([k, l, ic]) => (
+        {([["job", "Job", "briefcase-outline"], ["chat", `Messages (${shown.length})`, "chatbubbles-outline"]] as const).map(([k, l, ic]) => (
           <Pressable key={k} onPress={() => setTab(k)} style={{ flex: 1, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, paddingVertical: 12, borderBottomWidth: 2, borderColor: tab === k ? c.reseller : "transparent" }}>
             <Ionicons name={ic} size={17} color={tab === k ? c.reseller : c.muted} />
             <T weight={tab === k ? "600" : "400"} color={tab === k ? c.reseller : c.muted}>{l}</T>
@@ -46,9 +52,14 @@ export default function PortalRequest() {
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 48}>
           {mine && <DisappearingButton row value={r.resellerDisappearSeconds}
             onChange={(v) => act("portal.disappearing", { requestId: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
-          <MessageList viewer="reseller" wallpaper={false} messages={msgs} side={(m) => (m.direction === "in" ? "right" : "left")} />
+          <MessageList viewer="reseller" wallpaper={false} messages={shown} side={(m) => (m.direction === "in" ? "right" : "left")} />
           <Composer allowViewOnce disabled={!mine ? "No longer assigned to you" : undefined} modes={[{ id: "team", kind: "reseller", label: "Message our team", hint: "your coordinator replies here" }]}
-            onSend={(_m, text, att, opts) => act("portal.message", { requestId: r.id, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce })} />
+            onSend={async (_m, text, att, opts) => {
+              // not awaited: the box clears now, the bubble shows how it went
+              const viewOnce = opts?.viewOnce;
+              sendNow(outKey!, { text, attachments: att, viewOnce, audience: "reseller" }, msgs.map((m) => m.id),
+                () => act("portal.message", { requestId: r.id, text, attachments: att.map((a) => a.id), viewOnce }, undefined, { quiet: true, silent: true }));
+            }} />
         </KeyboardAvoidingView>
       ) : (
         <ScrollPad>

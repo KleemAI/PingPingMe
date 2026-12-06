@@ -16,6 +16,7 @@ import { fuzzyScore } from "@/lib/fuzzy";
 import { E2E_GROUP_LIMIT, LOCKED_TEXT, convertForForward, filesOf, openMessage, sealTo, useE2E } from "@/lib/client/e2e";
 import type { MyDevice } from "@/lib/e2eCore";
 import { ask } from "@/components/Confirm";
+import { sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 import { CallHeaderButtons, GroupCallBanner } from "./calls/CallButtons";
 import { useCalls } from "./calls/CallProvider";
 import { callLogText } from "@/lib/client/calls/format";
@@ -408,6 +409,11 @@ export default function People() {
     }
     return [];
   }, [chat, me?.id, me?.name, e2e.me]);
+  // the server's messages plus mine still sending — keyed by the person, so a first message (no chat yet) shows too
+  const pmKey = open?.kind === "pm" ? `pm:${open.person.id}` : null;
+  const pmOut = useOutbox(pmKey);
+  const shown = useMemo(() => withOutbox(pmKey, pmOut, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
+    [pmKey, pmOut, messages, me?.id, me?.name]);
 
   const sendPm = async (text: string, attachments: Attachment[], viewOnce?: boolean) => {
     if (open?.kind !== "pm") return;
@@ -422,12 +428,19 @@ export default function People() {
       });
       return;
     }
-    const target = chat ? { chatId: chat.id } : { userId: open.person.id };
-    const sealed = await sealFor(e2e, text, attachments);
-    const id = (await act("pm.send", { ...target, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, replyTo: replyTo?.id })) as string;
+    // instant send: the bubble shows now (plaintext, even when it goes encrypted) and the box clears; sealing and the
+    // send run in the background — a seal that fails ("Couldn't encrypt…") fails the bubble, with Retry
+    const personId = open.person.id;
+    const target = chat ? { chatId: chat.id } : { userId: personId }; // no chat yet: the server makes it (or finds it, on a second quick send)
+    const reply = replyTo?.id;
     setReplyTo(null);
-    setOpen((o) => (o?.kind === "pm" ? { ...o, chatId: id } : o));
-    await reload();
+    sendNow(`pm:${personId}`, { text, attachments, viewOnce, replyTo: reply }, messages.map((m) => m.id), async () => {
+      const sealed = await sealFor(e2e, text, attachments);
+      const id = (await act("pm.send", { ...target, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, replyTo: reply }, undefined, { quiet: true, silent: true })) as string;
+      // only if that chat is still the open one (you may have moved on while it was sending)
+      setOpen((o) => (o?.kind === "pm" && o.person.id === personId ? { ...o, chatId: id } : o));
+      void reload(); // the server has it: ✓ now; the reload brings its copy in the background
+    });
   };
   const openKey = open?.kind === "pm" ? `pm:${open.person.id}` : open?.kind === "group" ? `g:${open.id}` : "";
   useEffect(() => { setReplyTo(null); setEditing(null); }, [openKey]);
@@ -559,7 +572,7 @@ export default function People() {
               </div>
               {chatOptions.picker}
             </header>
-            <MessageList messages={pmEdits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
+            <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
               onCallClick={calls.available ? (m) => {
                 if (!m.call || !pmPerson) return;
                 if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }
@@ -669,7 +682,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
   communities?: Community[]; groups?: GroupChat[]; onOpenGroup?: (id: string) => void;
   starred?: Set<string>;
 }) {
-  const { act, toast } = useStore();
+  const { state, act, toast } = useStore();
   const calls = useCalls();
   const { refreshActive } = calls;
   const [replyTo, setReplyTo] = useState<Message | null>(null);
@@ -705,6 +718,12 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
     attachments: m.e2e ? filesOf(m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
     opened: m.opened, system: m.system, replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
   } as Message)), [group, meId, e2e.me]);
+  // plus mine still sending (lastLine above stays on the server's list: a temporary bubble isn't a new line from the server)
+  const outKey = `group:${group.id}`;
+  const out = useOutbox(outKey);
+  const meName = (state as { me?: { name?: string } } | null)?.me?.name ?? "You";
+  const shown = useMemo(() => withOutbox(outKey, out, messages, { direction: "out", authorId: meId, authorName: meName, audience: "customer" }),
+    [outKey, out, messages, meId, meName]);
   // ⋮: Pin chat / Add to folder… (yours only)
   const [opts, setOpts] = useState(false);
   const optRef = useClickAway<HTMLDivElement>(opts, () => setOpts(false));
@@ -739,7 +758,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
         {chatOptions.picker}
       </header>
       <GroupCallBanner groupId={group.id} />
-      <MessageList messages={edits.apply(messages)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
+      <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
         onCallClick={liveCall ? () => { void calls.joinGroup(liveCall.id); } : undefined} />
       {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={schedTools.textOf} onSave={schedTools.onSave} />}
       <Composer
@@ -767,11 +786,15 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
             });
             return;
           }
-          const sealed = await sealFor(e2e, text, attachments);
-          // plain: this app knows the message isn't encrypted (the server turns away plain text from old apps in bigger groups)
-          await act("group.send", { groupId: group.id, ...sealed, plain: "text" in sealed || undefined, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, replyTo: replyTo?.id });
+          // instant send: the bubble shows now (plaintext) and the box clears; sealing and the send run in the background
+          const groupId = group.id, viewOnce = opts?.viewOnce, reply = replyTo?.id;
           setReplyTo(null);
-          await reload();
+          sendNow(outKey, { text, attachments, viewOnce, replyTo: reply }, messages.map((m) => m.id), async () => {
+            const sealed = await sealFor(e2e, text, attachments);
+            // plain: this app knows the message isn't encrypted (the server turns away plain text from old apps in bigger groups)
+            await act("group.send", { groupId, ...sealed, plain: "text" in sealed || undefined, attachments: attachments.map((a) => a.id), viewOnce, replyTo: reply }, undefined, { quiet: true, silent: true });
+            void reload();
+          });
         }}
       />
       {forwarding && meId && <ForwardDialog msgs={forwarding} meId={meId} onClose={() => setForwarding(null)} />}
