@@ -106,10 +106,15 @@ export class GroupsService implements OnModuleInit {
   async list(user: User, deviceId?: string): Promise<GroupChat[]> {
     if (!canChat(user)) return [];
     const em = this.uow.manager;
-    const mine = await em.find(GroupMemberEntity, { where: { userId: user.id } });
+    // your memberships and their groups at once (each round trip to the database can be ~250 ms)
+    const [mine, groups] = await Promise.all([
+      em.find(GroupMemberEntity, { where: { userId: user.id } }),
+      em.createQueryBuilder(GroupChatEntity, "g")
+        .where("g.id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = :u)", { u: user.id })
+        .orderBy("g.lastMessageAt", "DESC").getMany(),
+    ]);
     if (!mine.length) return [];
     const ids = mine.map((m) => m.groupId);
-    const groups = await em.find(GroupChatEntity, { where: { id: In(ids) }, order: { lastMessageAt: "DESC" } });
     const count = await memberCounts(em, groups);
     const large = ids.filter((id) => (count.get(id) ?? 0) > E2E_GROUP_LIMIT);
     const small = ids.filter((id) => (count.get(id) ?? 0) <= E2E_GROUP_LIMIT);
@@ -122,7 +127,8 @@ export class GroupsService implements OnModuleInit {
     const msgWhere = `m.group_id = me.group_id AND m.created_at >= me.joined_at AND (m.expires_at IS NULL OR m.expires_at > now())
         AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.user_id = $1::text AND h.message_id = m.id)
         AND NOT EXISTS (SELECT 1 FROM chat_prefs cp WHERE cp.user_id = $1::text AND cp.kind = 'group' AND cp.chat_id = m.group_id AND cp.cleared_at >= m.created_at)`;
-    const [members, messages, unread] = await Promise.all([
+    const communityIds = [...new Set(groups.map((g) => g.communityId).filter((x): x is string => !!x))];
+    const [members, messages, unread, communities] = await Promise.all([
       em.query(
         `SELECT group_id, user_id, role, joined_at FROM group_members WHERE group_id = ANY($1)
          UNION ALL
@@ -146,6 +152,7 @@ export class GroupsService implements OnModuleInit {
              SELECT 1 FROM group_messages m WHERE ${msgWhere}
                 AND NOT m.system AND m.author_id <> $1 AND m.created_at > coalesce(me.read_at, me.joined_at) LIMIT ${UNREAD_CAP}) x) AS n
            FROM group_members me WHERE me.user_id = $1`, [user.id]) as Promise<{ group_id: string; n: string }[]>,
+      communityIds.length ? em.find(CommunityEntity, { where: { id: In(communityIds) } }) : Promise.resolve([] as CommunityEntity[]),
     ]);
     const unreadOf = new Map(unread.map((u) => [u.group_id, Number(u.n)]));
     const authorIds = [...new Set([...members.map((m) => m.user_id), ...messages.map((m) => m.author_id)])];
@@ -158,8 +165,6 @@ export class GroupsService implements OnModuleInit {
       return out;
     };
     const membersOf = byGroup(members), messagesOf = byGroup(messages);
-    const communityIds = [...new Set(groups.map((g) => g.communityId).filter((x): x is string => !!x))];
-    const communities = communityIds.length ? await em.find(CommunityEntity, { where: { id: In(communityIds) } }) : [];
     return groups.map((g) => {
       const community = communities.find((c) => c.id === g.communityId);
       const me = mine.find((m) => m.groupId === g.id)!;

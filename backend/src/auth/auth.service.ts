@@ -185,9 +185,12 @@ export class AuthService {
     }
     // tokens from before linked devices have no session → sign in once more
     if (!payload.sid) throw unauthorized("Please sign in again");
-    const session = await this.uow.manager.findOne(SessionEntity, { where: { id: payload.sid } });
+    // both at once: every request (and socket) pays this, and each database round trip can be ~250 ms
+    const [session, row] = await Promise.all([
+      this.uow.manager.findOne(SessionEntity, { where: { id: payload.sid } }),
+      this.uow.manager.findOne(UserEntity, { where: { id: payload.sub } }),
+    ]);
     if (!session || session.userId !== payload.sub || session.revokedAt) throw unauthorized("This device was signed out — please sign in again");
-    const row = await this.uow.manager.findOne(UserEntity, { where: { id: payload.sub } });
     if (!row || !row.active) throw unauthorized("Account disabled");
     if (env.emailVerification && row.role === "customer" && !row.emailVerified) throw unauthorized("Please confirm your email first — sign in again to get a code");
     await this.assertResellerActive(row);

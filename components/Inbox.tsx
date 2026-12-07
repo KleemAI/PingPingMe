@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
-import { ForwardDialog, GroupView, NewGroup, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
+import { ForwardDialog, GroupView, NewGroup, PersonalChatView, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
 import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { useE2E } from "@/lib/client/e2e";
@@ -100,7 +100,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
 
   const active = convs.find((c) => c.id === activeId) ?? null;
   // group chats live in the Customer inbox too (customers and the team together)
-  const { chats: personal, groups, communities, starred, reload: reloadGroups } = usePersonalChats();
+  const { chats: personal, groups, communities, starred, blocked: blockedPeople, reload: reloadGroups } = usePersonalChats();
   const { me: myDevice } = useE2E(me.id, []); // to show the last line of encrypted group messages
   const [newGroup, setNewGroup] = useState(false);
   const [newCommunity, setNewCommunity] = useState(false);
@@ -115,13 +115,18 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const localOnly = !term.text || stype === "all" || stype === "business" || unavailable;
   const openHit = (h: SearchHit) => {
     const t = h.target;
-    if (t.kind === "pm" || t.kind === "person") router.push(`/people?u=${t.userId}&name=${encodeURIComponent(t.name ?? h.title)}&role=${t.role ?? "customer"}`);
+    // a personal chat you already have opens here, beside this list; a new one starts on the Chats page
+    const existing = (t.kind === "pm" || t.kind === "person") && kind === "customer" ? personal?.find((pc) => pc.with.id === t.userId) : undefined;
+    if (existing) { setQ(""); selectPm(existing.with.id); }
+    else if (t.kind === "pm" || t.kind === "person") router.push(`/people?u=${t.userId}&name=${encodeURIComponent(t.name ?? h.title)}&role=${t.role ?? "customer"}`);
     else if (t.kind === "community") router.push(`/people?cm=${t.communityId}`);
     else if (t.kind === "group") { if (kind === "customer") { setQ(""); selectGroup(t.groupId); } else router.push(`/inbox/customer?g=${t.groupId}`); }
     else if (t.kind === "conv") { if (t.inbox === kind) { setQ(""); select(t.conversationId); } else router.push(`/inbox/${t.inbox}?c=${t.conversationId}`); }
     else if (t.kind === "p2p") router.push(`/p2p/order/${t.orderId}`);
   };
   const activeGroup = kind === "customer" ? groups.find((g) => g.id === params.get("g")) ?? null : null;
+  // a personal chat opened here (?p=<their user id>), like a group: the inbox list stays beside it
+  const activePm = kind === "customer" && !activeGroup ? personal?.find((pc) => pc.with.id === params.get("p")) ?? null : null;
   // member names: in a large group only the listed page (admins + first 200) is matched
   const shownGroups = kind !== "customer" || (term.text && stype === "business") ? [] : groups.filter((g) => term.text
     ? fuzzyScore(term.text, g.name) >= 0.55 || g.members.some((m) => fuzzyScore(term.text, m.name) >= 0.6)
@@ -167,12 +172,13 @@ export default function Inbox({ kind }: { kind: ContactType }) {
     const sp = new URLSearchParams(params.toString());
     sp.delete("c");
     if (id) sp.set("g", id); else sp.delete("g");
+    sp.delete("p");
     router.replace(`?${sp.toString()}`, { scroll: false });
   };
   // if the contact was reclassified, follow it to the other inbox
   const moved = !active && activeId ? db.conversations.find((c) => c.id === activeId) : null;
 
-  useClearUnreadMark(ix, active ? { kind: "conv", id: active.id } : activeGroup ? { kind: "group", id: activeGroup.id } : null);
+  useClearUnreadMark(ix, active ? { kind: "conv", id: active.id } : activeGroup ? { kind: "group", id: activeGroup.id } : activePm ? { kind: "pm", id: activePm.id } : null);
   useEffect(() => {
     if (active?.unread) act("conv.read", { id: active.id }).catch(() => {});
   }, [active?.id, active?.unread]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -182,6 +188,14 @@ export default function Inbox({ kind }: { kind: ContactType }) {
     if (id) sp.set("c", id); else sp.delete("c");
     sp.delete("filter");
     sp.delete("g");
+    sp.delete("p");
+    router.replace(`?${sp.toString()}`, { scroll: false });
+  };
+  const selectPm = (userId: string | null) => {
+    const sp = new URLSearchParams(params.toString());
+    sp.delete("c");
+    sp.delete("g");
+    if (userId) sp.set("p", userId); else sp.delete("p");
     router.replace(`?${sp.toString()}`, { scroll: false });
   };
 
@@ -205,7 +219,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   return (
     <div className="flex h-full min-h-0">
       {/* list */}
-      <section className={`${active || activeGroup ? "hidden md:flex" : "flex"} glass-bar w-full flex-col border-r border-[var(--border)] md:w-[340px] md:shrink-0 xl:w-[380px]`}>
+      <section className={`${active || activeGroup || activePm ? "hidden md:flex" : "flex"} glass-bar w-full flex-col border-r border-[var(--border)] md:w-[340px] md:shrink-0 xl:w-[380px]`}>
         <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
           <div>
             <h1 className="text-[20px] font-bold">{kind === "customer" ? "Customer inbox" : "Business inbox"}</h1>
@@ -247,10 +261,9 @@ export default function Inbox({ kind }: { kind: ContactType }) {
             if (row.kind === "pm") {
               const pc = row.pc;
               const last = pc.messages.at(-1);
-              const open = () => router.push(`/people?u=${encodeURIComponent(pc.with.id)}&name=${encodeURIComponent(pc.with.name)}&role=${pc.with.role}`);
               return (
                 <li key={pc.id} className="group relative">
-                  <button onClick={open} onContextMenu={onMenu(row)} className="flex w-full items-center gap-3 px-3 text-left transition hover:bg-[var(--hover)]">
+                  <button onClick={() => selectPm(pc.with.id)} onContextMenu={onMenu(row)} className={`flex w-full items-center gap-3 px-3 text-left transition ${pc.id === activePm?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
                     <Avatar name={pc.with.name} size={46} />
                     <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                       <div className="flex items-baseline justify-between gap-2">
@@ -365,6 +378,10 @@ export default function Inbox({ kind }: { kind: ContactType }) {
       {activeGroup ? (
         <section className="flex min-w-0 flex-1 flex-col">
           <GroupView key={activeGroup.id} group={activeGroup} meId={me.id} onBack={() => selectGroup(null)} reload={reloadGroups} communities={communities} groups={groups} starred={starred} onOpenGroup={selectGroup} />
+        </section>
+      ) : activePm ? (
+        <section className="flex min-w-0 flex-1 flex-col">
+          <PersonalChatView key={activePm.with.id} person={activePm.with} chatId={activePm.id} chats={personal} blocked={blockedPeople} starred={starred} reload={reloadGroups} onBack={() => selectPm(null)} />
         </section>
       ) : active ? (
         <Chat key={active.id} conv={active} onBack={() => select(null)} details={details} setDetails={setDetails} meId={me.id} starred={starred} reloadStars={reloadGroups} />

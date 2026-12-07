@@ -12,6 +12,7 @@ import { CallLogRow } from "./calls/CallButtons";
 import { EmojiPanel, FormatBar, RichText, isBare } from "./RichText";
 import { MAX_MESSAGE, plain, wrapSelection } from "@/lib/chatFormat";
 import { SchedulePicker, repeatBlocked } from "./Scheduled";
+import { useTypingSender, type TypingChat } from "@/lib/client/typing";
 
 export function Ticks({ m }: { m: Message }) {
   // sent from this device and not confirmed yet (instant send, lib/client/outbox)
@@ -488,7 +489,7 @@ const MODE_STYLE = {
 };
 
 /** Composer that makes the recipient explicit BEFORE sending (brief: communication clarity). */
-export function Composer({ modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledClick, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit }: {
+export function Composer({ modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledClick, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
   modes: ComposerMode[];
   onSend: (modeId: string, text: string, attachments: Attachment[], opts?: { viewOnce?: boolean }) => Promise<unknown>;
   /** "Schedule send": shows a clock button next to Send (right-click Send works too); the server sends it at `sendAt` */
@@ -508,10 +509,13 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   /** the message being edited: its text is put in the box; sending saves the change (onSend gets the new text, no files) */
   editing?: Message | null;
   onCancelEdit?: () => void;
+  /** this chat, so the others see "typing…" while you write (personal chats and groups) */
+  typing?: TypingChat | null;
 }) {
   const { upload, toast } = useStore();
   const [modeId, setModeId] = useState(modes[0].id);
   const [text, setText] = useState("");
+  useTypingSender(typing, text, !editing && !disabled);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [showSaved, setShowSaved] = useState(false);

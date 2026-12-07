@@ -17,6 +17,7 @@ import { CallHeaderButtons, GroupCallBanner } from "@/components/calls/CallButto
 import { useCalls } from "@/components/calls/CallProvider";
 import { ScheduledBar, repeatPayload, scheduledE2E, scheduledToast, useScheduled } from "@/components/Scheduled";
 import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
+import { typingText, useTyping } from "@/lib/typing";
 
 /** A group chat. Tap the title for group info (members, add / remove, admins, rename, leave). */
 export default function GroupChatScreen() {
@@ -62,6 +63,9 @@ export default function GroupChatScreen() {
   const out = useOutbox(outKey);
   const shown = useMemo(() => withOutbox(outKey, out, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
     [outKey, out, messages, me?.id, me?.name]);
+  // "Arjun is typing…" under the name (not in large groups: the server doesn't relay it there)
+  const typingChat = useMemo(() => (group && !large ? { kind: "group" as const, id: group.id } : null), [group?.id, large]); // eslint-disable-line react-hooks/exhaustive-deps
+  const typing = typingText(useTyping(typingChat), true);
 
   if (!group) return (
     <View style={{ flex: 1 }}>
@@ -86,7 +90,7 @@ export default function GroupChatScreen() {
             <Avatar name={group.name} size={36} icon={group.announcement ? "megaphone" : "people"} />
             <View style={{ flexShrink: 1 }}>
               <T weight="600" numberOfLines={1}>{group.name}</T>
-              <T size={12} muted numberOfLines={1}>{e2e.enabled ? "🔒 " : ""}{group.communityName ? `${group.communityName} · ` : ""}{large ? `${membersLabel(group)} · ${LARGE_GROUP_TEXT}` : group.announcement ? membersLabel(group) : group.members.map((m) => (m.id === me?.id ? "You" : m.name.split(" ")[0])).join(", ")}</T>
+              {typing ? <T size={12} weight="600" color={c.accent} numberOfLines={1}>{typing}</T> : <T size={12} muted numberOfLines={1}>{e2e.enabled ? "🔒 " : ""}{group.communityName ? `${group.communityName} · ` : ""}{large ? `${membersLabel(group)} · ${LARGE_GROUP_TEXT}` : group.announcement ? membersLabel(group) : group.members.map((m) => (m.id === me?.id ? "You" : m.name.split(" ")[0])).join(", ")}</T>}
             </View>
           </Pressable>
         ),
@@ -117,6 +121,7 @@ export default function GroupChatScreen() {
           onCancelReply={() => setReplyTo(null)}
           editing={editing}
           onCancelEdit={() => setEditing(null)}
+          typing={typingChat}
           disabled={group.canSend === false ? "Only community admins can send messages" : undefined}
           encrypt={e2e.enabled}
           modes={[{ id: "group", kind: "customer", label: "Message", hint: large ? LARGE_GROUP_TEXT : e2e.enabled ? `🔒 End-to-end encrypted — only members of ${group.name} can read it` : `Everyone in ${group.name} sees this` }]}

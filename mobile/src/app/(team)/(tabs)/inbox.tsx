@@ -18,6 +18,7 @@ import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatLi
 import { ChatActions, FolderTabs, RowMarks, SelectedTick, useChatPrefs, useFolderTab, type MenuChat } from "@/components/ChatFolders";
 import { confirm } from "@/components/Confirm";
 import type { Contact, Person } from "@/lib/types";
+import { ListSkeleton } from "@/components/Skeleton";
 
 type F = "open" | "mine" | "unassigned" | "unread" | "unanswered" | "waiting_customer" | "waiting_reseller" | "resolved" | "failed" | "all" | "blocked";
 
@@ -63,6 +64,9 @@ export default function Inbox() {
   const fresh = useMemo(() => newChatCandidates(db, kind, term), [db, kind, term]);
   // group chats live in the Customer inbox too (customers and the team together)
   const { chats: personal, groups, reload } = usePersonalChats();
+  // offline / a failed request: stop waiting for them after a while and show what we have
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setGaveUp(true), 8000); return () => clearTimeout(t); }, []);
   const { me: myDev } = useE2E(me.id, []); // last line of encrypted groups
   // search filter chips: All · Business · Personal · Groups · Community · P2P
   const [stype, setStype] = useState<SearchType>("all");
@@ -165,7 +169,9 @@ export default function Inbox() {
         <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />
         <Chips items={chips} value={filter} onChange={setFilter} />
       </>}
-      {serverOnly ? (
+      {/* personal chats and groups (another request) are still on the way: rows, not a list that's missing its newest
+          chats and then reshuffles when they arrive */}
+      {kind === "customer" && personal === null && !gaveUp && !term.text ? <ListSkeleton style={{ marginTop: 6 }} /> : serverOnly ? (
         <FlatList data={hitRows(hits ?? [])} keyExtractor={(r) => r.key} keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<SearchEmpty searching={searching || !hits} />} renderItem={({ item }) => <HitRowView row={item} />} />
       ) : (

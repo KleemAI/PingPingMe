@@ -1,5 +1,5 @@
 import { Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
-import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketServer } from "@nestjs/websockets";
+import { ConnectedSocket, MessageBody, OnGatewayConnection, OnGatewayDisconnect, SubscribeMessage, WebSocketGateway, WebSocketServer } from "@nestjs/websockets";
 import type { Server, Socket } from "socket.io";
 import type { Subscription } from "rxjs";
 import { AuthService } from "../auth/auth.service";
@@ -21,6 +21,8 @@ import { RateLimiter } from "../security/rate-limiter.service";
  *   socket.on("changed", ({ version }) => refetch GET /api/v1/state?v=<your version>);
  *   socket.on("p2p_order", (o) => …)  // someone ordered from your ad (only the ad owner gets it)
  *   socket.on("auth_error", …)  // bad/expired token → sign in again
+ *   socket.emit("typing", { kind: "pm" | "group", id, on });   // I'm typing in this chat (on) / stopped (off)
+ *   socket.on("typing", ({ kind, id, userId, name, on }) => …) // someone else in one of my chats is typing
  *
  * "changed" carries only a version number; the data itself always comes through the role-scoped API,
  * so the socket can never leak records to the wrong user.
@@ -40,6 +42,9 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   private pendingAll = false;
   private pendingGroups = new Set<string>();
   private pendingUsers = new Set<string>();
+  /** "typing…": who may hear it per chat (looked up once, kept ~30 s) and when each user last said "typing" there */
+  private typingAudience = new Map<string, { at: number; members: string[] }>();
+  private typingAt = new Map<string, number>();
 
   constructor(private readonly auth: AuthService, private readonly bus: ChangeBus, private readonly uow: UnitOfWork, private readonly limiter: RateLimiter, private readonly alerts: AlertBus) {}
 
@@ -126,4 +131,68 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   handleDisconnect() { /* nothing to clean up — rooms are released automatically */ }
+
+  /**
+   * "typing…" (like WhatsApp). Ephemeral: never stored, only relayed to the chat's other members (never back to you).
+   * At most one "on" per ~2.5 s per user per chat (the apps send one every 3 s while you type) and an "off" only after
+   * an "on"; a socket sending more than 40 of these in 10 s is ignored for the rest of that window.
+   */
+  @SubscribeMessage("typing")
+  async typing(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
+    const user = socket.data?.user as { id: string; name: string } | undefined;
+    if (!user || !body || typeof body !== "object") return;
+    const { kind, id, on } = body as { kind?: unknown; id?: unknown; on?: unknown };
+    if ((kind !== "pm" && kind !== "group") || typeof id !== "string" || !id || id.length > 40) return;
+    const now = Date.now();
+    const flood = (socket.data.typingFlood as { start: number; n: number } | undefined) ?? { start: now, n: 0 };
+    if (now - flood.start > 10_000) { flood.start = now; flood.n = 0; }
+    socket.data.typingFlood = flood;
+    if (++flood.n > 40) return;
+
+    const chat = `${kind}:${id}`, key = `${user.id}|${chat}`;
+    const last = this.typingAt.get(key);
+    if (on === true) {
+      if (last !== undefined && now - last < 2500) return;
+      this.typingAt.set(key, now);
+    } else {
+      if (last === undefined) return; // never said "typing" here (or already stopped)
+      this.typingAt.delete(key);
+    }
+    if (this.typingAt.size > 20_000) for (const [k, t] of this.typingAt) if (now - t > 10_000) this.typingAt.delete(k);
+
+    let members: string[];
+    try { members = await this.typingMembers(kind, id, user.id); } catch { return; }
+    if (!members.includes(user.id)) return; // not your chat
+    const to = members.filter((m) => m !== user.id).map((m) => `user:${m}`);
+    if (to.length) this.server.to(to).emit("typing", { kind, id, userId: user.id, name: user.name, on: on === true });
+  }
+
+  /** Who is in this chat and may see "typing…" — [] when nobody should (blocked, announcement group, very large group). */
+  private async typingMembers(kind: "pm" | "group", id: string, me: string): Promise<string[]> {
+    const now = Date.now(), ck = `${kind}:${id}:${kind === "group" ? me : ""}`;
+    const hit = this.typingAudience.get(ck);
+    if (hit && now - hit.at < 30_000) return hit.members;
+    let members: string[] = [];
+    if (kind === "pm") {
+      const rows: { user_a: string; user_b: string; blocked: boolean }[] = await this.uow.manager.query(
+        `SELECT c.user_a, c.user_b, EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = c.user_a AND b.blocked_id = c.user_b)
+            OR (b.blocker_id = c.user_b AND b.blocked_id = c.user_a)) AS blocked
+         FROM personal_chats c WHERE c.id = $1`, [id]);
+      const r = rows[0];
+      if (r && !r.blocked) members = [r.user_a, r.user_b];
+    } else {
+      // a group: only small ones (an "is typing" for 200,000 people is noise), and in an announcement group only its admins write
+      const rows: { ok: boolean }[] = await this.uow.manager.query(
+        `SELECT (COALESCE(g.member_count, 0) <= 256 AND (NOT g.announcement
+            OR EXISTS (SELECT 1 FROM communities c WHERE c.id = g.community_id AND $2 = ANY(c.admins)))) AS ok
+         FROM group_chats g JOIN group_members m ON m.group_id = g.id AND m.user_id = $2 WHERE g.id = $1`, [id, me]);
+      if (rows[0]?.ok) {
+        const list: { user_id: string }[] = await this.uow.manager.query(`SELECT user_id FROM group_members WHERE group_id = $1 LIMIT 300`, [id]);
+        members = list.map((x) => x.user_id);
+      }
+    }
+    if (this.typingAudience.size > 5000) this.typingAudience.clear();
+    this.typingAudience.set(ck, { at: now, members });
+    return members;
+  }
 }

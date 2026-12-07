@@ -17,6 +17,7 @@ import { ALL, arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/c
 import { ChatActions, FolderTabs, RowMarks, SelectedTick, useChatPrefs, useFolderTab, type MenuChat } from "./ChatFolders";
 import { confirm } from "./Confirm";
 import { ListSkeleton } from "./Skeleton";
+import { typingText, useTypingAll } from "@/lib/typing";
 
 type Row = { key: string; name: string; sub: string; right?: string; unread?: number; header?: string; accent?: boolean; group?: boolean; community?: boolean; announcement?: boolean; at?: number; onPress: () => void; ref?: ChatRef; menu?: MenuChat };
 /** A chat pinned at the top (the customer's chat with our team). */
@@ -65,6 +66,8 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   }, [q, api]);
 
   const t = q.trim().toLowerCase();
+  const typingAll = useTypingAll(); // "typing…" in a row replaces its last message while it lasts
+  const typingOf = (r: Row) => (r.ref ? typingText(typingAll[`${r.ref.kind}:${r.ref.id}`] ?? [], r.ref.kind === "group") : null);
   const openPerson = (p: Person, chatId?: string) => router.push({
     pathname: "/people/[id]",
     params: chatId ? { id: chatId } : { id: "new", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" },
@@ -129,6 +132,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
       {!chats && !pinned ? <ListSkeleton style={{ marginTop: 6 }} /> : (
         <FlatList
           data={rows}
+          extraData={typingAll}
           style={{ marginTop: 6 }}
           keyExtractor={(r) => r.key}
           keyboardShouldPersistTaps="handled"
@@ -158,7 +162,9 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
                     {!!r.right && <T size={12} color={r.right === "Message" || r.unread || (r.ref && isMarkedUnread(ix, r.ref)) ? c.accent : c.muted} weight={r.unread || r.right === "Message" ? "600" : "400"}>{r.right}</T>}
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{r.sub}</T>
+                    {typingOf(r)
+                      ? <T size={14} weight="600" color={c.accent} numberOfLines={1} style={{ flex: 1 }}>{typingOf(r)}</T>
+                      : <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{r.sub}</T>}
                     {r.ref && <RowMarks ix={ix} chat={r.ref} unread={r.unread ?? 0} />}
                     {!!r.unread && <View style={{ backgroundColor: c.accent, borderRadius: 10, minWidth: 20, height: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }}><T size={11} color="#fff" weight="700">{r.unread}</T></View>}
                   </View>

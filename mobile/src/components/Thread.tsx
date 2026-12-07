@@ -16,6 +16,7 @@ import { useGlass } from "./p2p/glass";
 import { CallLogRow } from "./calls/CallButtons";
 import { callLogText } from "@/lib/calls/format";
 import { SchedulePicker, repeatBlocked } from "./Scheduled";
+import { useTypingSender, type TypingChat } from "@/lib/typing";
 
 export function Ticks({ m, size = 15 }: { m: Message; size?: number }) {
   const { c } = useTheme();
@@ -535,7 +536,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
 export type ComposerMode = { id: string; label: string; hint: string; kind: "customer" | "reseller" | "internal" };
 
 /** Composer that shows WHO will receive the message before sending. */
-export function Composer({ modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledPress, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit }: {
+export function Composer({ modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledPress, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
   modes: ComposerMode[];
   onSend: (modeId: string, text: string, attachments: Attachment[], opts?: { viewOnce?: boolean }) => Promise<unknown>;
   /** "Schedule send": long-press Send (or the clock button) to pick a date and time; the server sends it then */
@@ -555,11 +556,14 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   /** the message being edited: its text is put in the box; sending saves the change (onSend gets the new text, no files) */
   editing?: Message | null;
   onCancelEdit?: () => void;
+  /** this chat, so the others see "typing…" while you write (personal chats and groups) */
+  typing?: TypingChat | null;
 }) {
   const { c } = useTheme();
   const { upload, api, toast } = useStore();
   const [modeId, setModeId] = useState(modes[0]?.id);
   const [text, setText] = useState("");
+  useTypingSender(typing, text, !editing && !disabled);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [showSaved, setShowSaved] = useState(false);

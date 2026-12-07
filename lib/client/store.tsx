@@ -20,6 +20,7 @@ import { LiveNotices } from "@/components/LiveNotices";
 import { ConfirmHost } from "@/components/Confirm";
 import { CallProvider } from "@/components/calls/CallProvider";
 import { emitCallEvent } from "./calls/events";
+import { onTypingEvent, setTypingSocket } from "./typing";
 import type { CallView } from "../types";
 
 
@@ -115,6 +116,8 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       socket.on("call:incoming", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "incoming", call: p.call }); });
       socket.on("call:update", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "update", call: p.call }); });
       socket.on("call:ended", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "ended", call: p.call }); });
+      socket.on("typing", onTypingEvent); // "typing…" in one of my chats (lib/client/typing.ts)
+      setTypingSocket(socket);
       socket.on("disconnect", () => { live = false; });
       // (also sent when you sign out here: logout() is already going to /login — a second, client-side navigation would
       // be cut off by it and show "Failed to fetch RSC payload")
@@ -127,7 +130,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       if (document.hidden) return;
       if (!live || tick % 5 === 0) refresh();
     }, 3000);
-    return () => { clearInterval(id); socket?.close(); };
+    return () => { clearInterval(id); setTypingSocket(null); socket?.close(); };
   }, [refresh, router]);
 
   const act = useCallback(

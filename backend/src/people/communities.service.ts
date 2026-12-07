@@ -20,8 +20,12 @@ export class CommunitiesService {
   async list(user: User): Promise<Community[]> {
     if (!canChat(user)) return [];
     const em = this.uow.manager;
-    const mine = await em.find(GroupMemberEntity, { where: { userId: user.id }, select: { groupId: true } });
-    const myGroups = mine.length ? await em.find(GroupChatEntity, { where: { id: In(mine.map((m) => m.groupId)) }, select: { id: true, communityId: true } }) : [];
+    // both at once (each round trip to the database can be ~250 ms)
+    const [mine, myGroups] = await Promise.all([
+      em.find(GroupMemberEntity, { where: { userId: user.id }, select: { groupId: true } }),
+      em.createQueryBuilder(GroupChatEntity, "g").select(["g.id", "g.communityId"])
+        .where("g.community_id IS NOT NULL AND g.id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = :u)", { u: user.id }).getMany(),
+    ]);
     const ids = [...new Set(myGroups.map((g) => g.communityId).filter((x): x is string => !!x))];
     if (!ids.length) return [];
     const [communities, groups] = await Promise.all([

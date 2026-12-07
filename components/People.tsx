@@ -25,6 +25,7 @@ import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToa
 import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { ALL, arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { BubblesSkeleton, ChatRowsSkeleton, ThreadSkeleton } from "./Skeleton";
+import { typingText, useTyping, useTypingAll } from "@/lib/client/typing";
 
 /** Scheduled messages of a personal / group chat: the words (opened here if encrypted) and saving a change (sealed again). */
 function scheduledHelpers(e2e: ReturnType<typeof useE2E>, act: ReturnType<typeof useStore>["act"]) {
@@ -296,19 +297,12 @@ type Open = { kind: "pm"; chatId?: string; person: Person } | { kind: "group"; i
 
 /** Chats page: personal chats and groups. Search anyone (customers and our team) by name, email or phone. */
 export default function People() {
-  const { state, act, toast } = useStore();
-  const calls = useCalls();
+  const { state } = useStore();
   const router = useRouter();
   const me = (state as { me?: { id: string; name: string; role?: string } } | null)?.me;
   const { chats, groups, communities, blocked, starred, reload } = usePersonalChats();
   const { block, unblock } = useBlocking(reload);
-  const [replyTo, setReplyTo] = useState<Message | null>(null);
-  const [editing, setEditing] = useState<Message | null>(null);
-  const pmEdits = usePendingEdits();
-  const [forwarding, setForwarding] = useState<Message[] | null>(null);
   const [showBlocked, setShowBlocked] = useState(false);
-  const [menu, setMenu] = useState(false); // personal chat header menu
-  const menuRef = useClickAway<HTMLDivElement>(menu, () => setMenu(false));
   const [q, setQ] = useState("");
   const [type, setType] = useState<SearchType>("all");
   const { found, searching: searchingPeople } = usePeopleSearch(q);
@@ -317,8 +311,8 @@ export default function People() {
   const [open, setOpen] = useState<Open | null>(null);
   const [newGroup, setNewGroup] = useState(false);
   const [newCommunity, setNewCommunity] = useState(false);
-  // end-to-end encryption for the open personal chat
-  const e2e = useE2E(me?.id, open?.kind === "pm" ? [open.person.id] : []);
+  // this browser's key: the last line of encrypted chats in the list
+  const e2e = useE2E(me?.id, []);
   const [communityId, setCommunityId] = useState<string | null>(null);
   const community = communities.find((c) => c.id === communityId) ?? null;
 
@@ -353,10 +347,6 @@ export default function People() {
   const group = useMemo(() => (open?.kind === "group" ? groups.find((g) => g.id === open.id) ?? null : null), [open, groups]);
   // a group you left / were removed from disappears
   useEffect(() => { if (open?.kind === "group" && chats && !group) setOpen(null); }, [open, group, chats]);
-  useEffect(() => {
-    if (chat?.unread) act("pm.read", { chatId: chat.id }).then(reload).catch(() => {});
-  }, [chat?.id, chat?.unread]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // pinned chats and folders (yours only; the phone shows the same)
   const ix = useChatPrefs();
   const [tab, setTab] = useFolderTab(ix);
@@ -390,67 +380,10 @@ export default function People() {
     }),
   ];
   // a search lists every match newest first; otherwise the folder tab's chats, pinned on top
+  const typingAll = useTypingAll(); // "typing…" in a row replaces its last message while it lasts
   const items = t ? allItems.sort((a, b) => b.at - a.at) : arrange(allItems, ix, tab, (i) => i.ref, (i) => i.at);
   const folderUnread = (f: string) => unreadChats(allItems, ix, f, (i) => i.ref, (i) => i.unread);
   const newPeople = (found ?? []).filter((p) => !(chats ?? []).some((c) => c.with.id === p.id));
-
-  const messages: Message[] = useMemo(() => {
-    if (chat) {
-      return chat.messages.map((m) => {
-        const mine = m.authorId === me?.id;
-        const body = m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null;
-        return {
-          id: m.id, audience: "customer", direction: mine ? "out" : "in", authorId: m.authorId, authorName: mine ? me?.name ?? "You" : chat.with.name,
-          text: callPreview(m, me?.id, false) ?? msgText(m, e2e.me), call: m.deleted ? undefined : m.call,
-          attachments: m.e2e ? filesOf(body, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
-          status: mine ? (m.undelivered ? "sent" : chat.theirReadAt && chat.theirReadAt >= m.createdAt ? "read" : "delivered") : undefined,
-          replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
-        } as Message;
-      });
-    }
-    return [];
-  }, [chat, me?.id, me?.name, e2e.me]);
-  // the server's messages plus mine still sending — keyed by the person, so a first message (no chat yet) shows too
-  const pmKey = open?.kind === "pm" ? `pm:${open.person.id}` : null;
-  const pmOut = useOutbox(pmKey);
-  const shown = useMemo(() => withOutbox(pmKey, pmOut, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
-    [pmKey, pmOut, messages, me?.id, me?.name]);
-
-  const sendPm = async (text: string, attachments: Attachment[], viewOnce?: boolean) => {
-    if (open?.kind !== "pm") return;
-    if (editing) {
-      // shows at once; an encrypted message gets a new envelope with the same files, a plain one stays plain
-      const m = editing;
-      setEditing(null);
-      pmEdits.run(m.id, text, async () => {
-        const sealed = m.encrypted ? await sealFor(e2e, text, m.attachments) : { text };
-        await act("msg.edit", { messageId: m.id, ...sealed });
-        await reload();
-      });
-      return;
-    }
-    // instant send: the bubble shows now (plaintext, even when it goes encrypted) and the box clears; sealing and the
-    // send run in the background — a seal that fails ("Couldn't encrypt…") fails the bubble, with Retry
-    const personId = open.person.id;
-    const target = chat ? { chatId: chat.id } : { userId: personId }; // no chat yet: the server makes it (or finds it, on a second quick send)
-    const reply = replyTo?.id;
-    setReplyTo(null);
-    sendNow(`pm:${personId}`, { text, attachments, viewOnce, replyTo: reply }, messages.map((m) => m.id), async () => {
-      const sealed = await sealFor(e2e, text, attachments);
-      const id = (await act("pm.send", { ...target, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, replyTo: reply }, undefined, { quiet: true, silent: true })) as string;
-      // only if that chat is still the open one (you may have moved on while it was sending)
-      setOpen((o) => (o?.kind === "pm" && o.person.id === personId ? { ...o, chatId: id } : o));
-      void reload(); // the server has it: ✓ now; the reload brings its copy in the background
-    });
-  };
-  const openKey = open?.kind === "pm" ? `pm:${open.person.id}` : open?.kind === "group" ? `g:${open.id}` : "";
-  useEffect(() => { setReplyTo(null); setEditing(null); }, [openKey]);
-  const pmTools = useMessageTools({
-    starred, pinned: chat?.pinned, canPin: !!chat && !chat.blocked, reload, onReply: (m) => { setEditing(null); setReplyTo(m); }, onForward: setForwarding,
-    mine: (m) => m.direction === "out" && !chat?.blocked, onEdit: (m) => { setReplyTo(null); setEditing(m); },
-    onDeleted: (ids) => { setEditing((e) => (e && ids.includes(e.id) ? null : e)); setReplyTo((r) => (r && ids.includes(r.id) ? null : r)); },
-    pin: (messageId, on) => act("pm.pin", { chatId: chat?.id, messageId, on }, on ? "Pinned" : "Unpinned"),
-  });
 
   const row = (key: string, name: string, sub: React.ReactNode, right: React.ReactNode, onClick: () => void, active: boolean, isGroup = false, kind?: "community" | "announcement", menu?: MenuChat) => (
     <li key={key} className="group relative">
@@ -465,23 +398,6 @@ export default function People() {
     </li>
   );
 
-  const header = open?.kind === "pm"
-    ? { name: open.person.name, sub: `${open.person.role === "team" ? "Our team" : "Customer"}${open.person.hint ? ` · ${open.person.hint}` : ""}` }
-    : null;
-  // you blocked the person in the open personal chat
-  const pmPerson = open?.kind === "pm" ? open.person : null;
-  // scheduled messages in this chat (yours only)
-  const pmScheduled = useScheduled("pm", pmPerson?.id);
-  const pmSchedTools = scheduledHelpers(e2e, act);
-  const schedulePm = async (text: string, attachments: Attachment[], sendAt: number, viewOnce?: boolean, repeat?: number[]) => {
-    if (!pmPerson) return;
-    const sealed = await sealFor(e2e, text, attachments).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
-    await act("scheduled.create", { kind: "pm", targetId: pmPerson.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, sendAt, ...repeatPayload({ repeat }) }, scheduledToast(sendAt, repeat));
-  };
-  const isBlocked = !!pmPerson && (!!chat?.blocked || blocked.some((p) => p.id === pmPerson.id));
-  useEffect(() => setMenu(false), [open]);
-  // Pin chat / Add to folder… in the ⋮ menu (once the chat exists)
-  const chatOptions = useChatOptions(chat ? { kind: "pm", id: chat.id, name: chat.with.name, unread: chat.unread } : null);
 
   return (
     <div className="flex h-full min-h-0">
@@ -523,7 +439,10 @@ export default function People() {
           )}
           {items.map((i) => row(i.key, i.name,
             <span className="flex items-center gap-1">
-              <span className="flex-1 truncate">{i.sub}</span>
+              {(() => {
+                const typing = typingText(typingAll[`${i.ref.kind}:${i.ref.id}`] ?? [], i.group);
+                return typing ? <span className="flex-1 truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="flex-1 truncate">{i.sub}</span>;
+              })()}
               <RowMarks ix={ix} chat={i.ref} unread={i.unread} />
               {i.unread > 0 && <span className="min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{i.unread}</span>}
             </span>,
@@ -545,58 +464,11 @@ export default function People() {
       <section className={`min-w-0 flex-1 flex-col ${open ? "flex" : "hidden md:flex"}`}>
         {group ? <GroupView key={group.id} group={group} meId={me?.id} onBack={() => setOpen(null)} reload={reload} communities={communities} groups={groups} starred={starred} onOpenGroup={(id) => setOpen({ kind: "group", id })} />
           : open?.kind === "group" && !chats ? <ThreadSkeleton /> /* a group opened before the list arrived: its shape, not the "Chats" placeholder */
-          : !open || !header ? (
+          : open?.kind !== "pm" ? (
           <div className="flex flex-1 items-center justify-center"><Empty icon={MessagesSquare} title="Chats" text="Search someone on the left and say hello — or make a group." /></div>
         ) : (
-          <>
-            <header className="glass-bar @container flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
-              <button onClick={() => setOpen(null)} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)] md:hidden" aria-label="Back"><ArrowLeft size={19} /></button>
-              <Avatar name={header.name} size={40} />
-              <div className="min-w-[88px] flex-1">
-                <div className="truncate text-[15px] font-medium">{header.name}</div>
-                <div className="truncate text-[12px] text-[var(--muted)]">{header.sub}</div>
-              </div>
-              {e2e.enabled && <span title="End-to-end encrypted: only the two of you can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
-              <CallHeaderButtons target={{ type: "personal", userId: pmPerson?.id ?? "" }} blockedText={isBlocked ? `Unblock ${header.name} to call` : undefined} />
-              {chat && !isBlocked && <DisappearingPicker value={chat.disappearSeconds} onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
-              <div ref={menuRef} className="relative">
-                <button onClick={() => setMenu((x) => !x)} title="More" aria-label="More" aria-expanded={menu} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MoreVertical size={19} /></button>
-                {menu && (
-                  <>
-                    <div className="animate-pop absolute top-full right-0 z-30 mt-1 min-w-[190px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
-                      {chatOptions.items(() => setMenu(false))}
-                      <button onClick={() => { setMenu(false); if (!pmPerson) return; if (isBlocked) unblock(pmPerson); else block(pmPerson); }}
-                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-[var(--hover)] ${isBlocked ? "" : "text-[var(--danger)]"}`}>
-                        <Ban size={15} /> {isBlocked ? "Unblock" : "Block"} {header.name}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-              {chatOptions.picker}
-            </header>
-            {/* the chat list (and so this chat's messages) is still on the way; the header and message box already work */}
-            {!chats && !shown.length ? <BubblesSkeleton /> : <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
-              onCallClick={calls.available ? (m) => {
-                if (!m.call || !pmPerson) return;
-                if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }
-                void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media);
-              } : undefined} />}
-            {!isBlocked && <ScheduledBar items={pmScheduled.items} textOf={pmSchedTools.textOf} onSave={pmSchedTools.onSave} />}
-            <Composer
-              allowViewOnce
-              replyTo={replyTo}
-              onCancelReply={() => setReplyTo(null)}
-              editing={editing}
-              onCancelEdit={() => setEditing(null)}
-              disabled={isBlocked ? `You blocked ${header.name}. Tap to unblock.` : undefined}
-              onDisabledClick={isBlocked && pmPerson ? () => unblock(pmPerson) : undefined}
-              encrypt={e2e.enabled}
-              modes={[{ id: "pm", kind: "customer", label: "Message", hint: e2e.enabled ? `🔒 End-to-end encrypted — only ${header.name.split(" ")[0]} and you can read it` : `Only ${header.name.split(" ")[0]} and you can see this chat` }]}
-              onSend={(_m, text, attachments, opts) => sendPm(text, attachments, opts?.viewOnce)}
-              onSchedule={(_m, text, attachments, sendAt, opts) => schedulePm(text, attachments, sendAt, opts?.viewOnce, opts?.repeat)}
-            />
-          </>
+          <PersonalChatView key={open.person.id} person={open.person} chatId={open.chatId} chats={chats} blocked={blocked} starred={starred} reload={reload}
+            onBack={() => setOpen(null)} onChatId={(personId, id) => setOpen((o) => (o?.kind === "pm" && o.person.id === personId ? { ...o, chatId: id } : o))} />
         )}
       </section>
       {menuAt && <ChatMenu at={menuAt} ix={ix} folder={tab} onClose={() => setMenuAt(null)} />}
@@ -604,7 +476,6 @@ export default function People() {
       {community && <CommunityInfo community={community} groups={groups} onClose={() => setCommunityId(null)} reload={reload} onOpenGroup={(id) => { setCommunityId(null); setOpen({ kind: "group", id }); }} />}
       {newGroup && <NewGroup onClose={() => setNewGroup(false)} onCreated={async (id) => { setNewGroup(false); await reload(); setOpen({ kind: "group", id }); }} />}
       {showBlocked && <BlockedContacts blocked={blocked} onUnblock={unblock} onClose={() => setShowBlocked(false)} />}
-      {forwarding && me && <ForwardDialog msgs={forwarding} meId={me.id} onClose={() => setForwarding(null)} />}
     </div>
   );
 }
@@ -681,6 +552,166 @@ function PeoplePicker({ picked, setPicked, exclude = [], max = ADD_BATCH }: { pi
 }
 
 /** One group chat: header (calls, disappearing, info), messages and the message box. Used by Chats and the Customer inbox. */
+/**
+ * One personal chat: header (typing…, call, disappearing, ⋮ block), messages, scheduled bar and the box.
+ * Used by the Chats page and by the Customer inbox (so the inbox list stays beside it, like WhatsApp).
+ */
+export function PersonalChatView({ person, chatId, chats, blocked, starred, reload, onBack, onChatId }: {
+  person: Person; chatId?: string; chats: PersonalChat[] | null; blocked: Person[]; starred: Set<string>; reload: () => Promise<void>;
+  onBack: () => void;
+  /** the first message made the chat: its id */
+  onChatId?: (personId: string, chatId: string) => void;
+}) {
+  const { state, act, toast } = useStore();
+  const calls = useCalls();
+  const me = (state as { me?: { id: string; name: string } } | null)?.me;
+  const { block, unblock } = useBlocking(reload);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const pmEdits = usePendingEdits();
+  const [forwarding, setForwarding] = useState<Message[] | null>(null);
+  const [menu, setMenu] = useState(false); // header menu
+  const menuRef = useClickAway<HTMLDivElement>(menu, () => setMenu(false));
+  const open = { kind: "pm" as const, person, chatId };
+  // end-to-end encryption with this person
+  const e2e = useE2E(me?.id, [person.id]);
+  const chat = useMemo(() => chats?.find((c) => c.id === chatId || c.with.id === person.id) ?? null, [chats, chatId, person.id]);
+  useEffect(() => {
+    if (chat?.unread) act("pm.read", { chatId: chat.id }).then(reload).catch(() => {});
+  }, [chat?.id, chat?.unread]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const messages: Message[] = useMemo(() => {
+    if (chat) {
+      return chat.messages.map((m) => {
+        const mine = m.authorId === me?.id;
+        const body = m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null;
+        return {
+          id: m.id, audience: "customer", direction: mine ? "out" : "in", authorId: m.authorId, authorName: mine ? me?.name ?? "You" : chat.with.name,
+          text: callPreview(m, me?.id, false) ?? msgText(m, e2e.me), call: m.deleted ? undefined : m.call,
+          attachments: m.e2e ? filesOf(body, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
+          status: mine ? (m.undelivered ? "sent" : chat.theirReadAt && chat.theirReadAt >= m.createdAt ? "read" : "delivered") : undefined,
+          replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
+        } as Message;
+      });
+    }
+    return [];
+  }, [chat, me?.id, me?.name, e2e.me]);
+  // the server's messages plus mine still sending — keyed by the person, so a first message (no chat yet) shows too
+  const pmKey = open?.kind === "pm" ? `pm:${open.person.id}` : null;
+  const pmOut = useOutbox(pmKey);
+  const shown = useMemo(() => withOutbox(pmKey, pmOut, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
+    [pmKey, pmOut, messages, me?.id, me?.name]);
+
+  const sendPm = async (text: string, attachments: Attachment[], viewOnce?: boolean) => {
+    if (editing) {
+      // shows at once; an encrypted message gets a new envelope with the same files, a plain one stays plain
+      const m = editing;
+      setEditing(null);
+      pmEdits.run(m.id, text, async () => {
+        const sealed = m.encrypted ? await sealFor(e2e, text, m.attachments) : { text };
+        await act("msg.edit", { messageId: m.id, ...sealed });
+        await reload();
+      });
+      return;
+    }
+    // instant send: the bubble shows now (plaintext, even when it goes encrypted) and the box clears; sealing and the
+    // send run in the background — a seal that fails ("Couldn't encrypt…") fails the bubble, with Retry
+    const personId = open.person.id;
+    const target = chat ? { chatId: chat.id } : { userId: personId }; // no chat yet: the server makes it (or finds it, on a second quick send)
+    const reply = replyTo?.id;
+    setReplyTo(null);
+    sendNow(`pm:${personId}`, { text, attachments, viewOnce, replyTo: reply }, messages.map((m) => m.id), async () => {
+      const sealed = await sealFor(e2e, text, attachments);
+      const id = (await act("pm.send", { ...target, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, replyTo: reply }, undefined, { quiet: true, silent: true })) as string;
+      // only if that chat is still the open one (you may have moved on while it was sending)
+      onChatId?.(personId, id);
+      void reload(); // the server has it: ✓ now; the reload brings its copy in the background
+    });
+  };
+  const pmTools = useMessageTools({
+    starred, pinned: chat?.pinned, canPin: !!chat && !chat.blocked, reload, onReply: (m) => { setEditing(null); setReplyTo(m); }, onForward: setForwarding,
+    mine: (m) => m.direction === "out" && !chat?.blocked, onEdit: (m) => { setReplyTo(null); setEditing(m); },
+    onDeleted: (ids) => { setEditing((e) => (e && ids.includes(e.id) ? null : e)); setReplyTo((r) => (r && ids.includes(r.id) ? null : r)); },
+    pin: (messageId, on) => act("pm.pin", { chatId: chat?.id, messageId, on }, on ? "Pinned" : "Unpinned"),
+  });
+
+  const header = open?.kind === "pm"
+    ? { name: open.person.name, sub: `${open.person.role === "team" ? "Our team" : "Customer"}${open.person.hint ? ` · ${open.person.hint}` : ""}` }
+    : null;
+  // you blocked the person in the open personal chat
+  const pmPerson = open?.kind === "pm" ? open.person : null;
+  // scheduled messages in this chat (yours only)
+  const pmScheduled = useScheduled("pm", pmPerson?.id);
+  const pmSchedTools = scheduledHelpers(e2e, act);
+  const schedulePm = async (text: string, attachments: Attachment[], sendAt: number, viewOnce?: boolean, repeat?: number[]) => {
+    if (!pmPerson) return;
+    const sealed = await sealFor(e2e, text, attachments).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
+    await act("scheduled.create", { kind: "pm", targetId: pmPerson.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, sendAt, ...repeatPayload({ repeat }) }, scheduledToast(sendAt, repeat));
+  };
+  const pmTypingChat = useMemo(() => (chat ? { kind: "pm" as const, id: chat.id } : null), [chat?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pmTyping = typingText(useTyping(pmTypingChat), false);
+  const isBlocked = !!pmPerson && (!!chat?.blocked || blocked.some((p) => p.id === pmPerson.id));
+  useEffect(() => setMenu(false), [person.id]);
+  // Pin chat / Add to folder… in the ⋮ menu (once the chat exists)
+  const chatOptions = useChatOptions(chat ? { kind: "pm", id: chat.id, name: chat.with.name, unread: chat.unread } : null);
+  if (!header) return null;
+  return (
+    <>
+            <header className="glass-bar @container flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
+              <button onClick={onBack} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)] md:hidden" aria-label="Back"><ArrowLeft size={19} /></button>
+              <Avatar name={header.name} size={40} />
+              <div className="min-w-[88px] flex-1">
+                <div className="truncate text-[15px] font-medium">{header.name}</div>
+                {pmTyping && !isBlocked
+                  ? <div className="truncate text-[12px] font-medium text-[var(--accent)]">{pmTyping}</div>
+                  : <div className="truncate text-[12px] text-[var(--muted)]">{header.sub}</div>}
+              </div>
+              {e2e.enabled && <span title="End-to-end encrypted: only the two of you can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
+              <CallHeaderButtons target={{ type: "personal", userId: pmPerson?.id ?? "" }} blockedText={isBlocked ? `Unblock ${header.name} to call` : undefined} />
+              {chat && !isBlocked && <DisappearingPicker value={chat.disappearSeconds} onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
+              <div ref={menuRef} className="relative">
+                <button onClick={() => setMenu((x) => !x)} title="More" aria-label="More" aria-expanded={menu} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MoreVertical size={19} /></button>
+                {menu && (
+                  <>
+                    <div className="animate-pop absolute top-full right-0 z-30 mt-1 min-w-[190px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
+                      {chatOptions.items(() => setMenu(false))}
+                      <button onClick={() => { setMenu(false); if (!pmPerson) return; if (isBlocked) unblock(pmPerson); else block(pmPerson); }}
+                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-[var(--hover)] ${isBlocked ? "" : "text-[var(--danger)]"}`}>
+                        <Ban size={15} /> {isBlocked ? "Unblock" : "Block"} {header.name}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+              {chatOptions.picker}
+            </header>
+            {/* the chat list (and so this chat's messages) is still on the way; the header and message box already work */}
+            {!chats && !shown.length ? <BubblesSkeleton /> : <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
+              onCallClick={calls.available ? (m) => {
+                if (!m.call || !pmPerson) return;
+                if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }
+                void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media);
+              } : undefined} />}
+            {!isBlocked && <ScheduledBar items={pmScheduled.items} textOf={pmSchedTools.textOf} onSave={pmSchedTools.onSave} />}
+            <Composer
+              allowViewOnce
+              replyTo={replyTo}
+              onCancelReply={() => setReplyTo(null)}
+              editing={editing}
+              onCancelEdit={() => setEditing(null)}
+              typing={isBlocked ? null : pmTypingChat}
+              disabled={isBlocked ? `You blocked ${header.name}. Tap to unblock.` : undefined}
+              onDisabledClick={isBlocked && pmPerson ? () => unblock(pmPerson) : undefined}
+              encrypt={e2e.enabled}
+              modes={[{ id: "pm", kind: "customer", label: "Message", hint: e2e.enabled ? `🔒 End-to-end encrypted — only ${header.name.split(" ")[0]} and you can read it` : `Only ${header.name.split(" ")[0]} and you can see this chat` }]}
+              onSend={(_m, text, attachments, opts) => sendPm(text, attachments, opts?.viewOnce)}
+              onSchedule={(_m, text, attachments, sendAt, opts) => schedulePm(text, attachments, sendAt, opts?.viewOnce, opts?.repeat)}
+            />
+      {forwarding && me && <ForwardDialog msgs={forwarding} meId={me.id} onClose={() => setForwarding(null)} />}
+    </>
+  );
+}
+
 export function GroupView({ group, meId, onBack, reload, communities = [], groups = [], onOpenGroup, starred }: {
   group: GroupChat; meId?: string; onBack: () => void; reload: () => Promise<void>;
   communities?: Community[]; groups?: GroupChat[]; onOpenGroup?: (id: string) => void;
@@ -732,6 +763,9 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
   const [opts, setOpts] = useState(false);
   const optRef = useClickAway<HTMLDivElement>(opts, () => setOpts(false));
   const chatOptions = useChatOptions({ kind: "group", id: group.id, name: group.name, unread: group.unread });
+  // "Arjun is typing…" (not in large groups: the server doesn't relay it there)
+  const typingChat = useMemo(() => (large ? null : { kind: "group" as const, id: group.id }), [large, group.id]);
+  const typing = typingText(useTyping(typingChat), true);
   return (
     <>
       <header className="glass-bar @container flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
@@ -740,10 +774,10 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
           <Avatar name={group.name} size={40} group announcement={group.announcement} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[15px] font-medium">{group.name}</div>
-            <div className="truncate text-[12px] text-[var(--muted)]">
+            {typing ? <div className="truncate text-[12px] font-medium text-[var(--accent)]">{typing}</div> : <div className="truncate text-[12px] text-[var(--muted)]">
               {group.communityName && <span className="font-medium text-[var(--accent-strong)]">{group.communityName} · </span>}
               {group.announcement || large ? `${num(memberCountOf(group))} members` : group.members.map((m) => (m.id === meId ? "You" : m.name.split(" ")[0])).join(", ")}
-            </div>
+            </div>}
           </div>
         </button>
         {group.canSend !== false && <DisappearingPicker value={group.disappearSeconds} onChange={(v) => act("group.disappearing", { groupId: group.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
@@ -776,6 +810,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
           const sealed = await sealFor(e2e, text, attachments).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
           await act("scheduled.create", { kind: "group", targetId: group.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat));
         }}
+        typing={typingChat}
         disabled={group.canSend === false ? "Only community admins can send messages" : undefined}
         encrypt={e2e.enabled}
         modes={[{ id: "group", kind: "customer", label: "Message", hint: large ? LARGE_GROUP_TEXT : e2e.enabled ? `🔒 End-to-end encrypted — only members of ${group.name} can read it` : `Everyone in ${group.name} sees this` }]}

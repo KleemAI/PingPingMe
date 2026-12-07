@@ -18,6 +18,7 @@ import { CallHeaderButtons } from "@/components/calls/CallButtons";
 import { useCalls } from "@/components/calls/CallProvider";
 import { ScheduledBar, repeatPayload, scheduledE2E, scheduledToast, useScheduled } from "@/components/Scheduled";
 import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
+import { typingText, useTyping } from "@/lib/typing";
 
 /** One personal chat (`id` = chat id, or "new" with the person found by search). */
 export default function PersonalChatScreen() {
@@ -77,6 +78,10 @@ export default function PersonalChatScreen() {
   const shown = useMemo(() => withOutbox(outKey, out, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
     [outKey, out, messages, me?.id, me?.name]);
 
+  // "typing…" under the name while they write (not once either of you blocked the other: the server doesn't relay it)
+  const typingChat = useMemo(() => (chat && !blocked ? { kind: "pm" as const, id: chat.id } : null), [chat?.id, blocked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const typing = typingText(useTyping(typingChat), false);
+
   const tools = useMessageTools({
     starred, pinned: chat?.pinned, canPin: !!chat && !blocked, reload, onReply: (m) => { setEditing(null); setReplyTo(m); }, onForward: setForwarding,
     mine: (m) => m.direction === "out" && !blocked, onEdit: (m) => { setReplyTo(null); setEditing(m); },
@@ -92,7 +97,9 @@ export default function PersonalChatScreen() {
             <Avatar name={person.name} size={36} />
             <View style={{ flexShrink: 1 }}>
               <T weight="600" numberOfLines={1}>{person.name}</T>
-              <T size={12} muted numberOfLines={1}>{e2e.enabled ? "🔒 Encrypted · " : ""}{person.role === "team" ? "Our team" : "Customer"}{person.hint ? ` · ${person.hint}` : ""}</T>
+              {typing
+                ? <T size={12} weight="600" color={c.accent} numberOfLines={1}>{typing}</T>
+                : <T size={12} muted numberOfLines={1}>{e2e.enabled ? "🔒 Encrypted · " : ""}{person.role === "team" ? "Our team" : "Customer"}{person.hint ? ` · ${person.hint}` : ""}</T>}
             </View>
           </View>
         ) : chats === null ? <HeaderSkeleton /> : null,
@@ -118,6 +125,7 @@ export default function PersonalChatScreen() {
             onCancelReply={() => setReplyTo(null)}
             editing={editing}
             onCancelEdit={() => setEditing(null)}
+            typing={typingChat}
             disabled={blocked ? `You blocked ${person.name}. Tap to unblock.` : undefined}
             onDisabledPress={blocked ? unblock : undefined}
             encrypt={e2e.enabled}

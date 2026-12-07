@@ -90,20 +90,26 @@ export class PeopleService {
 
   /** People you blocked (only ever sent to you — nobody is told who blocked them). */
   private async blockedList(user: User): Promise<Person[]> {
-    const ids = (await this.em.find(BlockEntity, { where: { blockerId: user.id }, order: { createdAt: "DESC" } })).map((b) => b.blockedId);
-    if (!ids.length) return [];
-    const rows: Parameters<typeof person>[0][] = await this.em.query(`SELECT u.id, u.name, u.role, u.email, c.phone FROM users u LEFT JOIN contacts c ON c.id = u.contact_id WHERE u.id = ANY($1)`, [ids]);
-    const byId = new Map(rows.map((r) => [r.id, person(r)]));
-    return ids.map((id): Person => byId.get(id) ?? { id, name: "Deleted account", role: "customer" });
+    // one round trip (blocks + who they are)
+    const rows: (Omit<Parameters<typeof person>[0], "id"> & { blocked_id: string; id: string | null })[] = await this.em.query(
+      `SELECT b.blocked_id, u.id, u.name, u.role, u.email, c.phone FROM blocks b
+         LEFT JOIN users u ON u.id = b.blocked_id LEFT JOIN contacts c ON c.id = u.contact_id
+        WHERE b.blocker_id = $1 ORDER BY b.created_at DESC`, [user.id]);
+    return rows.map((r): Person => (r.id ? person({ ...r, id: r.id }) : { id: r.blocked_id, name: "Deleted account", role: "customer" }));
   }
 
   /** GET /people — your chats with their messages, newest chat first, and the people you blocked. */
   async list(user: User): Promise<{ chats: PersonalChat[]; blocked: Person[] }> {
     if (!canChat(user)) return { chats: [], blocked: [] };
-    const [chats, blocked, blockedMe] = await Promise.all([
+    // everything that only needs your id at once (each round trip to the database can be ~250 ms)
+    const [chats, blocked, blockedMe, hiddenRows, clearedRows] = await Promise.all([
       this.em.find(PersonalChatEntity, { where: [{ userA: user.id }, { userB: user.id }], order: { lastMessageAt: "DESC" } }),
       this.blockedList(user),
       this.em.find(BlockEntity, { where: { blockedId: user.id } }),
+      // "Delete for me"
+      this.em.find(HiddenMessageEntity, { where: { userId: user.id } }),
+      // "Clear history" (only for you): messages up to then no longer show
+      this.em.createQueryBuilder(ChatPrefEntity, "c").where("c.user_id = :u AND c.kind = 'pm' AND c.cleared_at IS NOT NULL", { u: user.id }).getMany(),
     ]);
     if (!chats.length) return { chats: [], blocked };
     const iBlocked = new Set(blocked.map((p) => p.id));
@@ -113,11 +119,8 @@ export class PeopleService {
       this.em.query(`SELECT u.id, u.name, u.role, u.email, c.phone FROM users u LEFT JOIN contacts c ON c.id = u.contact_id WHERE u.id = ANY($1)`, [otherIds]),
       this.em.find(PersonalMessageEntity, { where: { chatId: In(chats.map((c) => c.id)) }, order: { createdAt: "ASC", seq: "ASC" } }),
     ]);
-    // "Delete for me"
-    const hidden = new Set((await this.em.find(HiddenMessageEntity, { where: { userId: user.id } })).map((h) => h.messageId));
-    // "Clear history" (only for you): messages up to then no longer show
-    const cleared = new Map((await this.em.createQueryBuilder(ChatPrefEntity, "c")
-      .where("c.user_id = :u AND c.kind = 'pm' AND c.cleared_at IS NOT NULL", { u: user.id }).getMany()).map((r) => [r.chatId, r.clearedAt!]));
+    const hidden = new Set(hiddenRows.map((h) => h.messageId));
+    const cleared = new Map(clearedRows.map((r) => [r.chatId, r.clearedAt!]));
     const byId = new Map<string, Person>((people as Parameters<typeof person>[0][]).map((p) => [p.id, person(p)]));
     const now = Date.now();
     const out: PersonalChat[] = [];

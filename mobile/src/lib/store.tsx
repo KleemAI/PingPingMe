@@ -4,6 +4,7 @@ import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import type { AppState as ServerState, Attachment, CallView, CustomerState, ResellerState, TeamState } from "./types";
 import { io, type Socket } from "socket.io-client";
+import { onTypingEvent, setTypingSocket } from "./typing";
 import { storage } from "./storage";
 import { formFile, shrinkPhoto } from "./media";
 import { emitOrderAlert, type OrderAlert } from "./orderAlerts";
@@ -173,6 +174,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       socket.on("call:incoming", (d: { call: CallView }) => emitCallEvent({ type: "incoming", call: d?.call }));
       socket.on("call:update", (d: { call: CallView }) => emitCallEvent({ type: "update", call: d?.call }));
       socket.on("call:ended", (d: { call: CallView }) => emitCallEvent({ type: "ended", call: d?.call }));
+      socket.on("typing", onTypingEvent); // "typing…" in one of my chats (lib/typing.ts)
+      setTypingSocket(socket);
       socket.on("disconnect", () => { live = false; });
       socket.on("auth_error", (e: { message?: string }) => { toast(e?.message ?? "Session expired — please sign in again", "error"); clearSession(); });
     }
@@ -187,7 +190,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       tick++;
       if (!live || tick % 5 === 0) refresh();
     }, 4000);
-    return () => { sub.remove(); clearInterval(id); socket?.close(); };
+    return () => { sub.remove(); clearInterval(id); setTypingSocket(null); socket?.close(); };
   }, [token, refresh, toast, clearSession]);
 
   /** POST to a public auth route on the given server; turns network / server problems into readable errors. */
