@@ -16,6 +16,7 @@ import { callLogText } from "@/lib/calls/format";
 import { ALL, arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { ChatActions, FolderTabs, RowMarks, SelectedTick, useChatPrefs, useFolderTab, type MenuChat } from "./ChatFolders";
 import { confirm } from "./Confirm";
+import { ListSkeleton } from "./Skeleton";
 
 type Row = { key: string; name: string; sub: string; right?: string; unread?: number; header?: string; accent?: boolean; group?: boolean; community?: boolean; announcement?: boolean; at?: number; onPress: () => void; ref?: ChatRef; menu?: MenuChat };
 /** A chat pinned at the top (the customer's chat with our team). */
@@ -125,7 +126,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
         ))}
       </View>
       <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />
-      {!chats && !pinned ? <ActivityIndicator style={{ marginTop: 40 }} color={c.accent} /> : (
+      {!chats && !pinned ? <ListSkeleton style={{ marginTop: 6 }} /> : (
         <FlatList
           data={rows}
           style={{ marginTop: 6 }}

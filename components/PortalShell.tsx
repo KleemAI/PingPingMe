@@ -2,18 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Package, LogOut, Moon, Sun, Loader2, Store, ArrowLeftRight, ShoppingBag } from "lucide-react";
+import { ClipboardList, Package, LogOut, Moon, Sun, Store, ArrowLeftRight, ShoppingBag } from "lucide-react";
 import { logout, useReseller } from "@/lib/client/store";
 import { DevicesButton } from "./LinkedDevices";
 import { useDark } from "./TeamShell";
 import { ReminderAlerts, RemindersButton } from "./Reminders";
 import { TodoAlerts, TodoButton } from "./Todo";
+import { PortalShellSkeleton } from "./Skeleton";
 
 export default function PortalShell({ children }: { children: React.ReactNode }) {
   const { rs, act } = useReseller();
   const path = usePathname();
   const { dark, toggle } = useDark();
-  if (!rs) return <div className="flex h-dvh items-center justify-center"><Loader2 className="animate-spin text-[var(--accent)]" size={32} /></div>;
+  if (!rs) return <PortalShellSkeleton />;
 
   const needs = rs.requests.filter((r) => r.resellerId === rs.reseller.id && (r.resellerResponse === "pending" || r.resellerResponse === "clarification")).length;
   const activeOrders = rs.orders.filter((o) => ["confirmed", "in_progress"].includes(o.status)).length;

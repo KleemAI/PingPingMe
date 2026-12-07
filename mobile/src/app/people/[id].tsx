@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,6 +10,7 @@ import { usePersonalChats } from "@/lib/people";
 import type { Message, Person } from "@/lib/types";
 import { Avatar, Button, Sheet, T } from "@/components/ui";
 import { confirm } from "@/components/Confirm";
+import { HeaderSkeleton, ThreadSkeleton } from "@/components/Skeleton";
 import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEdits } from "@/components/Thread";
 import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
@@ -94,7 +95,7 @@ export default function PersonalChatScreen() {
               <T size={12} muted numberOfLines={1}>{e2e.enabled ? "🔒 Encrypted · " : ""}{person.role === "team" ? "Our team" : "Customer"}{person.hint ? ` · ${person.hint}` : ""}</T>
             </View>
           </View>
-        ) : null,
+        ) : chats === null ? <HeaderSkeleton /> : null,
         headerRight: () => person ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
             <CallHeaderButtons target={{ type: "personal", userId: person.id }} blockedText={blocked ? `Unblock ${person.name} to call` : undefined} />
@@ -106,7 +107,7 @@ export default function PersonalChatScreen() {
         {chat && !blocked && <DisappearingButton row value={chat.disappearSeconds}
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {!chat && chatId && chats === null && !out.length
-          ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={c.muted} /></View> /* loading, not "no messages" */
+          ? <ThreadSkeleton /> /* loading, not "no messages" */
           : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? tools : undefined}
               onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio") : undefined} />}
         {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}

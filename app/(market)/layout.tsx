@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Loader2, LogOut, MessagesSquare, Moon, Sun, LayoutDashboard, BadgeCheck, ShieldAlert } from "lucide-react";
+import { LogOut, MessagesSquare, Moon, Sun, LayoutDashboard, BadgeCheck, ShieldAlert } from "lucide-react";
 import { logout, StoreProvider, useStore } from "@/lib/client/store";
 import { DevicesButton } from "@/components/LinkedDevices";
 import TeamShell, { useDark } from "@/components/TeamShell";
@@ -9,13 +9,14 @@ import CustomerShell from "@/components/CustomerShell";
 import { Avatar } from "@/components/ui";
 import { ReminderAlerts, RemindersButton } from "@/components/Reminders";
 import { TodoAlerts, TodoButton } from "@/components/Todo";
+import { MarketShellSkeleton } from "@/components/Skeleton";
 
 /** Slim top bar for customers and resellers on the P2P market (no side menu). */
 function MarketShell({ children }: { children: React.ReactNode }) {
   const { state } = useStore();
   const { dark, toggle } = useDark();
   if (!state) {
-    return <div className="flex h-dvh items-center justify-center"><Loader2 className="animate-spin text-[var(--accent)]" size={32} /></div>;
+    return <MarketShellSkeleton />;
   }
   const me = state.me;
   const customer = state.scope === "customer";

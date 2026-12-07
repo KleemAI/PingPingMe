@@ -1,16 +1,14 @@
 import { Redirect, Stack } from "expo-router";
-import { ActivityIndicator, View } from "react-native";
+import { ScreenSkeleton } from "@/components/Skeleton";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
 import { P2PProvider } from "@/lib/p2p";
 import { useGlass } from "@/components/p2p/glass";
 
 /** P2P market — for every signed-in user (customers start here; team and resellers open it from More / Account). */
 export default function P2PLayout() {
   const { ready, token, state } = useStore();
-  const { c } = useTheme();
   const g = useGlass();
-  if (!ready || (token && !state)) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: c.screen }}><ActivityIndicator size="large" color={c.accent} /></View>;
+  if (!ready || (token && !state)) return <ScreenSkeleton />;
   if (!token || !state) return <Redirect href="/login" />;
   return (
     <P2PProvider>

@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
 import { useStore } from "./store";
 import { useTheme } from "./theme";
 import { T } from "@/components/ui";
+import { ScreenSkeleton } from "@/components/Skeleton";
 import type { Merchant, P2PAd, P2POrder, P2PState } from "./p2p-types";
 import { track } from "./busy";
 
@@ -127,9 +128,10 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   }, [s, now, run, say, reload]);
 
   if (!value) {
+    if (!err) return <ScreenSkeleton />;
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: c.screen, padding: 24 }}>
-        {err ? <T muted style={{ textAlign: "center" }}>{err}</T> : <ActivityIndicator size="large" color={c.accent} />}
+        <T muted style={{ textAlign: "center" }}>{err}</T>
       </View>
     );
   }

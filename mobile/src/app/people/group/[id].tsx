@@ -9,6 +9,7 @@ import { useTheme } from "@/lib/theme";
 import { LARGE_GROUP_TEXT, membersLabel, usePersonalChats } from "@/lib/people";
 import type { Message } from "@/lib/types";
 import { Avatar, Empty, T } from "@/components/ui";
+import { HeaderSkeleton, ThreadSkeleton } from "@/components/Skeleton";
 import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEdits } from "@/components/Thread";
 import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
@@ -62,7 +63,17 @@ export default function GroupChatScreen() {
   const shown = useMemo(() => withOutbox(outKey, out, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
     [outKey, out, messages, me?.id, me?.name]);
 
-  if (!group) return chats ? <Empty icon="people-outline" title="Group not found" text="You may have left it or been removed." /> : null;
+  if (!group) return (
+    <View style={{ flex: 1 }}>
+      {/* setOptions sticks after unmount, so the not-found case must clear the skeleton title itself
+          (undefined falls back to the layout's "Group" title) */}
+      <Stack.Screen options={{ headerTitle: chats ? undefined : () => <HeaderSkeleton /> }} />
+      {chats
+        ? <Empty icon="people-outline" title="Group not found" text="You may have left it or been removed." />
+        // still loading: a thread-shaped placeholder instead of a blank screen
+        : <ThreadSkeleton />}
+    </View>
+  );
   // the announcements of a community open the community; other groups open group info
   const info = () => group.announcement && group.communityId
     ? router.push({ pathname: "/people/community/[id]", params: { id: group.communityId } })

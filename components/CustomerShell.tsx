@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, BadgeCheck, ClipboardList, Loader2, LogOut, Menu, MessageCircle, MessagesSquare, Moon, ShieldAlert, ShoppingBag, Sun, X } from "lucide-react";
+import { ArrowLeftRight, BadgeCheck, ClipboardList, LogOut, Menu, MessageCircle, MessagesSquare, Moon, ShieldAlert, ShoppingBag, Sun, X } from "lucide-react";
 import { logout, useStore } from "@/lib/client/store";
 import { DevicesButton } from "./LinkedDevices";
 import { usePersonalChats } from "./People";
@@ -13,6 +13,7 @@ import { Avatar } from "./ui";
 import { ReminderAlerts, RemindersButton } from "./Reminders";
 import { TodoAlerts, TodoButton } from "./Todo";
 import { StorageMeter } from "./Storage";
+import { AppShellSkeleton } from "./Skeleton";
 
 /** Customer area: left side menu (drawer on phones) with Products, Chat, My requests and the P2P market. */
 export default function CustomerShell({ children }: { children: React.ReactNode }) {
@@ -24,7 +25,7 @@ export default function CustomerShell({ children }: { children: React.ReactNode 
   useEffect(() => setDrawer(false), [path]);
 
   if (!state || state.scope !== "customer") {
-    return <div className="flex h-dvh items-center justify-center"><Loader2 className="animate-spin text-[var(--accent)]" size={32} /></div>;
+    return <AppShellSkeleton navItems={5} topBar="mobile" />;
   }
   const cs = state as CustomerState;
   const openRequests = cs.requests.filter((r) => !["completed", "cancelled"].includes(r.status)).length;

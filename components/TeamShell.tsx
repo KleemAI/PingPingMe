@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, MessageCircle, Building2, Store, ClipboardList, Package, Scale, Settings, Moon, Sun, LogOut, Bell, Menu, X, MessagesSquare,
-  AlertTriangle, Clock, Send, Loader2, ArrowLeftRight, UserCheck, ShoppingBag, Briefcase, ScanLine,
+  AlertTriangle, Clock, Send, ArrowLeftRight, UserCheck, ShoppingBag, Briefcase, ScanLine,
 } from "lucide-react";
 import { logout, useTeam } from "@/lib/client/store";
 import { DevicesButton } from "./LinkedDevices";
@@ -14,6 +14,7 @@ import { Avatar } from "./ui";
 import { ReminderAlerts, RemindersButton } from "./Reminders";
 import { TodoAlerts, TodoButton } from "./Todo";
 import { StorageMeter } from "./Storage";
+import { AppShellSkeleton } from "./Skeleton";
 
 export function useDark() {
   const [dark, setDark] = useState(false);
@@ -50,11 +51,7 @@ export default function TeamShell({ children }: { children: React.ReactNode }) {
   }, [unreadTotal, team]);
 
   if (!team || !o) {
-    return (
-      <div className="flex h-dvh items-center justify-center">
-        <Loader2 className="animate-spin text-[var(--accent)]" size={32} />
-      </div>
-    );
+    return <AppShellSkeleton navItems={13} />;
   }
 
   const db = team.db;

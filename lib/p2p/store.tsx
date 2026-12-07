@@ -6,7 +6,7 @@
  * the checks here only give quick feedback.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { P2PSkeleton } from "@/components/Skeleton";
 import { useStore } from "@/lib/client/store";
 import { quietly, track } from "@/lib/client/busy";
 import type { Merchant, P2PAd, P2POrder, P2PState, PayTo, PaymentMethod } from "./types";
@@ -171,10 +171,11 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   }, [s, now, run, sendMessage, upload, withFile]);
 
   if (!value) {
+    // still on the way: the market's shape; a failed load keeps its message + Try again
+    if (!loadError) return <P2PSkeleton />;
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-[14px] text-[var(--muted)]">
-        {loadError ? <><p>{loadError}</p><button onClick={refresh} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 font-medium text-[var(--text)] hover:bg-[var(--hover)]">Try again</button></>
-          : <Loader2 className="animate-spin text-[var(--accent)]" size={28} />}
+        <p>{loadError}</p><button onClick={refresh} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 font-medium text-[var(--text)] hover:bg-[var(--hover)]">Try again</button>
       </div>
     );
   }

@@ -24,6 +24,7 @@ import type { CallLog, ScheduledMessage } from "@/lib/types";
 import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
 import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { ALL, arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
+import { BubblesSkeleton, ChatRowsSkeleton, ThreadSkeleton } from "./Skeleton";
 
 /** Scheduled messages of a personal / group chat: the words (opened here if encrypted) and saving a change (sealed again). */
 function scheduledHelpers(e2e: ReturnType<typeof useE2E>, act: ReturnType<typeof useStore>["act"]) {
@@ -186,7 +187,7 @@ export function ForwardDialog({ msgs, meId, onClose }: { msgs: Message[]; meId: 
           {searching && <Loader2 size={14} className="shrink-0 animate-spin text-[var(--muted)]" />}
         </label>
         <ul className="scroll-thin max-h-64 overflow-y-auto">
-          {!chats && <li className="flex justify-center py-6"><Loader2 className="animate-spin text-[var(--muted)]" /></li>}
+          {!chats && <ChatRowsSkeleton count={4} avatar={34} compact />}
           {chats && !shown.length && !others.length && <li className="px-2 py-3 text-[13px] text-[var(--muted)]">{searching ? "Searching…" : t ? `Nobody found for \u201c${q.trim()}\u201d.` : "No chats yet — search for someone."}</li>}
           {[...shown, ...others].map((x, i) => {
             const on = isPicked(x);
@@ -510,7 +511,7 @@ export default function People() {
           <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} onOpen={openHit} /></ul>
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
-          {!chats && <li className="flex justify-center py-10"><Loader2 className="animate-spin text-[var(--muted)]" /></li>}
+          {!chats && <ChatRowsSkeleton />}
           {!t && tab === ALL && communities.map((c) => row(`cm:${c.id}`, c.name,
             <span className="flex items-center gap-1"><Megaphone size={12} className="shrink-0" /> <span className="truncate">Community · {c.groups.length - 1} group{c.groups.length === 2 ? "" : "s"} · {c.memberCount} members</span></span>,
             <span className="shrink-0 text-[11.5px] text-[var(--muted)]">Community</span>, () => setCommunityId(c.id), communityId === c.id, true, "community"))}
@@ -542,7 +543,9 @@ export default function People() {
         )}
       </section>
       <section className={`min-w-0 flex-1 flex-col ${open ? "flex" : "hidden md:flex"}`}>
-        {group ? <GroupView key={group.id} group={group} meId={me?.id} onBack={() => setOpen(null)} reload={reload} communities={communities} groups={groups} starred={starred} onOpenGroup={(id) => setOpen({ kind: "group", id })} /> : !open || !header ? (
+        {group ? <GroupView key={group.id} group={group} meId={me?.id} onBack={() => setOpen(null)} reload={reload} communities={communities} groups={groups} starred={starred} onOpenGroup={(id) => setOpen({ kind: "group", id })} />
+          : open?.kind === "group" && !chats ? <ThreadSkeleton /> /* a group opened before the list arrived: its shape, not the "Chats" placeholder */
+          : !open || !header ? (
           <div className="flex flex-1 items-center justify-center"><Empty icon={MessagesSquare} title="Chats" text="Search someone on the left and say hello — or make a group." /></div>
         ) : (
           <>
@@ -572,12 +575,13 @@ export default function People() {
               </div>
               {chatOptions.picker}
             </header>
-            <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
+            {/* the chat list (and so this chat's messages) is still on the way; the header and message box already work */}
+            {!chats && !shown.length ? <BubblesSkeleton /> : <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
               onCallClick={calls.available ? (m) => {
                 if (!m.call || !pmPerson) return;
                 if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }
                 void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media);
-              } : undefined} />
+              } : undefined} />}
             {!isBlocked && <ScheduledBar items={pmScheduled.items} textOf={pmSchedTools.textOf} onSave={pmSchedTools.onSave} />}
             <Composer
               allowViewOnce

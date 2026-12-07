@@ -1,12 +1,12 @@
 import { Redirect, Stack } from "expo-router";
-import { ActivityIndicator, View } from "react-native";
+import { ScreenSkeleton } from "@/components/Skeleton";
 import { HOME, useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 
 export default function TeamLayout() {
   const { ready, token, state } = useStore();
   const { c } = useTheme();
-  if (!ready || (token && !state)) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: c.screen }}><ActivityIndicator size="large" color={c.accent} /></View>;
+  if (!ready || (token && !state)) return <ScreenSkeleton />;
   if (!token || !state) return <Redirect href="/login" />;
   if (state.scope !== "team") return <Redirect href={HOME[state.scope]} />;
   return (

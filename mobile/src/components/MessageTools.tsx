@@ -7,6 +7,7 @@ import { usePersonalChats } from "@/lib/people";
 import { convertForForward, sealTo } from "@/lib/e2e";
 import type { Attachment, Message, Person } from "@/lib/types";
 import { Avatar, Button, Sheet, T } from "./ui";
+import { ListSkeleton } from "./Skeleton";
 import { canDeleteOwn, canEditOwn, snippet, type MessageTools } from "./Thread";
 
 /** Like WhatsApp: forward to at most 5 chats at a time. */
@@ -115,7 +116,7 @@ export function ForwardSheet({ msgs, meId, onClose }: { msgs: Message[] | null; 
         </View>
       </View>
       <ScrollView nestedScrollEnabled style={{ maxHeight: 340 }} contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 6 }} keyboardShouldPersistTaps="handled">
-        {!chats && <ActivityIndicator color={c.muted} style={{ marginVertical: 20 }} />}
+        {!chats && <ListSkeleton rows={4} avatar={38} divider={false} />}
         {chats && !shown.length && !others.length && <T muted size={13} style={{ padding: 10 }}>{searching ? "Searching…" : t ? `Nobody found for \u201c${q.trim()}\u201d.` : "No chats yet — search for someone."}</T>}
         {[...shown, ...others].map((x, i) => {
           const on = picked.some((p) => p.key === x.key);

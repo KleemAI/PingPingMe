@@ -4,6 +4,7 @@ import { ActivityIndicator, View } from "react-native";
 import { HOME, useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { Button, T } from "@/components/ui";
+import { ScreenSkeleton } from "@/components/Skeleton";
 
 /** How long to show only the spinner before explaining that the server can't be reached. */
 const SLOW_MS = 8000;
@@ -21,6 +22,8 @@ export default function Index() {
     return () => clearTimeout(t);
   }, [loading]);
 
+  // the app's shape (header, chat rows) while the first data loads; only when the server is slow, the reason instead
+  if (loading && !(slow && ready && token)) return <ScreenSkeleton />;
   if (loading) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 14 }}>

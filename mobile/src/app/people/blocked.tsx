@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, View } from "react-native";
+import { FlatList, StyleSheet, View } from "react-native";
+import { ListSkeleton } from "@/components/Skeleton";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { usePersonalChats } from "@/lib/people";
@@ -16,7 +17,7 @@ export default function BlockedContacts() {
     act("pm.unblock", { userId: id }, `${name} unblocked`).then(reload).catch(() => {}).finally(() => setBusy(null));
   };
 
-  if (!chats) return <ActivityIndicator style={{ marginTop: 40 }} color={c.accent} />;
+  if (!chats) return <ListSkeleton rows={4} avatar={46} style={{ flex: 1, backgroundColor: c.card }} />;
   return (
     <View style={{ flex: 1, backgroundColor: c.card }}>
       <FlatList
