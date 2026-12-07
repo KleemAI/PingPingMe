@@ -12,6 +12,24 @@ import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { overAllowance, uploadAllowance } from "../security/upload-limit.guard";
 import { compressVideo, isVideo } from "./media";
 
+/** Photos that get a blurred preview (gifs and svgs don't). */
+const isPhoto = (mime: string) => mime.startsWith("image/") && mime !== "image/gif" && mime !== "image/svg+xml";
+
+/** The preview / size fields of a file row, only the ones that are set. */
+const photoInfo = (f: { preview?: string | null; w?: number | null; h?: number | null }) => ({
+  ...(f.preview ? { preview: f.preview } : {}),
+  ...(f.w && f.h ? { w: Number(f.w), h: Number(f.h) } : {}),
+});
+
+/** Checks the preview fields sent with a photo upload; anything wrong is just left out. */
+function readPhotoInfo(mime: string, p: { preview?: unknown; w?: unknown; h?: unknown } = {}) {
+  if (!isPhoto(mime)) return { preview: null, w: null, h: null };
+  const preview = typeof p.preview === "string" && p.preview.length <= 1500 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.preview) ? p.preview : null;
+  const side = (v: unknown) => { const n = Number(v); return v !== "" && v != null && Number.isInteger(n) && n >= 1 && n <= 20000 ? n : null; };
+  const w = side(p.w), h = side(p.h);
+  return { preview, ...(w && h ? { w, h } : { w: null, h: null }) };
+}
+
 const gb = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
 
 export const E2E_MIME = "application/x-bm-encrypted";
@@ -56,7 +74,8 @@ export const FILE_USED_IN = ["personal_messages", "group_messages", "messages", 
 export class FilesService {
   constructor(private readonly uow: UnitOfWork) {}
 
-  async upload(user: User, file?: Express.Multer.File): Promise<Attachment> {
+  /** `photo`: the blurred preview and real size sent with a photo (never kept for an encrypted file — the server must not see it). */
+  async upload(user: User, file?: Express.Multer.File, photo?: { preview?: unknown; w?: unknown; h?: unknown }): Promise<Attachment> {
     if (!file) throw badRequest("No file");
     // encrypted files may be videos the server can't shrink, so they get the video limit
     const big = isVideo(file.mimetype) || file.mimetype === E2E_MIME;
@@ -78,11 +97,12 @@ export class FilesService {
     if (use.quota && use.used + data.length > use.quota) {
       throw new AppError(413, `Your storage is full — ${gb(use.used)} of ${gb(use.quota)} used. Delete old files or ask our team for more space.`);
     }
+    const info = readPhotoInfo(mime, photo); // E2E_MIME isn't a photo, so an encrypted file never keeps one
     const id = newId("f");
     await this.uow.write(user, async ({ em }) => {
-      await em.insert(FileEntity, { id, name, size: data.length, mime, data, uploadedBy: user.id, at: Date.now() });
+      await em.insert(FileEntity, { id, name, size: data.length, mime, ...info, data, uploadedBy: user.id, at: Date.now() });
     });
-    return { id, name, size: data.length, mime };
+    return { id, name, size: data.length, mime, ...photoInfo(info) };
   }
 
   /** Storage used by everything a user uploaded, and their quota (0 = no limit). */
@@ -255,12 +275,12 @@ export class FilesService {
          UNION ALL SELECT 1 FROM messages WHERE view_once AND attachments @> $1::jsonb LIMIT 1`, [once]);
       if (viewOnce.length) throw badRequest("View-once photos and videos can't be forwarded");
       const id = newId("f");
-      const [row]: { name: string; size: number; mime: string }[] = await tx.em.query(
-        `INSERT INTO files (id, name, size, mime, data, uploaded_by, at)
-         SELECT $1, name, size, mime, data, $2, $3 FROM files WHERE id = $4 AND data IS NOT NULL
-         RETURNING name, size, mime`, [id, tx.user.id, new Date(), fid]);
+      const [row]: { name: string; size: number; mime: string; preview: string | null; w: number | null; h: number | null }[] = await tx.em.query(
+        `INSERT INTO files (id, name, size, mime, preview, w, h, data, uploaded_by, at)
+         SELECT $1, name, size, mime, preview, w, h, data, $2, $3 FROM files WHERE id = $4 AND data IS NOT NULL
+         RETURNING name, size, mime, preview, w, h`, [id, tx.user.id, new Date(), fid]);
       if (!row) throw notFound("Attachment (file missing)");
-      out.push({ id, name: row.name, size: Number(row.size), mime: row.mime });
+      out.push({ id, name: row.name, size: Number(row.size), mime: row.mime, ...photoInfo(row) });
     }
     return out;
   }
@@ -273,11 +293,11 @@ export class FilesService {
     const out: Attachment[] = [];
     for (const a of files) {
       const id = newId("f");
-      const [row]: unknown[] = await tx.em.query(
-        `INSERT INTO files (id, name, size, mime, data, uploaded_by, at)
-         SELECT $1, name, size, mime, data, uploaded_by, $2 FROM files WHERE id = $3 AND uploaded_by = $4 AND data IS NOT NULL
-         RETURNING id`, [id, new Date(), a.id, tx.user.id]);
-      out.push(row ? { ...a, id } : a);
+      const [row]: { preview: string | null; w: number | null; h: number | null }[] = await tx.em.query(
+        `INSERT INTO files (id, name, size, mime, preview, w, h, data, uploaded_by, at)
+         SELECT $1, name, size, mime, preview, w, h, data, uploaded_by, $2 FROM files WHERE id = $3 AND uploaded_by = $4 AND data IS NOT NULL
+         RETURNING preview, w, h`, [id, new Date(), a.id, tx.user.id]);
+      out.push(row ? { ...a, id, ...photoInfo(row) } : a);
     }
     return out;
   }
@@ -301,7 +321,7 @@ export class FilesService {
       const f = rows.find((r) => r.id === fid);
       if (!f) throw notFound("Attachment");
       if (!isTeam(tx.user) && f.uploadedBy !== tx.user.id) throw forbidden("Not your attachment");
-      return { id: f.id, name: f.name, size: f.size, mime: f.mime };
+      return { id: f.id, name: f.name, size: f.size, mime: f.mime, ...photoInfo(f) };
     });
   }
 }

@@ -38,7 +38,7 @@ function attachmentsFrom(db: DB, user: User, ids: unknown): Attachment[] {
   return ids.map((id) => {
     const f = need(db.files.find((x) => x.id === id), "Attachment");
     if (!isTeam(user) && f.uploadedBy !== user.id) throw new HttpError(403, "Not your attachment");
-    return { id: f.id, name: f.name, size: f.size, mime: f.mime };
+    return { id: f.id, name: f.name, size: f.size, mime: f.mime, ...(f.preview ? { preview: f.preview } : {}), ...(f.w && f.h ? { w: f.w, h: f.h } : {}) };
   });
 }
 

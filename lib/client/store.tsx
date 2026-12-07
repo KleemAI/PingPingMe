@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { useRouter } from "next/navigation";
 import { io, type Socket } from "socket.io-client";
 import type { AppState, ResellerState, TeamState, Attachment } from "../types";
-import { shrinkPhoto } from "./media";
+import { preparePhoto } from "./media";
 import { emitOrder, type NewOrder } from "./orderAlerts";
 import { quietly, track } from "./busy";
 import { clearOutbox } from "./outbox";
@@ -164,8 +164,9 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
   );
 
   const upload = useCallback((picked: File) => track(async () => {
-    const f = await shrinkPhoto(picked); // photos: 1080 px JPEG before upload (videos: 720p on the server)
+    const { file: f, preview } = await preparePhoto(picked); // photos: 1080 px JPEG before upload (videos: 720p on the server)
     const fd = new FormData();
+    if (preview) { fd.append("preview", preview.preview); fd.append("w", String(preview.w)); fd.append("h", String(preview.h)); } // before "file"
     fd.append("file", f);
     const res = await fetch("/api/upload", { method: "POST", body: fd });
     const data = await res.json().catch(() => ({ error: `Upload failed (${res.status})` }));

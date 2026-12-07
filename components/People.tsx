@@ -13,8 +13,8 @@ import { Forward as ForwardIcon } from "lucide-react";
 import { CommunityInfo, NewCommunity } from "./Community";
 import { SearchChips, SearchResults, useGlobalSearch, type SearchHit, type SearchType } from "./GlobalSearch";
 import { fuzzyScore } from "@/lib/fuzzy";
-import { E2E_GROUP_LIMIT, LOCKED_TEXT, convertForForward, filesOf, openMessage, sealTo, useE2E } from "@/lib/client/e2e";
-import type { MyDevice } from "@/lib/e2eCore";
+import { E2E_GROUP_LIMIT, LOCKED_TEXT, convertForForward, filesOf, openMessage, sealTo, shapeOf, useE2E } from "@/lib/client/e2e";
+import type { E2EFile, MyDevice } from "@/lib/e2eCore";
 import { ask } from "@/components/Confirm";
 import { sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 import { CallHeaderButtons, GroupCallBanner } from "./calls/CallButtons";
@@ -35,7 +35,7 @@ function scheduledHelpers(e2e: ReturnType<typeof useE2E>, act: ReturnType<typeof
     if (change.sendAt !== undefined) payload.sendAt = change.sendAt;
     if (change.text !== undefined) {
       // an encrypted one gets a new envelope with the same files, a plain one stays plain
-      if (s.e2e) Object.assign(payload, await sealFor(e2e, change.text, filesOf(openMessage(s.id, s.e2e, e2e.me), s.attachments)));
+      if (s.e2e) Object.assign(payload, await sealFor(e2e, change.text, filesOf(openMessage(s.id, s.e2e, e2e.me), s.attachments), s.viewOnce));
       else payload.text = change.text;
     }
     await act("scheduled.edit", payload, editToast(change, s));
@@ -47,13 +47,20 @@ function scheduledHelpers(e2e: ReturnType<typeof useE2E>, act: ReturnType<typeof
  * What to send: encrypted ({ e2e }) when the chat is encrypted, else plain ({ text }). Files uploaded encrypted can
  * only go in an encrypted message — if that isn't possible right now, stop instead of sending unreadable files.
  */
-async function sealFor(e2e: ReturnType<typeof useE2E>, text: string, attachments: Attachment[]): Promise<{ text: string } | { e2e: NonNullable<Awaited<ReturnType<ReturnType<typeof useE2E>["seal"]>>> }> {
-  const files = attachments.filter((a) => a.e2e).map((a) => ({ id: a.id, key: a.e2e!.key, nonce: a.e2e!.nonce, name: a.name, mime: a.mime, size: a.size }));
+async function sealFor(e2e: ReturnType<typeof useE2E>, text: string, attachments: Attachment[], viewOnce?: boolean): Promise<{ text: string } | { e2e: NonNullable<Awaited<ReturnType<ReturnType<typeof useE2E>["seal"]>>> }> {
+  const files = attachments.filter((a) => a.e2e).map((a) => e2eFile(a, viewOnce));
   if (!e2e.enabled && !files.length) return { text };
   const env = await e2e.seal({ text, files });
   if (env) return { e2e: env };
   if (files.length) throw new Error("Couldn't encrypt this message — try again");
   return { text };
+}
+
+/** A file as it goes inside an encrypted message. View once: no blurred stand-in (it would show the photo). */
+function e2eFile(a: Attachment, viewOnce?: boolean): E2EFile {
+  const shape = shapeOf(a);
+  if (viewOnce) delete shape.preview;
+  return { id: a.id, key: a.e2e!.key, nonce: a.e2e!.nonce, name: a.name, mime: a.mime, size: a.size, ...shape };
 }
 
 /** Text of a chat message for lists and bubbles — encrypted ones are opened on this device. */
@@ -127,7 +134,7 @@ async function forwardOne(m: Message, t: ForwardTarget, meId: string, act: Retur
   // encrypted when everyone there can get encrypted messages (a large group never is)
   if (!t.large && await sealTo(meId, t.people, { text: "", files: [] })) {
     const files = await filesFor(true);
-    const env = await sealTo(meId, t.people, { text: m.text, files: files.map((a) => ({ id: a.id, key: a.e2e!.key, nonce: a.e2e!.nonce, name: a.name, mime: a.mime, size: a.size })) });
+    const env = await sealTo(meId, t.people, { text: m.text, files: files.map((a) => e2eFile(a, m.viewOnce)) });
     if (!env) throw new Error(`Couldn't encrypt for ${t.name} — try again`);
     return act(t.action, { ...t.send, e2e: env, attachments: files.map((a) => a.id), forwarded: true });
   }
@@ -608,7 +615,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
       const m = editing;
       setEditing(null);
       pmEdits.run(m.id, text, async () => {
-        const sealed = m.encrypted ? await sealFor(e2e, text, m.attachments) : { text };
+        const sealed = m.encrypted ? await sealFor(e2e, text, m.attachments, m.viewOnce) : { text };
         await act("msg.edit", { messageId: m.id, ...sealed });
         await reload();
       });
@@ -621,7 +628,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
     const reply = replyTo?.id;
     setReplyTo(null);
     sendNow(`pm:${personId}`, { text, attachments, viewOnce, replyTo: reply }, messages.map((m) => m.id), async () => {
-      const sealed = await sealFor(e2e, text, attachments);
+      const sealed = await sealFor(e2e, text, attachments, viewOnce);
       const id = (await act("pm.send", { ...target, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, replyTo: reply }, undefined, { quiet: true, silent: true })) as string;
       // only if that chat is still the open one (you may have moved on while it was sending)
       onChatId?.(personId, id);
@@ -645,7 +652,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
   const pmSchedTools = scheduledHelpers(e2e, act);
   const schedulePm = async (text: string, attachments: Attachment[], sendAt: number, viewOnce?: boolean, repeat?: number[]) => {
     if (!pmPerson) return;
-    const sealed = await sealFor(e2e, text, attachments).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
+    const sealed = await sealFor(e2e, text, attachments, viewOnce).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
     await act("scheduled.create", { kind: "pm", targetId: pmPerson.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce, sendAt, ...repeatPayload({ repeat }) }, scheduledToast(sendAt, repeat));
   };
   const pmTypingChat = useMemo(() => (chat ? { kind: "pm" as const, id: chat.id } : null), [chat?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -807,7 +814,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
         onCancelEdit={() => setEditing(null)}
         onSchedule={async (_m, text, attachments, sendAt, opts) => {
           // like schedulePm: say why it wasn't scheduled (the Composer only puts the words back)
-          const sealed = await sealFor(e2e, text, attachments).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
+          const sealed = await sealFor(e2e, text, attachments, opts?.viewOnce).catch((e) => { toast(e instanceof Error ? e.message : "Couldn't encrypt", "error"); throw e; });
           await act("scheduled.create", { kind: "group", targetId: group.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat));
         }}
         typing={typingChat}
@@ -819,7 +826,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
             const m = editing;
             setEditing(null);
             edits.run(m.id, text, async () => {
-              const sealed = m.encrypted ? await sealFor(e2e, text, m.attachments) : { text };
+              const sealed = m.encrypted ? await sealFor(e2e, text, m.attachments, m.viewOnce) : { text };
               await act("msg.edit", { messageId: m.id, ...sealed });
               await reload();
             });
@@ -829,7 +836,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
           const groupId = group.id, viewOnce = opts?.viewOnce, reply = replyTo?.id;
           setReplyTo(null);
           sendNow(outKey, { text, attachments, viewOnce, replyTo: reply }, messages.map((m) => m.id), async () => {
-            const sealed = await sealFor(e2e, text, attachments);
+            const sealed = await sealFor(e2e, text, attachments, viewOnce);
             // plain: this app knows the message isn't encrypted (the server turns away plain text from old apps in bigger groups)
             await act("group.send", { groupId, ...sealed, plain: "text" in sealed || undefined, attachments: attachments.map((a) => a.id), viewOnce, replyTo: reply }, undefined, { quiet: true, silent: true });
             void reload();

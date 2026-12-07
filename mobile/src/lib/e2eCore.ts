@@ -12,7 +12,7 @@ export type DeviceKey = { id: string; key: string };
 export type MyDevice = { id: string; publicKey: string; secretKey: string };
 /** What's inside an encrypted message. */
 export type E2EBody = { text: string; files: E2EFile[] };
-export type E2EFile = { id: string; key: string; nonce: string; name: string; mime: string; size: number };
+export type E2EFile = { id: string; key: string; nonce: string; name: string; mime: string; size: number; preview?: string; w?: number; h?: number };
 
 export const E2E_MIME = "application/x-bm-encrypted";
 const MAGIC = [0x42, 0x4d, 0x45, 0x32]; // "BME2"

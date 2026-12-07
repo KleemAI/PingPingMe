@@ -11,7 +11,7 @@ import {
   E2E_MIME, decryptFile, decryptMessage, encryptFile, encryptMessage, newDevice, publicKeyOf,
   type DeviceKey, type E2EBody, type E2EEnvelope, type MyDevice,
 } from "@/lib/e2eCore";
-import { shrinkPhoto } from "./media";
+import { preparePhoto } from "./media";
 
 const devices = new Map<string, { at: number; p: Promise<MyDevice | null> }>();
 
@@ -82,15 +82,26 @@ export function filesOf(body: E2EBody | null, server: Attachment[]): Attachment[
   if (!body) return [];
   return server.flatMap((a) => {
     const f = body.files.find((x) => x.id === a.id);
-    return f ? [{ id: a.id, name: f.name, mime: f.mime, size: f.size, e2e: { key: f.key, nonce: f.nonce } }] : [];
+    return f ? [{ id: a.id, name: f.name, mime: f.mime, size: f.size, ...shapeOf(f), e2e: { key: f.key, nonce: f.nonce } }] : [];
   });
 }
 
 export const LOCKED_TEXT = "🔒 Waiting for this message. It was encrypted before this browser was set up, so it can't be opened here.";
 
-/** Encrypt a file in the browser and upload it (photos are made small first). */
+/** A photo's blurred stand-in and size, if it has them (only well-formed values are kept). */
+export function shapeOf(a: { preview?: string; w?: number; h?: number }): { preview?: string; w?: number; h?: number } {
+  const out: { preview?: string; w?: number; h?: number } = {};
+  if (typeof a.preview === "string" && a.preview.startsWith("data:image/jpeg;base64,") && a.preview.length <= 1500) out.preview = a.preview;
+  if (Number.isInteger(a.w) && Number.isInteger(a.h) && a.w! > 0 && a.h! > 0) { out.w = a.w; out.h = a.h; }
+  return out;
+}
+
+/**
+ * Encrypt a file in the browser and upload it (photos are made small first). A photo's blurred stand-in stays on the
+ * returned attachment only: it goes inside the encrypted message, never to the server.
+ */
 export async function uploadEncrypted(picked: File): Promise<Attachment> {
-  const f = await shrinkPhoto(picked);
+  const { file: f, preview } = await preparePhoto(picked);
   const bytes = new Uint8Array(await f.arrayBuffer());
   const { data, key, nonce } = encryptFile(bytes);
   const fd = new FormData();
@@ -98,7 +109,7 @@ export async function uploadEncrypted(picked: File): Promise<Attachment> {
   const res = await fetch("/api/upload", { method: "POST", body: fd });
   const out = await res.json().catch(() => ({ error: `Upload failed (${res.status})` }));
   if (!res.ok) throw new Error(out.error ?? "Upload failed");
-  return { id: out.id, name: f.name, size: f.size, mime: f.type || "application/octet-stream", e2e: { key, nonce } };
+  return { id: out.id, name: f.name, size: f.size, mime: f.type || "application/octet-stream", ...(preview ? shapeOf(preview) : {}), e2e: { key, nonce } };
 }
 
 /**
@@ -109,8 +120,10 @@ export async function convertForForward(a: Attachment, encrypt: boolean): Promis
   const r = await fetch(`/api/files/${a.id}`).catch(() => null);
   if (!r?.ok) throw new Error(`Couldn't open ${a.name}`);
   const stored = new Uint8Array(await r.arrayBuffer());
-  const upload = async (bytes: Uint8Array, name: string, type: string) => {
+  const upload = async (bytes: Uint8Array, name: string, type: string, shape?: { preview?: string; w?: number; h?: number }) => {
     const fd = new FormData();
+    // a plain upload carries the photo's stand-in (before "file"); an encrypted one never does
+    if (shape?.preview && shape.w && shape.h) { fd.append("preview", shape.preview); fd.append("w", String(shape.w)); fd.append("h", String(shape.h)); }
     fd.append("file", new File([bytes as BlobPart], name, { type }));
     const res = await fetch("/api/upload", { method: "POST", body: fd });
     const out = await res.json().catch(() => ({ error: `Upload failed (${res.status})` }));
@@ -119,11 +132,11 @@ export async function convertForForward(a: Attachment, encrypt: boolean): Promis
   };
   if (encrypt) {
     const { data, key, nonce } = encryptFile(stored);
-    return { id: await upload(data, "encrypted.bin", E2E_MIME), name: a.name, size: stored.length, mime: a.mime, e2e: { key, nonce } };
+    return { id: await upload(data, "encrypted.bin", E2E_MIME), name: a.name, size: stored.length, mime: a.mime, ...shapeOf(a), e2e: { key, nonce } };
   }
   const plain = a.e2e ? decryptFile(stored, a.e2e.key, a.e2e.nonce) : stored;
   if (!plain) throw new Error(`Couldn't open ${a.name}`);
-  return { id: await upload(plain, a.name, a.mime), name: a.name, size: plain.length, mime: a.mime };
+  return { id: await upload(plain, a.name, a.mime, shapeOf(a)), name: a.name, size: plain.length, mime: a.mime, ...shapeOf(a) };
 }
 
 const urls = new Map<string, Promise<string | null>>();

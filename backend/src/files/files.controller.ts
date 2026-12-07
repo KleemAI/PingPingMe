@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Param, Post, Res, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Res, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
 import { UploadLimitGuard } from "../security/upload-limit.guard";
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Response } from "express";
@@ -11,12 +11,15 @@ import { FilesService } from "./files.service";
 export class FilesController {
   constructor(private readonly files: FilesService) {}
 
-  /** multipart/form-data with a `file` field → `{ id, name, size, mime }`. Pass the id in `attachments: [id]` when sending. */
+  /**
+   * multipart/form-data with a `file` field → `{ id, name, size, mime }`. Pass the id in `attachments: [id]` when sending.
+   * A photo may come with `preview` / `w` / `h` text fields (before `file`): its blurred stand-in and real size.
+   */
   @Post() @HttpCode(200)
   @UseGuards(UploadLimitGuard) // a few at a time + a daily allowance per user
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: env.maxVideoBytes + 1 } }))
-  upload(@CurrentUser() u: User, @UploadedFile() file?: Express.Multer.File) {
-    return this.files.upload(u, file);
+  upload(@CurrentUser() u: User, @UploadedFile() file?: Express.Multer.File, @Body() body?: { preview?: unknown; w?: unknown; h?: unknown }) {
+    return this.files.upload(u, file, body);
   }
 
   /** `{ used, quota, files }` — how much of your storage your uploads take (quota 0 = no limit). */

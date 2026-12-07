@@ -69,6 +69,10 @@ export type Conversation = {
 
 export type Attachment = {
   id: string; name: string; size: number; mime: string;
+  /** photos: a tiny stand-in shown blurred while the real photo loads — a data:image/jpeg;base64 URL, at most 24 px wide or high */
+  preview?: string;
+  /** photos: the real size in pixels, so the box has the photo's shape before it loads */
+  w?: number; h?: number;
   e2e?: { key: string; nonce: string }; // app-side only: a file of an end-to-end encrypted chat (name / mime / size are the real ones)
 };
 

@@ -10,6 +10,7 @@ import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { FilesService } from "../files/files.service";
 import { LIMITS } from "../security/limits";
 import { RateLimiter } from "../security/rate-limiter.service";
+import { noPreview } from "../conversations/disappearing";
 import { blockedBy, canChat } from "./people.service";
 import { DEFAULT_TZ, nextOccurrence, timeOfDayIn, validTz } from "./repeat";
 
@@ -101,6 +102,7 @@ export class ScheduledService {
     if (!e2e && !text && !attachments.length) throw badRequest("Type a message or attach a file");
     const audience = kind === "conv" ? oneOf(p.audience ?? "customer", ["customer", "internal"] as const, "audience") : null;
     const viewOnce = p.viewOnce === true && attachments.length > 0 && audience !== "internal";
+    if (viewOnce) noPreview(attachments);
     const repeat = readRepeat(p.repeat);
     if (repeat) checkRepeatable(e2e, viewOnce);
     const tz = repeat ? readTz(p.tz) : null;

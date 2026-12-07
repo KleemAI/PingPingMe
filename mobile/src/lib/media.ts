@@ -34,6 +34,40 @@ export async function shrinkPhoto<T extends Pick>(f: T): Promise<T> {
   }
 }
 
+/** Photos that get a blurred stand-in (not GIFs or SVGs). */
+export const isPreviewPhoto = (mime?: string) => {
+  const m = (mime ?? "").toLowerCase();
+  return m.startsWith("image/") && m !== "image/gif" && m !== "image/svg+xml";
+};
+
+const PREVIEW_PX = 24;
+const PREVIEW_MAX = 1500; // longer than this → no preview
+export type PhotoPreview = { preview?: string; w: number; h: number };
+
+/**
+ * The real size of a photo plus a tiny JPEG of it (at most 24 px) that is shown blurred while the photo loads.
+ * Call it on the photo as it will be uploaded (after shrinkPhoto). null = not a photo or something failed — never blocks the upload.
+ */
+export async function photoPreview(f: Pick): Promise<PhotoPreview | null> {
+  if (!isPreviewPhoto(f.mimeType)) return null;
+  try {
+    const img = await ImageManipulator.manipulate(f.uri).renderAsync(); // decoded once: its size, then the tiny copy from it
+    const w = Math.round(img.width), h = Math.round(img.height);
+    if (!(w > 0 && h > 0)) { img.release(); return null; }
+    const scale = Math.min(1, PREVIEW_PX / Math.max(w, h));
+    const tiny = await ImageManipulator.manipulate(img)
+      .resize({ width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) })
+      .renderAsync();
+    img.release();
+    const out = await tiny.saveAsync({ base64: true, compress: 0.5, format: SaveFormat.JPEG });
+    tiny.release();
+    const preview = out.base64 ? "data:image/jpeg;base64," + out.base64 : undefined;
+    return { preview: preview && preview.length <= PREVIEW_MAX ? preview : undefined, w, h };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A file for FormData on the phone. Expo's fetch (the app's global fetch since SDK 52) only accepts parts it can read
  * bytes from — the old React Native `{ uri, name, type }` object fails with "Unsupported FormDataPart implementation".

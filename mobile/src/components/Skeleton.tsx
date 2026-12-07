@@ -6,7 +6,7 @@ import { useTheme } from "@/lib/theme";
 // Grey shapes in the layout of the real screen while the first data loads, so the app feels fast
 // and nothing jumps much when the data arrives. Bones take their colour from the theme (light + dark).
 
-function useReduceMotion() {
+export function useReduceMotion() {
   const [reduce, setReduce] = useState(false);
   useEffect(() => {
     let alive = true;

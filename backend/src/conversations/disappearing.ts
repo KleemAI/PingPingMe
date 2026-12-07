@@ -22,12 +22,19 @@ export const disappearLabel = (seconds: number) =>
 export const expiryFor = (conv: Pick<ConversationEntity, "disappearSeconds">, now: number) =>
   conv.disappearSeconds > 0 ? now + conv.disappearSeconds * 1000 : null;
 
-/** Checks a view-once request: only for photos and videos. Returns the flag to store. */
+/** Checks a view-once request: only for photos and videos. Returns the flag to store (and drops the photos' previews). */
 export function viewOnceFlag(flag: unknown, attachments: Attachment[]) {
   if (!flag) return false;
   if (!attachments.length) throw badRequest("Add a photo or video to send it as view once");
   if (attachments.some((a) => !/^(image|video)\//.test(a.mime))) throw badRequest("View once works for photos and videos only");
+  noPreview(attachments);
   return true;
+}
+
+/** A view-once photo is stored without its blurred preview (that would show the photo without opening it). */
+export function noPreview(attachments: Attachment[]) {
+  for (const a of attachments) delete a.preview;
+  return attachments;
 }
 
 /**

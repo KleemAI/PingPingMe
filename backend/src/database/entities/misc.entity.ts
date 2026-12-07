@@ -57,6 +57,10 @@ export class FileEntity {
   @Column({ type: "varchar", length: 200 }) name: string;
   @Column({ type: "int" }) size: number;
   @Column({ type: "varchar", length: 120 }) mime: string;
+  // photos: the blurred stand-in and the real size (never for encrypted files)
+  @Column({ type: "varchar", length: 1500, nullable: true }) preview: string | null;
+  @Column({ type: "int", nullable: true }) w: number | null;
+  @Column({ type: "int", nullable: true }) h: number | null;
   @Column({ type: "bytea", select: false, nullable: true }) data: Buffer | null;
   @Index() @Column({ name: "uploaded_by", type: "varchar", length: 40 }) uploadedBy: string;
   @Column({ ...TS }) at: number;

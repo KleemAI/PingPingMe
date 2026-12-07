@@ -9,7 +9,7 @@ import { File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import { storage } from "./storage";
 import { useStore } from "./store";
-import { formFile, shrinkPhoto } from "./media";
+import { formFile, photoPreview, shrinkPhoto } from "./media";
 import { E2E_GROUP_LIMIT } from "./people";
 import type { Attachment } from "./types";
 import {
@@ -79,11 +79,18 @@ export function openMessage(id: string, e: E2EEnvelope, me: MyDevice | null): E2
   if (!opened.has(k)) opened.set(k, decryptMessage(e, me));
   return opened.get(k) ?? null;
 }
+/** The photo preview fields (blurred stand-in + real size) of a file, only those that are set. */
+export function looks(f: { preview?: string; w?: number; h?: number }): { preview?: string; w?: number; h?: number } {
+  return {
+    ...(typeof f.preview === "string" && f.preview.length <= 1500 && f.preview.startsWith("data:image/jpeg;base64,") ? { preview: f.preview } : {}),
+    ...(typeof f.w === "number" && typeof f.h === "number" && f.w > 0 && f.h > 0 ? { w: f.w, h: f.h } : {}),
+  };
+}
 export function filesOf(body: E2EBody | null, server: Attachment[]): Attachment[] {
   if (!body) return [];
   return server.flatMap((a) => {
     const f = body.files.find((x) => x.id === a.id);
-    return f ? [{ id: a.id, name: f.name, mime: f.mime, size: f.size, e2e: { key: f.key, nonce: f.nonce } }] : [];
+    return f ? [{ id: a.id, name: f.name, mime: f.mime, size: f.size, ...looks(f), e2e: { key: f.key, nonce: f.nonce } }] : [];
   });
 }
 export const LOCKED_TEXT = "🔒 Waiting for this message. It was encrypted before this phone was set up, so it can't be opened here.";
@@ -101,6 +108,7 @@ const safe = (s: string) => s.replace(/[^\w.\-]+/g, "_").slice(-80);
 /** Encrypt a file on the phone and upload it (photos are made small first). */
 export async function uploadEncrypted(picked: Picked, api: Api): Promise<Attachment> {
   const f = await shrinkPhoto(picked);
+  const pv = await photoPreview(f); // stays on this phone and inside the encrypted message — never sent to the server
   const bytes = Platform.OS === "web" && f.file ? new Uint8Array(await f.file.arrayBuffer()) : await new File(f.uri).bytes();
   const { data, key, nonce } = encryptFile(bytes);
   const fd = new FormData();
@@ -109,7 +117,7 @@ export async function uploadEncrypted(picked: Picked, api: Api): Promise<Attachm
   const res = await api("/api/v1/files", { method: "POST", body: fd });
   const out = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(out.error ?? "Upload failed");
-  return { id: out.id, name: f.name, size: bytes.length, mime: f.mimeType ?? "application/octet-stream", e2e: { key, nonce } };
+  return { id: out.id, name: f.name, size: bytes.length, mime: f.mimeType ?? "application/octet-stream", ...(pv ? looks(pv) : {}), e2e: { key, nonce } };
 }
 
 const local = new Map<string, Promise<string | null>>();
@@ -175,8 +183,11 @@ async function serverBytes(id: string, server: string, token: string | null): Pr
   return bytes;
 }
 
-async function uploadBytes(bytes: Uint8Array, name: string, type: string, api: Api): Promise<string> {
+async function uploadBytes(bytes: Uint8Array, name: string, type: string, api: Api, pv?: { preview?: string; w?: number; h?: number }): Promise<string> {
   const fd = new FormData();
+  // plain uploads only: the server keeps the photo preview for the receivers
+  if (pv?.preview) fd.append("preview", pv.preview);
+  if (pv?.w && pv?.h) { fd.append("w", String(pv.w)); fd.append("h", String(pv.h)); }
   if (Platform.OS === "web") fd.append("file", new Blob([bytes as BlobPart], { type }), name);
   else fd.append("file", formFile({ data: bytes }, name, type));
   const res = await api("/api/v1/files", { method: "POST", body: fd });
@@ -194,11 +205,11 @@ export async function convertForForward(a: Attachment, encrypt: boolean, api: Ap
   if (!stored) throw new Error(`Couldn't open ${a.name}`);
   if (encrypt) {
     const { data, key, nonce } = encryptFile(stored);
-    return { id: await uploadBytes(data, "encrypted.bin", E2E_MIME, api), name: a.name, size: stored.length, mime: a.mime, e2e: { key, nonce } };
+    return { id: await uploadBytes(data, "encrypted.bin", E2E_MIME, api), name: a.name, size: stored.length, mime: a.mime, ...looks(a), e2e: { key, nonce } };
   }
   const plain = a.e2e ? decryptFile(stored, a.e2e.key, a.e2e.nonce) : stored;
   if (!plain) throw new Error(`Couldn't open ${a.name}`);
-  return { id: await uploadBytes(plain, a.name, a.mime, api), name: a.name, size: plain.length, mime: a.mime };
+  return { id: await uploadBytes(plain, a.name, a.mime, api, looks(a)), name: a.name, size: plain.length, mime: a.mime, ...looks(a) };
 }
 
 /** Seal a message for these people now (forwarding into another chat). null = not all of them can get encrypted messages. */
@@ -250,7 +261,7 @@ export function useE2E(meId: string | undefined, people: string[]) {
   }, [me, load, others.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
   /** what to send: { e2e } when the chat is encrypted, else { text } */
   const sealFor = useCallback(async (text: string, attachments: Attachment[]): Promise<{ text: string } | { e2e: E2EEnvelope }> => {
-    const files = attachments.filter((a) => a.e2e).map((a) => ({ id: a.id, key: a.e2e!.key, nonce: a.e2e!.nonce, name: a.name, mime: a.mime, size: a.size }));
+    const files = attachments.filter((a) => a.e2e).map((a) => ({ id: a.id, key: a.e2e!.key, nonce: a.e2e!.nonce, name: a.name, mime: a.mime, size: a.size, ...looks(a) }));
     if (!enabled && !files.length) return { text };
     const env = await seal({ text, files });
     if (env) return { e2e: env };

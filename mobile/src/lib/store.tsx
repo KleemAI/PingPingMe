@@ -6,7 +6,7 @@ import type { AppState as ServerState, Attachment, CallView, CustomerState, Rese
 import { io, type Socket } from "socket.io-client";
 import { onTypingEvent, setTypingSocket } from "./typing";
 import { storage } from "./storage";
-import { formFile, shrinkPhoto } from "./media";
+import { formFile, photoPreview, shrinkPhoto } from "./media";
 import { emitOrderAlert, type OrderAlert } from "./orderAlerts";
 import { emitCallEvent } from "./calls/events";
 import { flushLogout, queueLogout } from "./pushToken";
@@ -306,7 +306,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const upload = useCallback(async (picked: { uri: string; name: string; mimeType?: string; size?: number; file?: Blob }, opts?: { raw?: boolean }) => {
     // photos: 1080 px JPEG before they leave the phone — except raw files (a product sold for download keeps its full quality)
     const f = opts?.raw ? picked : await shrinkPhoto(picked);
+    const pv = opts?.raw ? null : await photoPreview(f); // blurred stand-in + real size for the receiver (photos only)
     const fd = new FormData();
+    if (pv) {
+      if (pv.preview) fd.append("preview", pv.preview);
+      fd.append("w", String(pv.w));
+      fd.append("h", String(pv.h));
+    }
     if (Platform.OS === "web" && f.file) fd.append("file", f.file, f.name);
     else fd.append("file", formFile({ uri: f.uri }, f.name, f.mimeType ?? "application/octet-stream"));
     let res: Response;
@@ -327,7 +333,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast(data.error ?? "Upload failed", "error"); throw new Error(data.error); }
-    return data as Attachment;
+    const a = data as Attachment;
+    return pv ? { ...a, preview: a.preview ?? pv.preview, w: a.w ?? pv.w, h: a.h ?? pv.h } : a;
   }, [call, toast]);
 
   const openFile = useCallback(async (a: Attachment) => {

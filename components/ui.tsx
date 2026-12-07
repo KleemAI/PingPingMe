@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Megaphone, X, Paperclip, Users, Lock } from "lucide-react";
-import { useFileUrl } from "@/lib/client/e2e";
+import { useEffect, useRef, useState } from "react";
+import { Megaphone, X, Paperclip, Users, Lock, Loader2 } from "lucide-react";
+import { shapeOf, useFileUrl } from "@/lib/client/e2e";
 import Link from "next/link";
 import type { Attachment } from "@/lib/types";
 import { colorFor, initials } from "@/lib/format";
@@ -132,13 +132,53 @@ export function AttachmentChip({ a }: { a: Attachment }) {
 /** A file of an end-to-end encrypted chat: downloaded, decrypted here, then shown like any other. */
 function EncryptedChip({ a }: { a: Attachment }) {
   const url = useFileUrl(a);
+  // a photo with a blurred stand-in shows it (in the photo's shape) while it is downloaded and decrypted
+  if (url === undefined && isPhotoMime(a.mime) && shapeOf(a).preview && frameOf(a)) return <PhotoFrame a={a} />;
   if (url === undefined) return <span className="mt-1 flex items-center gap-2 rounded-md bg-black/5 px-2 py-1.5 text-[12.5px] text-[var(--muted)] dark:bg-white/5"><Lock size={13} /> Opening {a.name}…</span>;
   if (!url) return <span className="mt-1 flex items-center gap-2 rounded-md bg-black/5 px-2 py-1.5 text-[12.5px] text-[var(--muted)] dark:bg-white/5"><Lock size={13} /> Couldn&apos;t open {a.name}</span>;
   return <FileChip a={a} url={url} />;
 }
 
+const isPhotoMime = (m: string) => m.startsWith("image/") && m !== "image/gif" && m !== "image/svg+xml";
+
+/** A photo's box size from its real size: at most 16rem wide and 16rem high, never wider than the bubble. */
+function frameOf(a: Attachment): React.CSSProperties | null {
+  const { w, h } = shapeOf(a);
+  if (!w || !h) return null;
+  const r = Math.min(Math.max(w / h, 0.5), 2.5); // a very long or very tall photo still gets a usable box (cropped)
+  // no % in width: the bubble sizes itself to this box, and a % would count as nothing there
+  return { aspectRatio: `${r}`, width: `${Math.min(16, 16 * r).toFixed(3)}rem`, maxWidth: "100%", maxHeight: "16rem" };
+}
+
+/**
+ * A photo in its own shape, so nothing jumps when it loads. Its blurred stand-in (if any) shows underneath and the real
+ * photo fades in over it once loaded. Without `url` (still decrypting) only the stand-in shows, with a lock and a spinner.
+ */
+function PhotoFrame({ a, url }: { a: Attachment; url?: string }) {
+  const img = useRef<HTMLImageElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { if (img.current?.complete && img.current.naturalWidth > 0) setLoaded(true); }, []); // already in the cache
+  const style = frameOf(a)!;
+  const { preview } = shapeOf(a);
+  const inner = (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {preview && <img src={preview} alt="" aria-hidden className={`absolute inset-0 h-full w-full scale-110 object-cover blur-md transition-opacity duration-0 ${loaded ? "opacity-0 delay-300" : ""}`} />}
+      {url
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img ref={img} src={url} alt={a.name} loading="lazy" onLoad={() => setLoaded(true)} onError={() => setLoaded(true)} className={`absolute inset-0 h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-300 ${loaded ? "opacity-100" : "opacity-0"}`} />
+        : <span role="status" aria-label={`Opening ${a.name}…`} className="absolute inset-0 flex items-center justify-center"><span className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-1 text-white"><Lock size={12} /><Loader2 size={12} className="motion-safe:animate-spin" /></span></span>}
+    </>
+  );
+  const cls = "relative mt-1 block overflow-hidden rounded-md bg-black/5 dark:bg-white/5";
+  return url
+    ? <a href={url} target="_blank" rel="noreferrer" className={cls} style={style}>{inner}</a>
+    : <span className={cls} style={style}>{inner}</span>;
+}
+
 function FileChip({ a, url }: { a: Attachment; url: string }) {
   const local = url.startsWith("blob:");
+  if (isPhotoMime(a.mime) && frameOf(a)) return <PhotoFrame key={url} a={a} url={url} />;
   if (a.mime.startsWith("image/")) {
     // eslint-disable-next-line @next/next/no-img-element
     return <a href={url} target="_blank" rel="noreferrer" className="mt-1 block"><img src={url} alt={a.name} loading="lazy" className="max-h-64 max-w-full rounded-md object-cover" /></a>;

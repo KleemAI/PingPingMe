@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { usePersonalChats } from "@/lib/people";
-import { convertForForward, sealTo } from "@/lib/e2e";
+import { convertForForward, looks, sealTo } from "@/lib/e2e";
 import type { Attachment, Message, Person } from "@/lib/types";
 import { Avatar, Button, Sheet, T } from "./ui";
 import { ListSkeleton } from "./Skeleton";
@@ -32,7 +32,7 @@ async function forwardOne(m: Message, t: Target, meId: string, act: Act, api: Ap
   // encrypted when everyone there can get encrypted messages (a large group never is)
   if (!t.large && await sealTo(meId, t.people, { text: "", files: [] }, api, token)) {
     const files = await filesFor(true);
-    const env = await sealTo(meId, t.people, { text: m.text, files: files.map((a) => ({ id: a.id, key: a.e2e!.key, nonce: a.e2e!.nonce, name: a.name, mime: a.mime, size: a.size })) }, api, token);
+    const env = await sealTo(meId, t.people, { text: m.text, files: files.map((a) => ({ id: a.id, key: a.e2e!.key, nonce: a.e2e!.nonce, name: a.name, mime: a.mime, size: a.size, ...looks(a) })) }, api, token);
     if (!env) throw new Error(`Couldn't encrypt for ${t.name} — try again`);
     return act(t.action, { ...t.send, e2e: env, attachments: files.map((a) => a.id), forwarded: true });
   }

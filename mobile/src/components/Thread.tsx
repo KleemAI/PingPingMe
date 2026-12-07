@@ -624,6 +624,8 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
       : <View style={barStyle}>{label}</View>;
   }
 
+  // view once: the blurred preview would show the photo, so it never goes along
+  const noPreview = (fs: Attachment[]) => fs.map(({ preview: _, ...a }) => a);
   const canSend = editing ? !!text.trim() && text.trim() !== editing.text.trim() : !!text.trim() || files.length > 0;
   // view once: only photos / videos, never on internal notes
   const viewOnceOk = !!allowViewOnce && !!mode && mode.kind !== "internal" && files.length > 0 && files.every(isMedia);
@@ -639,7 +641,8 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
     setBusy(true);
     try {
       const wasEditing = !!editing;
-      await onSend(mode.id, text.trim(), editing ? [] : files, !editing && viewOnceOk && viewOnce ? { viewOnce: true } : undefined);
+      const once = !editing && viewOnceOk && viewOnce;
+      await onSend(mode.id, text.trim(), editing ? [] : once ? noPreview(files) : files, once ? { viewOnce: true } : undefined);
       // after an edit the screen ends editing, which brings the draft back (see above).
       // A send that finishes while an edit was started meanwhile: the saved draft is what just went out — drop it, keep the edit.
       if (!wasEditing) {
@@ -665,7 +668,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
     const draft = { text, files, viewOnce, modeId: mode.id };
     setText(""); setFiles([]); setViewOnce(false); setShowSaved(false);
     const opts = { ...(viewOnceOk && draft.viewOnce ? { viewOnce: true } : {}), ...(repeat?.length ? { repeat } : {}) };
-    void onSchedule(draft.modeId, draft.text.trim(), draft.files, sendAt, Object.keys(opts).length ? opts : undefined).catch(() => {
+    void onSchedule(draft.modeId, draft.text.trim(), opts.viewOnce ? noPreview(draft.files) : draft.files, sendAt, Object.keys(opts).length ? opts : undefined).catch(() => {
       const now = live.current;
       if (now.editing || now.text.trim() || now.files.length) return;
       setText(draft.text); setFiles(draft.files); setViewOnce(draft.viewOnce); setModeId(draft.modeId);
