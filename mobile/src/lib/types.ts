@@ -337,6 +337,8 @@ export type Task = {
   updatedAt: number;
 };
 /** enc: a locked list — its name is encrypted on your device (name is then a placeholder) and so are its to-dos. */
+export type TodoNote = { id: string; title: string; note?: string; enc?: string; taskId?: string; updatedAt: number };
+
 export type TaskList = { id: string; name: string; enc?: string; createdAt: number };
 /** The key that locks your to-do lists, wrapped with a key made from your To-Do password (see todoLock.ts). */
 export type TodoVault = { salt: string; iterations: number; nonce: string; wrapped: string; keyId: string; /** the server keeps a backup of the key (so "forgot password" keeps the data) */ backup?: boolean };
@@ -365,6 +367,7 @@ export type TeamState = {
   taskLists?: TaskList[];
   assignedTasks?: Task[]; // to-dos you gave to others (with their status)
   taskPeople?: TaskPerson[]; // who you can give a to-do to
+  todoNotes?: TodoNote[];
   todoVault?: TodoVault; // set once you create a To-Do password
   chatPrefs?: ChatPrefs; // pinned chats, folders, marked unread
 };
@@ -385,6 +388,7 @@ export type ResellerState = {
   taskLists?: TaskList[];
   assignedTasks?: Task[]; // to-dos you gave to others (with their status)
   taskPeople?: TaskPerson[]; // who you can give a to-do to
+  todoNotes?: TodoNote[];
   todoVault?: TodoVault; // set once you create a To-Do password
   version: number;
 };
@@ -434,6 +438,7 @@ export type CustomerState = {
   taskLists?: TaskList[];
   assignedTasks?: Task[]; // to-dos you gave to others (with their status)
   taskPeople?: TaskPerson[]; // who you can give a to-do to
+  todoNotes?: TodoNote[];
   todoVault?: TodoVault; // set once you create a To-Do password
   chatPrefs?: ChatPrefs; // pinned chats, folders, marked unread
   version: number;

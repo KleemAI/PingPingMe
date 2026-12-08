@@ -3,29 +3,22 @@
 /** Locked to-do lists in the browser: the unlocked key lives only in this tab's memory (see lib/todoLock.ts). */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "./store";
-import type { Task, TaskList } from "@/lib/types";
+import type { Task, TaskList, TodoNote } from "@/lib/types";
 import { fromB64, toB64 } from "@/lib/e2eCore";
-import { keyFits, lockPayload, newVault, onTodoKey, openTodos, openVault, seal, setDerive, setTodoKey, todoKey, unlockPayload, wrapKey, type LockedTask } from "@/lib/todoLock";
-
-// the browser's own PBKDF2 (much faster than plain JS, same result)
-if (typeof crypto !== "undefined" && crypto.subtle) {
-  setDerive(async (password, salt, iterations) => {
-    const base = await crypto.subtle.importKey("raw", password as BufferSource, "PBKDF2", false, ["deriveBits"]);
-    return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations }, base, 256));
-  });
-}
+import { keyIdOf, keyFits, lockPayload, newVault, onTodoKey, openTodos, openVault, seal, setTodoKey, todoKey, unlockPayload, unseal, wrapKey, type LockedTask } from "@/lib/todoLock";
 
 export type OpenTask = Task & { locked: boolean };
 export type OpenList = TaskList & { locked: boolean; secret: boolean };
 
-/** Your to-dos and lists with locked ones opened (when unlocked), and the To-Do password actions. */
+/** Your to-dos and lists with locked ones opened (when unlocked), and the Notes password actions. */
 export function useTodoLock() {
   const { state, act, toast } = useStore();
   const uid = state?.me.id ?? "";
   const [, tick] = useState(0);
   useEffect(() => onTodoKey(() => tick((x) => x + 1)), []);
   const vault = state?.todoVault;
-  // only a key that matches the To-Do password on the server (a reset on another device replaces it)
+  const lockedNoteCount = state?.todoNotes?.filter((note) => !!note.enc).length ?? 0;
+  // only a key that matches the Notes password on the server (a reset on another device replaces it)
   const raw = uid ? todoKey(uid) : null;
   const key = keyFits(raw, vault) ? raw : null;
   useEffect(() => { if (raw && vault && !keyFits(raw, vault)) setTodoKey(uid, null); }, [raw, vault, uid]);
@@ -42,19 +35,19 @@ export function useTodoLock() {
     return k && (!vaultRef.current || keyFits(k, vaultRef.current)) ? k : null;
   }, [uid]);
 
-  /** open the key with the To-Do password; false = wrong password */
+  /** open the key with the Notes password; false = wrong password */
   const unlock = useCallback(async (password: string) => {
     if (!vault) return false;
     const k = await openVault(vault, password);
     if (k) setTodoKey(uid, k);
     // a password made before the key backup existed: back the key up now (so "forgot password" keeps the data)
-    if (k && !vault.backup) act("todo.password.backup", { key: toB64(k) }).catch(() => {});
+    if (k && !vault.backup) act("todo.password.backup", { key: toB64(k) }, undefined, { quiet: true, silent: true }).catch(() => {});
     return !!k;
   }, [vault, uid, act]);
-  /** create the To-Do password (first time): a new key, wrapped with it */
+  /** create the Notes password (first time): a new key, wrapped with it */
   const create = useCallback(async (password: string) => {
     const { vault: v, key: k } = await newVault(password);
-    await act("todo.password.create", { vault: v, key: toB64(k) }, "To-Do password created");
+    await act("todo.password.create", { vault: v, key: toB64(k) }, "Notes password created");
     setTodoKey(uid, k);
   }, [act, uid]);
   /** email a code for change / forgot. Returns where it went (and, on a test server without email, the code). */
@@ -62,9 +55,9 @@ export function useTodoLock() {
   /** forgot: a new key and password; every locked list is deleted on the server */
   const reset = useCallback(async (code: string, newPassword: string) => {
     const { vault: v, key: k } = await newVault(newPassword);
-    await act("todo.password.reset", { code, vault: v, key: toB64(k), deleteLocked: true }, "New To-Do password set — what was locked with the old one was deleted");
+    await act("todo.password.reset", { code, vault: v, key: toB64(k), deleteLocked: true, deleteLockedNotes: lockedNoteCount > 0 }, "New Notes password set — what was locked with the old one was deleted");
     setTodoKey(uid, k);
-  }, [act, uid]);
+  }, [act, uid, lockedNoteCount]);
   /**
    * forgot, with the key backup: the email code gets the key back from the server, the new password wraps the same key —
    * nothing is deleted. false = no backup on the server (a password made before backups), so only reset() is left.
@@ -73,8 +66,8 @@ export function useTodoLock() {
     const r = (await act("todo.password.recover", { code })) as { key?: string } | null;
     if (!r?.key) return false;
     const k = fromB64(r.key);
-    if (!keyFits(k, vaultRef.current)) throw new Error("The backup doesn't match your To-Do password — please try again");
-    await act("todo.password.rewrap", { key: r.key, vault: await wrapKey(k, newPassword) }, "New To-Do password set — your locked to-dos are kept");
+    if (!keyFits(k, vaultRef.current)) throw new Error("The backup doesn't match your Notes password — please try again");
+    await act("todo.password.rewrap", { key: r.key, vault: await wrapKey(k, newPassword) }, "New Notes password set — your locked items are kept");
     return true;
   }, [act]);
   const lock = useCallback(() => setTodoKey(uid, null), [uid]);
@@ -106,6 +99,23 @@ export function useTodoLock() {
     await act("list.unlock", unlockPayload(l, opened.tasks), "Lock removed — this list is readable again");
   }, [act, liveKey, opened.tasks, toast]);
 
+  const openNote = (note: TodoNote) => {
+    if (!note.enc) return note;
+    const key = liveKey();
+    const content = key && unseal<LockedTask>(key, note.enc);
+    if (!content) {
+      toast("This note couldn't be opened with your current password", "error");
+      return null;
+    }
+    return { ...note, title: content.title, note: content.note };
+  };
+
+  const sealNote = (content: LockedTask) => {
+    const key = liveKey();
+    if (!key) throw new Error("Unlock with your Notes password first");
+    return { enc: seal(key, content), keyId: keyIdOf(key) };
+  };
+
   // what a password reset deletes: locked lists (with their to-dos) and to-dos locked on their own
   const lockedLists = opened.lists.filter((l) => l.secret);
   const lockedTodos = opened.tasks.filter((t) => !!t.enc && !lockedLists.some((l) => l.id === t.listId)).length;
@@ -113,6 +123,7 @@ export function useTodoLock() {
   return {
     lockedListCount: lockedLists.length, lockedTodoCount: lockedTodos,
     unlocked: !!key, hasPassword: !!vault, hasBackup: !!vault?.backup, tasks: opened.tasks as OpenTask[], lists: opened.lists as OpenList[],
+    openNote, sealNote, lockedNoteCount,
     unlock, create, sendCode, recover, reset, lock, sealFor, lockList, unlockList,
     /** unlocked right now (fresh — also right after unlocking, before the next render) */
     isUnlocked: () => !!liveKey(),

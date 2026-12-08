@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BellOff, BellRing, Check, Eye, EyeOff, KeyRound, ListTodo, Lock, LockOpen, Plus, Search, Send, ShieldAlert, Trash2, UserPlus, X } from "lucide-react";
+import { BellOff, BellRing, CalendarDays, Check, ChevronDown, ChevronRight, Eye, EyeOff, FileText, Folder, KeyRound, ListTodo, Lock, LockOpen, Plus, Search, Send, ShieldAlert, Trash2, UserPlus, X } from "lucide-react";
 import { useStore } from "@/lib/client/store";
-import type { Task, TaskPerson } from "@/lib/types";
+import type { Task, TaskPerson, TodoNote } from "@/lib/types";
 import { REPEAT_LABEL, UNITS, repeatText, type Repeat, type RepeatUnit } from "@/lib/recurrence";
 import { byDue, dueText, isOverdue, localDate, planTaskNotifications, repeatLabel, SECTION_TITLE, sectionOf, timeText, tz, type Section } from "@/lib/tasks";
 import { Button, Field, Modal, inputCls } from "./ui";
@@ -34,9 +34,12 @@ export function TodoButton({ className = "p-2", label }: { className?: string; l
 
 function TodoPanel({ onClose }: { onClose: () => void }) {
   const { state, act, now, toast } = useStore();
+  const [tab, setTab] = useState<"Tasks" | "Notes">("Tasks");
+  const [noteEditor, setNoteEditor] = useState<{ note?: TodoNote; taskId?: string } | null>(null);
+  const [legacyListId, setLegacyListId] = useState<string | null>(null);
+  const notes = state?.todoNotes ?? [];
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
-  const [quick, setQuick] = useState("");
   const [showDone, setShowDone] = useState(false);
   const [edit, setEdit] = useState<Task | "new" | "batch" | null>(null);
   const [newList, setNewList] = useState<string | null>(null);
@@ -45,35 +48,44 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
   const [gate, setGate] = useState<{ then?: () => Promise<void>; lock?: boolean } | null>(null); // the password dialog, and what to do once unlocked
   const [pwSettings, setPwSettings] = useState(false);
   const all = lk.tasks;
-  // to-dos of locked lists stay hidden until you unlock; a to-do locked on its own shows as "Locked to-do" (the password opens it)
   const secretIds = useMemo(() => new Set(lk.lists.filter((l) => l.secret).map((l) => l.id)), [lk.lists]);
-  const tasks = useMemo(() => all.filter((t) => t.audience === "me" && t.status !== "pending" && (!t.locked || !secretIds.has(t.listId ?? ""))), [all, secretIds]);
-  const hiddenCount = all.filter((t) => t.locked && !t.done && secretIds.has(t.listId ?? "")).length;
+  const tasks = useMemo(() => all.filter((t) => t.audience === "me" && t.status !== "pending" && !t.enc && !secretIds.has(t.listId ?? "")), [all, secretIds]);
   const incoming = useMemo(() => all.filter((t) => t.status === "pending"), [all]);
   const given = state?.assignedTasks ?? [];
-  const lists = lk.lists;
+  const lists = lk.lists.filter((l) => !l.secret);
+  const legacyLists = lk.lists.filter((l) => l.secret);
+  const legacyTasks = all.filter((t) => t.enc && !secretIds.has(t.listId ?? ""));
+  const legacyList = legacyLists.find((l) => l.id === legacyListId);
+  const openNote = (note: TodoNote) => {
+    const open = async () => {
+      const opened = lk.openNote(note);
+      if (opened) setNoteEditor({ note: opened });
+      else lk.lock();
+    };
+    if (note.enc) setGate({ then: open });
+    else void open();
+  };
+  const changeTab = (next: "Tasks" | "Notes") => {
+    setLegacyListId(null);
+    lk.lock();
+    setTab(next);
+  };
   const listName = (id?: string) => (id ? lists.find((l) => l.id === id)?.name ?? "Default" : "Default");
   const isList = filter !== "all" && filter !== "today" && filter !== "default" && filter !== "given";
   const curList = isList ? lists.find((l) => l.id === filter) : undefined;
-  /** run `fn` with the to-do key open: asks for the password first (or sets the lock up, the first time) */
-  const withKey = (fn: () => Promise<void>, lock = false) => { if (lk.unlocked) fn().catch(() => {}); else setGate({ then: fn, lock }); };
   // the password is asked every time a locked to-do is opened: closing it (or this panel) locks again
   const lockRef = useRef(lk.lock);
   lockRef.current = lk.lock;
   useEffect(() => () => lockRef.current(), []);
-  const openTask = (t: OpenTask) => { if (t.enc && !lk.isUnlocked()) setGate({ then: async () => setEdit(t) }); else setEdit(t); };
+  const openTask = (t: OpenTask) => { if (t.enc && !lk.isUnlocked()) setGate({ then: async () => { if (lk.isUnlocked()) setEdit(t); } }); else setEdit(t); };
   // the to-do being edited got locked again (e.g. "Lock now") or is gone (deleted, or a password reset): close it
   useEffect(() => { if (edit && edit !== "new" && edit !== "batch") { const cur = lk.tasks.find((x) => x.id === edit.id); if (!cur || cur.locked) setEdit(null); } }, [edit, lk.tasks]);
   /** a to-do locked on its own locks again when its editor closes (also one just saved locked); an open locked list stays open */
   const closeEditor = (savedLocked = false) => {
     const solo = !!edit && edit !== "new" && edit !== "batch" && !!edit.enc && !secretIds.has(edit.listId ?? "");
     setEdit(null);
-    if ((solo || savedLocked) && !curList?.secret) lk.lock();
+    if (solo || (savedLocked && !legacyListId)) lk.lock();
   };
-  // leaving an open locked list locks again
-  const wasSecret = useRef(false);
-  useEffect(() => { if (wasSecret.current && !curList?.secret) lk.lock(); wasSecret.current = !!curList?.secret; }, [filter, curList?.secret]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const sections = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const hit = (t: Task) => !needle || `${t.title} ${t.note ?? ""} ${t.ownerName}`.toLowerCase().includes(needle);
@@ -124,14 +136,6 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
       .catch(() => setMuting((m) => { const { [t.id]: _, ...rest } = m; return rest; }));
   };
   const takeBack = async (t: Task) => { if (await ask({ title: `Take “${t.title}” back?`, message: `It will be removed from ${t.ownerName}'s list.`, ok: "Take back", danger: true })) act("task.delete", { id: t.id }, "Taken back").catch(() => {}); };
-  const addQuick = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = quick.trim();
-    if (!title) return;
-    const listId = isList ? filter : undefined;
-    const enc = lk.sealFor(listId, { title });
-    await act("task.save", { ...(enc ? { enc } : { title }), tzOffset: tz(), listId, dueDate: filter === "today" ? todayStr() : undefined }, "Task added").then(() => setQuick("")).catch(() => {});
-  };
   const addList = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = (newList ?? "").trim();
@@ -141,34 +145,45 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
     setNewList(null);
   };
   const deleteList = async () => {
-    const message = curList?.secret ? "It's locked: its to-dos are deleted with it." : "Its tasks move to Default.";
+    const message = "Its tasks move to Default.";
     if (await ask({ title: `Delete the list “${listName(filter)}”?`, message, ok: "Delete", danger: true })) act("list.delete", { id: filter }, "List deleted").then(() => setFilter("all")).catch(() => {});
-  };
-  const lockThis = async () => {
-    if (!curList) return;
-    if (!(await ask({ title: `Lock “${curList.name}”?`, message: "Its name and to-dos are encrypted on this device with your To-Do password — the server can't read them. Due dates still ring, as “🔒 To-Do reminder”.", ok: "Lock" }))) return;
-    withKey(() => lk.lockList(curList), true);
-  };
-  const unlockThis = async () => {
-    if (!curList) return;
-    if (await ask({ title: `Remove the lock from “${curList.name}”?`, message: "Its name and to-dos are stored readable again (not encrypted).", ok: "Remove lock", danger: true })) lk.unlockList(curList).catch(() => {});
   };
   const clearDone = async () => { if (await ask({ title: "Delete your completed tasks?", ok: "Delete", danger: true })) act("task.clearDone", {}, "Completed tasks cleared").catch(() => {}); };
 
   const taskRow = (t: Task) => {
     const late = isOverdue(t, now);
-    const meta = [dueText(t), repeatLabel(t) && `🔁 ${repeatLabel(t)}`, t.assignedBy ? `from ${t.assignedByName}` : listName(t.listId), isMuted(t) && "🔕 Notifications off"].filter(Boolean).join("  ·  ");
+    const due = t.dueDate ? dueText(t) : "";
+    const meta = [repeatLabel(t), t.assignedBy ? `From ${t.assignedByName}` : t.listId && listName(t.listId), isMuted(t) && "Notifications off"].filter(Boolean).join(" · ");
+    const title = (t as OpenTask).locked ? "Locked to-do" : t.title;
+    const linked = notes.filter((n) => n.taskId === t.id);
     const canMute = !!t.assignedBy && t.status === "accepted" && !t.done;
     return (
-      <li key={t.id} className="flex items-center gap-3 border-b border-[var(--border)] px-1 py-2.5 last:border-0">
-        <button onClick={() => toggle(t)} role="checkbox" aria-checked={t.done} aria-label={(t as OpenTask).locked ? "Locked to-do" : t.title}
-          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 ${t.done ? "border-[var(--muted)] bg-[var(--muted)] text-white" : "border-[var(--accent-strong)] hover:bg-[var(--accent-soft)]"}`}>
+      <li key={t.id} className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--panel-solid)] px-2 transition-colors hover:border-[var(--border-strong)]">
+        <button onClick={() => toggle(t)} role="checkbox" aria-checked={t.done} aria-label={`Done: ${title}`}
+          className="grid size-10 shrink-0 place-items-center rounded-xl hover:bg-[var(--hover)]">
+          <span className={`grid size-5 place-items-center rounded-md border ${t.done ? "border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-[var(--muted)]"}`}>
           {t.done && <Check size={14} strokeWidth={3} />}
+          </span>
         </button>
-        <button onClick={() => openTask(t as OpenTask)} className="min-w-0 flex-1 text-left">
-          <div className={`flex items-center gap-1 text-[14.5px] font-medium ${t.done ? "text-[var(--muted)] line-through" : ""}`}>{t.enc && <Lock size={12} className="shrink-0 text-[var(--muted)]" aria-label="Locked" />}{(t as OpenTask).locked ? "Locked to-do" : t.title}</div>
-          {meta && <div className={`truncate text-[12px] ${late ? "font-medium text-rose-600" : "text-[var(--muted)]"}`}>{meta}</div>}
+        <button onClick={() => openTask(t as OpenTask)} aria-label={`Open ${title}`} className="group flex min-h-14 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-2.5 text-left hover:bg-[var(--hover)]">
+          <span className="min-w-0 flex-1">
+            <span className={`flex items-center gap-1.5 text-sm font-semibold ${t.done ? "text-[var(--muted)] line-through" : ""}`}>{t.enc && <Lock size={13} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />}<span className="break-words [overflow-wrap:anywhere]">{title}</span></span>
+            {(due || meta) && <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]">
+              {due && <span className={`inline-flex items-center gap-1 ${late ? "font-medium text-rose-600 dark:text-rose-400" : ""}`}><CalendarDays size={12} aria-hidden="true" />{due}</span>}
+              {meta && <span>{meta}</span>}
+            </span>}
+          </span>
+          <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[var(--muted)] group-hover:text-[var(--accent-strong)]" />
         </button>
+        {!t.enc && t.ownerId === state.me.id && <span className="flex shrink-0 flex-col items-stretch gap-1 py-1.5">
+          {linked.length ? linked.map((note) => (
+            <button key={note.id} onClick={() => openNote(note)} aria-label={note.enc ? "Open locked note" : "Open note"} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-soft)] px-2.5 text-xs font-semibold text-[var(--accent-strong)] hover:bg-[var(--hover)]">
+              {note.enc ? <Lock size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}<span className="hidden md:inline">Open note</span>
+            </button>
+          )) : (
+            <button onClick={() => setNoteEditor({ taskId: t.id })} aria-label="Add note" className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--accent-strong)]"><Plus size={14} aria-hidden="true" /><span className="hidden md:inline">Add note</span></button>
+          )}
+        </span>}
         {canMute && (
           <button onClick={() => mute(t, !isMuted(t))} title={isMuted(t) ? "Turn notifications back on" : "Turn notifications off for this to-do"}
             aria-label={isMuted(t) ? "Turn notifications on" : "Turn notifications off"} aria-pressed={isMuted(t)}
@@ -208,17 +223,68 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
 
   const count = (id: Filter) => id === "given" ? given.filter((t) => !t.done && t.status !== "declined").length
     : tasks.filter((t) => !t.done && (id === "all" || (id === "today" ? !!t.dueDate && t.dueDate <= todayStr() : id === "default" ? !t.listId : t.listId === id))).length;
-  const filters: [Filter, string][] = [["all", "All Lists"], ["today", "Today"], ["default", "Default"], ...lists.map((l) => [l.id, `${l.secret ? "🔒 " : ""}${l.name}`] as [Filter, string]), ["given", "Given by me"]];
+  const filters: [Filter, string][] = [["all", "All Lists"], ["today", "Today"], ["default", "Default"], ...lists.map((l) => [l.id, l.name] as [Filter, string]), ["given", "Given by me"]];
 
   return (
     <>
-      <Modal open={!edit} onClose={onClose} title="My To-Do" wide>
+      <Modal open={!edit && !noteEditor} onClose={onClose} title="My To-Do" wide>
+        <div role="group" aria-label="To-Do view" className="mb-5 grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--panel-2)] p-1">
+          {([["Tasks", ListTodo], ["Notes", FileText]] as const).map(([name, Icon]) => (
+            <button key={name} aria-pressed={tab === name} onClick={() => { if (tab !== name) changeTab(name); }}
+              className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold ${tab === name ? "bg-[var(--panel-solid)] text-[var(--accent-strong)] shadow-sm" : "text-[var(--muted)] hover:bg-[var(--hover)]"}`}><Icon size={17} aria-hidden="true" />{name}</button>
+          ))}
+        </div>
+        {tab === "Notes" ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button onClick={() => setNoteEditor({})}><Plus size={15} /> New note</Button>
+              <Button variant="ghost" onClick={() => setPwSettings(true)}><KeyRound size={15} /> Notes password</Button>
+            </div>
+            {notes.length ? (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {notes.map((note) => (
+                  <li key={note.id} className="min-w-0">
+                    <button onClick={() => openNote(note)} aria-label={note.enc ? "Open locked note" : `Open note: ${note.title}`}
+                      className="group flex h-full min-h-24 w-full items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--panel-solid)] p-3 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--hover)]">
+                      <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${note.enc ? "bg-[var(--panel-2)] text-[var(--muted)]" : "bg-[var(--accent-soft)] text-[var(--accent-strong)]"}`}>
+                        {note.enc ? <Lock size={17} aria-hidden="true" /> : <FileText size={17} aria-hidden="true" />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-semibold">{note.enc ? "Locked note" : note.title}</span>
+                        {note.enc ? <span className="mt-1 block text-xs text-[var(--muted)]">Password required</span>
+                          : note.note && <span className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-[13px] text-[var(--muted)]">{note.note}</span>}
+                      </span>
+                      <ChevronRight size={16} aria-hidden="true" className="mt-2 shrink-0 text-[var(--muted)] group-hover:text-[var(--accent-strong)]" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="rounded-2xl border border-dashed border-[var(--border)] py-8 text-center text-sm text-[var(--muted)]">No notes yet</p>}
+            {(legacyLists.length > 0 || legacyTasks.length > 0) && (
+              <section className="space-y-2 border-t border-[var(--border)] pt-3">
+                <h3 className="text-sm font-semibold">Previously locked items</h3>
+                {legacyLists.map((list) => (
+                  <button key={list.id} onClick={() => {
+                    if (legacyListId === list.id) { setLegacyListId(null); lk.lock(); }
+                    else if (!list.locked) setLegacyListId(list.id);
+                    else setGate({ then: async () => { if (lk.isUnlocked()) setLegacyListId(list.id); } });
+                  }} aria-expanded={legacyListId === list.id && !list.locked} className="flex w-full items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2.5 text-left text-sm hover:bg-[var(--hover)]">
+                    <Lock size={14} aria-hidden="true" /> <span className="flex-1">{list.locked ? "Locked list" : list.name}</span><ChevronDown size={15} aria-hidden="true" className={legacyListId === list.id && !list.locked ? "rotate-180" : ""} />
+                  </button>
+                ))}
+                {legacyList && !legacyList.locked && <ul className="space-y-2">{all.filter((t) => t.listId === legacyList.id).map(taskRow)}</ul>}
+                {legacyTasks.length > 0 && <ul className="space-y-2">{legacyTasks.map(taskRow)}</ul>}
+              </section>
+            )}
+          </div>
+        ) : (
         <div className="flex gap-4">
         {/* the lists, one under the other (a dropdown on narrow screens) */}
         <nav aria-label="Lists" className="hidden w-44 shrink-0 flex-col gap-0.5 border-r border-[var(--border)] pr-3 sm:flex">
           {filters.map(([id, name]) => (
             <button key={id} onClick={() => setFilter(id)} aria-current={filter === id ? "page" : undefined}
               className={`flex items-center gap-2 rounded-[12px] px-2.5 py-2 text-left text-[13.5px] ${filter === id ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-strong)]" : "hover:bg-[var(--hover)]"}`}>
+              {id === "today" ? <CalendarDays size={15} className="shrink-0" aria-hidden="true" /> : id === "given" ? <Send size={14} className="shrink-0" aria-hidden="true" /> : <Folder size={15} className="shrink-0" aria-hidden="true" />}
               <span className="min-w-0 flex-1 truncate">{name}</span>
               {!!count(id) && <span className="text-[12px] text-[var(--muted)]">{count(id)}</span>}
             </button>
@@ -231,10 +297,6 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
               {filters.map(([id, name]) => <option key={id} value={id}>{name}{count(id) ? ` (${count(id)})` : ""}</option>)}
             </select>
             <button onClick={() => setNewList("")} className="rounded-[14px] px-2 py-1.5 text-[13px] text-[var(--accent-strong)] hover:bg-[var(--hover)] sm:hidden">+ New list</button>
-            <button onClick={() => setPwSettings(true)} title="To-Do password: create it, or set a new one if you forgot it" className="flex items-center gap-1 rounded-[14px] px-2 py-1.5 text-[13px] text-[var(--muted)] hover:bg-[var(--hover)]"><KeyRound size={14} /> Password</button>
-            {lk.unlocked && (lists.some((l) => l.secret) || lk.tasks.some((t) => !!t.enc)) && (
-              <button onClick={lk.lock} title="Lock your locked lists again on this tab" className="flex items-center gap-1 rounded-[14px] px-2 py-1.5 text-[13px] text-[var(--muted)] hover:bg-[var(--hover)]"><Lock size={14} /> Lock now</button>
-            )}
             <div className="relative ml-auto min-w-[160px] flex-1 sm:max-w-[220px]">
               <Search size={15} className="absolute left-2.5 top-2.5 text-[var(--muted)]" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks" className={`${inputCls} pl-8`} />
@@ -249,21 +311,10 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
             </form>
           )}
 
-          {curList?.locked ? (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]"><Lock size={30} /></div>
-              <div className="font-semibold">This list is locked</div>
-              <p className="max-w-sm text-[13px] text-[var(--muted)]">Its to-dos are encrypted. Enter your To-Do password to open them on this tab.</p>
-              <Button onClick={() => setGate({})}><LockOpen size={15} /> Unlock</Button>
-              <button onClick={deleteList} className="pt-2 text-[12.5px] text-rose-600 hover:underline">Delete this list</button>
-            </div>
-          ) : (<>
-          <form onSubmit={addQuick} className="flex gap-2">
-            <input value={quick} onChange={(e) => setQuick(e.target.value)} maxLength={200} placeholder="Enter Quick Task Here" className={inputCls} />
-            <Button type="submit" disabled={!quick.trim()} aria-label="Add quick task"><Send size={15} /></Button>
+          <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" className="whitespace-nowrap" onClick={() => setEdit("new")}><Plus size={15} /> New task</Button>
             <Button type="button" variant="ghost" onClick={() => setEdit("batch")} title="Add many at once (one per line)">Batch</Button>
-          </form>
+          </div>
 
           {typeof Notification !== "undefined" && Notification.permission === "default" && (
             <button onClick={() => Notification.requestPermission()} className="flex w-full items-center gap-2 rounded-[14px] border border-amber-300 bg-amber-50 px-3 py-2 text-left text-[13px] text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
@@ -271,15 +322,9 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
             </button>
           )}
 
-          {!lk.unlocked && hiddenCount > 0 && !curList?.locked && (
-            <button onClick={() => setGate({})} className="flex w-full items-center gap-2 rounded-[14px] border border-[var(--border)] px-3 py-2 text-left text-[13px] text-[var(--muted)] hover:bg-[var(--hover)]">
-              <Lock size={15} /> {hiddenCount} locked to-do{hiddenCount > 1 ? "s" : ""} — <span className="font-semibold text-[var(--accent-strong)]">Unlock</span>
-            </button>
-          )}
-
           {!sections.length ? (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
-              <button onClick={() => setEdit("new")} aria-label="Add first task" className="flex h-20 w-20 items-center justify-center rounded-full border-[3px] border-[var(--accent-strong)] text-[var(--accent-strong)] hover:bg-[var(--accent-soft)]"><Plus size={44} /></button>
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-[var(--border)] py-9 text-center">
+              <ListTodo size={28} className="text-[var(--muted)]" aria-hidden="true" />
               <div className="font-semibold">{q ? "No tasks match your search" : filter === "given" ? "You haven't given a to-do to anyone yet" : "Add First Task"}</div>
               {filter === "given" && <p className="text-[13px] text-[var(--muted)]">In New Task, pick people under “Assign to”.</p>}
             </div>
@@ -291,21 +336,19 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
                 </button>
                 {s.key === "done" && showDone && <button onClick={clearDone} className="text-[12px] text-rose-600 hover:underline">Clear</button>}
               </div>
-              <ul className={s.kind === "pending" ? "space-y-2" : ""}>{s.data.map((t) => (s.kind === "pending" ? pendingRow(t) : s.kind === "given" ? givenRow(t) : taskRow(t)))}</ul>
+              <ul className={s.kind === "given" ? undefined : "space-y-2"}>{s.data.map((t) => (s.kind === "pending" ? pendingRow(t) : s.kind === "given" ? givenRow(t) : taskRow(t)))}</ul>
             </section>
           ))}
           {curList && (
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 pt-2 text-[12.5px]">
-              {curList.secret
-                ? <button onClick={unlockThis} className="flex items-center gap-1 text-[var(--muted)] hover:underline"><LockOpen size={13} /> Remove lock</button>
-                : <button onClick={lockThis} className="flex items-center gap-1 text-[var(--accent-strong)] hover:underline"><Lock size={13} /> Lock this list</button>}
               <button onClick={deleteList} className="text-rose-600 hover:underline">Delete this list</button>
             </div>
           )}
-          </>)}
         </div>
         </div>
+        )}
       </Modal>
+      {noteEditor && <NoteEditor {...noteEditor} onClose={() => { setNoteEditor(null); setLegacyListId(null); lk.lock(); }} />}
       {gate && <UnlockDialog onClose={() => setGate(null)} then={gate.then} lock={gate.lock} />}
       {pwSettings && <PasswordSettings onClose={() => setPwSettings(false)} />}
       {edit === "batch" && <BatchEditor list={isList ? filter : ""} onClose={() => setEdit(null)} />}
@@ -323,22 +366,18 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
     title: task?.title ?? "", note: task?.note ?? "",
     dueDate: task ? task.dueDate ?? "" : today ? todayStr() : "", dueTime: task?.dueTime ?? "",
     repeat: (task?.repeat ?? "none") as Repeat, repeatEvery: String(task?.repeatEvery ?? 1), repeatUnit: (task?.repeatUnit ?? "day") as RepeatUnit,
-    listId: task?.listId ?? list,
+    listId: task ? task.listId ?? "" : list,
   }));
   const me = state?.me.id ?? "";
   const [to, setTo] = useState<string[]>([me]);
   const [who, setWho] = useState("");
   const [busy, setBusy] = useState(false);
-  const [lockIt, setLockIt] = useState(!!task?.enc); // lock just this to-do (encrypted with the To-Do password)
   const [gate, setGate] = useState(false); // the password dialog, before saving a locked to-do
   const formRef = useRef<HTMLFormElement>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   if (!state) return null;
   const people = state.taskPeople ?? [];
-  const lists = lk.lists;
-  const inLockedList = !!lists.find((l) => l.id === f.listId)?.secret;
-  // only your own to-dos can be locked: not shared with everyone, not given to you, not given to others
-  const canLock = (task ? task.ownerId === me && task.audience === "me" && !task.assignedBy : to.filter((x) => x !== me).length === 0);
+  const lists = lk.lists.filter((l) => !l.secret || l.id === task?.listId);
   const others = to.filter((x) => x !== me);
   const nameOf = (uid: string) => (uid === me ? "Me" : people.find((p) => p.id === uid)?.name ?? "Someone");
   const toggleTo = (uid: string) => setTo((x) => (x.includes(uid) ? x.filter((y) => y !== uid) : [...x, uid]));
@@ -358,13 +397,13 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
       // a note formatted on the phone keeps its formatting (and photos) while unchanged — also when it leaves a locked list
       const keepHtml = task?.noteHtml && (task.note ?? "") === (note ?? "") ? task.noteHtml : undefined;
       // in a locked list: title + note encrypted here
-      const lockThis = canLock && lockIt && !giving;
+      const lockThis = !!task?.enc;
       if ((lockThis || lists.find((l) => l.id === listId)?.secret) && !lk.isUnlocked()) { setGate(true); return; } // password first, then save again
       let enc: string | null;
       try { enc = lk.sealFor(listId, { title: f.title.trim(), note, noteHtml: keepHtml }, lockThis); } catch (x) { toast(x instanceof Error ? x.message : "Unlock this list first", "error"); return; }
       await act("task.save", {
         ...(giving ? { assignees: to } : {}),
-        id: task?.id, ...(enc ? { enc } : { title: f.title.trim(), note, ...(task?.enc && keepHtml ? { noteHtml: keepHtml } : {}) }), dueDate: f.dueDate || undefined, dueTime: f.dueDate ? f.dueTime || undefined : undefined,
+        id: task?.id, ...(enc ? { enc } : { title: f.title.trim(), note, ...(keepHtml ? { noteHtml: keepHtml } : {}) }), dueDate: f.dueDate || undefined, dueTime: f.dueDate ? f.dueTime || undefined : undefined,
         repeat: f.dueDate ? f.repeat : "none", repeatEvery: Number(f.repeatEvery) || 1, repeatUnit: f.repeatUnit,
         listId, audience: task?.audience ?? "me", tzOffset: tz(),
       }, task ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} — it starts once they accept` : "Task added");
@@ -380,8 +419,8 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
     <>
     <Modal open onClose={() => onClose()} title={task ? (readOnly ? "Task" : "Edit Task") : "New Task"}>
       <form ref={formRef} onSubmit={save} className="space-y-3.5">
-        <Field label="What is to be done?">
-          <input autoFocus={!task} value={f.title} onChange={(e) => set("title", e.target.value)} maxLength={200} placeholder="Enter Task Here" disabled={readOnly} className={inputCls} />
+        <Field label="Task title">
+          <input autoFocus={!task} value={f.title} onChange={(e) => set("title", e.target.value)} maxLength={200} disabled={readOnly} className={`${inputCls} font-semibold`} />
         </Field>
         {task?.assignedBy && <p className="text-[12.5px] text-[var(--muted)]">Given to you by {task.assignedByName}.</p>}
 
@@ -453,17 +492,9 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
             </select>
           </Field>
         )}
-        {!readOnly && canLock && (
-          <label className={`flex items-start gap-2 rounded-[14px] border border-[var(--border)] p-2.5 text-[13.5px] ${inLockedList ? "opacity-70" : ""}`}>
-            <input type="checkbox" checked={inLockedList || lockIt} disabled={inLockedList} onChange={(e) => setLockIt(e.target.checked)} className="mt-0.5" />
-            <span>
-              <span className="flex items-center gap-1 font-semibold"><Lock size={13} /> Lock this to-do</span>
-              <span className="block text-[12px] text-[var(--muted)]">{inLockedList ? "It's in a locked list, so it's always locked." : "Encrypted with your To-Do password — the list shows only “Locked to-do” and asks for the password to open it. Its reminder shows as “🔒 To-Do reminder”."}</span>
-            </span>
-          </label>
+        {!!(task?.note || task?.noteHtml) && (
+          <Field label="Task details"><textarea value={f.note} onChange={(e) => set("note", e.target.value)} rows={2} maxLength={2000} disabled={readOnly} className={inputCls} /></Field>
         )}
-
-        <Field label="Note (optional)"><textarea value={f.note} onChange={(e) => set("note", e.target.value)} rows={2} maxLength={2000} disabled={readOnly} className={inputCls} /></Field>
 
         {!readOnly && (
           <div className="flex items-center gap-2">
@@ -479,6 +510,58 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
   );
 }
 
+function NoteEditor({ note, taskId, onClose }: { note?: TodoNote; taskId?: string; onClose: () => void }) {
+  const { act } = useStore();
+  const lk = useTodoLock();
+  const [title, setTitle] = useState(note?.title ?? "");
+  const [body, setBody] = useState(note?.note ?? "");
+  const [locked, setLocked] = useState(!!note?.enc);
+  const [busy, setBusy] = useState(false);
+  const [gate, setGate] = useState(false);
+  const valid = !!title.trim() && !!body.trim();
+
+  const save = async () => {
+    if (!valid || busy) return;
+    if (locked && !lk.isUnlocked()) { setGate(true); return; }
+    setBusy(true);
+    try {
+      const content = { title: title.trim(), note: body.trim() };
+      await act("note.save", { id: note?.id, updatedAt: note?.updatedAt, taskId, ...(locked ? lk.sealNote(content) : content) }, "Note saved");
+      onClose();
+    } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!note || !await ask({ title: "Delete this note?", ok: "Delete", danger: true })) return;
+    await act("note.delete", { id: note.id }, "Note deleted");
+    onClose();
+  };
+
+  if (note?.enc && !lk.isUnlocked()) {
+    return <Modal open onClose={onClose} title="Locked note"><Button onClick={onClose}>Close</Button></Modal>;
+  }
+  return (
+    <>
+      <Modal open={!gate} onClose={onClose} title={note ? "Edit note" : "New note"}>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save().catch(() => {}); }}>
+          <Field label="Title"><input className={`${inputCls} font-semibold`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus /></Field>
+          <Field label="Note"><textarea className={`${inputCls} leading-relaxed`} value={body} onChange={(e) => setBody(e.target.value)} rows={7} maxLength={2000} /></Field>
+          {(valid || locked) && (
+            <label className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-sm font-medium ${locked ? "bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "bg-[var(--hover)]"}`}>
+              <Lock size={15} aria-hidden="true" /><span className="flex-1">Lock this note</span><input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} className="size-4 accent-[var(--accent-strong)]" />
+            </label>
+          )}
+          <div className="flex items-center gap-2">
+            {note && <Button type="button" variant="ghost" className="text-rose-600" disabled={busy} onClick={() => remove().catch(() => {})}>Delete</Button>}
+            <Button type="button" variant="ghost" className="ml-auto" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={!valid || busy}>Save note</Button>
+          </div>
+        </form>
+      </Modal>
+      {gate && <UnlockDialog lock onClose={() => setGate(false)} then={save} />}
+    </>
+  );
+}
+
 function BatchEditor({ list, onClose }: { list: string; onClose: () => void }) {
   const { act } = useStore();
   const lk = useTodoLock();
@@ -489,9 +572,7 @@ function BatchEditor({ list, onClose }: { list: string; onClose: () => void }) {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!n) return;
-    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const encs = lk.lists.find((l) => l.id === listId)?.secret ? lines.map((title) => lk.sealFor(listId, { title })!) : null;
-    await act("task.batch", { ...(encs ? { encs } : { titles: text }), dueDate: dueDate || undefined, listId: listId || undefined, tzOffset: tz() }, `${n} task${n > 1 ? "s" : ""} added`).then(onClose).catch(() => {});
+    await act("task.batch", { titles: text, dueDate: dueDate || undefined, listId: listId || undefined, tzOffset: tz() }, `${n} task${n > 1 ? "s" : ""} added`).then(onClose).catch(() => {});
   };
   return (
     <Modal open onClose={onClose} title="Add in Batch Mode">
@@ -505,7 +586,7 @@ function BatchEditor({ list, onClose }: { list: string; onClose: () => void }) {
         <Field label="Add to List">
           <select value={listId} onChange={(e) => setListId(e.target.value)} className={inputCls}>
             <option value="">Default</option>
-            {lk.lists.map((l) => <option key={l.id} value={l.id} disabled={l.locked}>{l.secret ? "🔒 " : ""}{l.name}</option>)}
+            {lk.lists.filter((l) => !l.secret).map((l) => <option key={l.id} value={l.id} disabled={l.locked}>{l.secret ? "🔒 " : ""}{l.name}</option>)}
           </select>
         </Field>
         <div className="flex justify-end gap-2">
@@ -541,15 +622,15 @@ const pwInput = (label: string, value: string, set: (v: string) => void, opts: {
   <PwField label={label} value={value} set={set} autoFocus={opts.autoFocus} autoComplete={opts.autoComplete} />
 );
 /**
- * The To-Do password is not the login password. Without this the browser treats these forms as the login form: it fills
- * in the saved login password (→ "Wrong To-Do password") or saves the To-Do password over the login one. This hidden
+ * The Notes password is not the login password. Without this the browser treats these forms as the login form: it fills
+ * in the saved login password (→ "Wrong Notes password") or saves the Notes password over the login one. This hidden
  * "username" makes the browser keep the To-Do password as its own entry ("To-Do password").
  */
 const TodoPwUser = () => <input type="text" name="username" autoComplete="username" value="To-Do password" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />;
 /** a new password + its repeat: an error text, or "" when fine */
 const newPwError = (a: string, b: string) => (a.length < TODO_MIN_PASSWORD ? `At least ${TODO_MIN_PASSWORD} characters` : a !== b ? "The two passwords don't match" : "");
 
-/** Create the To-Do password (first time) — with a clear warning about forgetting it. */
+/** Create the Notes password (first time) — with a clear warning about forgetting it. */
 function CreatePassword({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const lk = useTodoLock();
   const [pw, setPw] = useState("");
@@ -569,11 +650,11 @@ function CreatePassword({ onDone, onCancel }: { onDone: () => void; onCancel: ()
     <form onSubmit={go} className="space-y-3">
           <TodoPwUser />
       <Warning>
-        <p>Make a <b>To-Do password</b> (not your login password). What you lock is encrypted on your device with it — other people in the app can’t read it.</p>
+        <p>Make a <b>Notes password</b> (not your login password). What you lock is encrypted on your device with it — other people in the app can’t read it.</p>
         <p><b>If you forget it, you can set a new one with a code sent to your email</b> — your locked to-dos are kept.</p>
         <p className="text-[12px] opacity-80">Dates and times stay readable so reminders can ring (as “🔒 To-Do reminder”). Photos in notes aren't encrypted.</p>
       </Warning>
-      {pwInput("New To-Do password", pw, setPw, { autoFocus: true })}
+      {pwInput("New Notes password", pw, setPw, { autoFocus: true })}
       {pwInput("Repeat it", pw2, setPw2)}
       <label className="flex items-start gap-2 text-[13px]">
         <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} className="mt-0.5" />
@@ -588,7 +669,7 @@ function CreatePassword({ onDone, onCancel }: { onDone: () => void; onCancel: ()
   );
 }
 
-/** Asks for the To-Do password to open locked lists (or creates it, the first time). `then` runs once it's open. */
+/** Asks for the Notes password to open locked lists (or creates it, the first time). `then` runs once it's open. */
 /** `lock`: the password is asked to lock something (save a locked to-do, lock a list) — the dialog says Lock, not Unlock */
 function UnlockDialog({ onClose, then, lock }: { onClose: () => void; then?: () => Promise<void>; lock?: boolean }) {
   const lk = useTodoLock();
@@ -602,15 +683,15 @@ function UnlockDialog({ onClose, then, lock }: { onClose: () => void; then?: () 
     e.preventDefault();
     if (!pw || busy) return;
     setBusy(true); setErr("");
-    try { if (await lk.unlock(pw)) done(); else setErr("Wrong To-Do password. Use the To-Do password you made (not your login password) — the newest one if you used Forgot password. Forgot it? Tap “Forgot password?”: your locked to-dos are kept."); } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't unlock"); } finally { setBusy(false); }
+    try { if (await lk.unlock(pw)) done(); else setErr("Wrong Notes password. Use the Notes password you made (not your login password) — the newest one if you used Forgot password. Forgot it? Tap “Forgot password?”: your locked to-dos are kept."); } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't unlock"); } finally { setBusy(false); }
   };
   return (
-    <Modal open onClose={onClose} title={!lk.hasPassword ? "Create a To-Do password" : lock ? "Lock with your To-Do password" : "Enter your To-Do password"}>
+    <Modal open onClose={onClose} title={!lk.hasPassword ? "Create a Notes password" : lock ? "Lock with your Notes password" : "Enter your Notes password"}>
       {!lk.hasPassword ? <CreatePassword onDone={done} onCancel={onClose} /> : (
         <form onSubmit={go} className="space-y-3">
           <TodoPwUser />
-          <p className="text-[13px] text-[var(--muted)]">{lock ? "Enter your To-Do password to lock it. Only this password opens it later." : "It opens what you locked. It locks again as soon as you close it."}</p>
-          {pwInput("To-Do password", pw, setPw, { autoFocus: true, autoComplete: "current-password" })}
+          <p className="text-[13px] text-[var(--muted)]">{lock ? "Enter your Notes password to lock it. Only this password opens it later." : "It opens what you locked. It locks again as soon as you close it."}</p>
+          {pwInput("Notes password", pw, setPw, { autoFocus: true, autoComplete: "current-password" })}
           {err && <p className="text-[13px] text-rose-600">{err}</p>}
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setForgot(true)} className="text-[12.5px] text-[var(--accent-strong)] hover:underline">Forgot password?</button>
@@ -624,7 +705,7 @@ function UnlockDialog({ onClose, then, lock }: { onClose: () => void; then?: () 
 }
 
 /**
- * To-Do password settings: create it, or forgot it (code from your email + a new password — what was locked is deleted).
+ * Notes password settings: create it, or forgot it (code from your email + a new password — what was locked is deleted).
  */
 function PasswordSettings({ onClose, onSaved, start }: { onClose: () => void; onSaved?: () => void; start?: "forgot" }) {
   const lk = useTodoLock();
@@ -637,7 +718,7 @@ function PasswordSettings({ onClose, onSaved, start }: { onClose: () => void; on
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const lockedAll = lockedText(lk.lockedListCount, lk.lockedTodoCount);
+  const lockedAll = lockedText(lk.lockedListCount, lk.lockedTodoCount, lk.lockedNoteCount);
   // with the key backup on the server, "forgot" keeps everything; without it (an old password) what was locked is deleted
   const [noBackup, setNoBackup] = useState(false);
   const deletes = !!lockedAll && (!lk.hasBackup || noBackup);
@@ -667,12 +748,12 @@ function PasswordSettings({ onClose, onSaved, start }: { onClose: () => void; on
       onSaved?.();
     } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't save it"); } finally { setBusy(false); }
   };
-  const title = mode === "forgot" ? "Forgot To-Do password" : "To-Do password";
+  const title = mode === "forgot" ? "Forgot Notes password" : "Notes password";
   return (
     <Modal open onClose={onClose} title={title}>
       {!lk.hasPassword ? <CreatePassword onDone={onClose} onCancel={onClose} /> : mode === "menu" ? (
         <div className="space-y-3">
-          <p className="text-[13px] text-[var(--muted)]">Your To-Do password locks what you choose: one to-do (“Lock this to-do” when you edit it) or a whole list (“Lock this list” under a list). {lockedAll ? `Locked now: ${lockedAll}.` : "Nothing is locked yet."}</p>
+          <p className="text-[13px] text-[var(--muted)]">Use your Notes password to lock notes and open items you previously locked. {lockedAll ? `Locked now: ${lockedAll}.` : "Nothing is locked yet."}</p>
           <Button className="w-full" variant="outline" onClick={() => setMode("forgot")}><KeyRound size={15} /> Forgot password?</Button>
         </div>
       ) : (
@@ -680,7 +761,7 @@ function PasswordSettings({ onClose, onSaved, start }: { onClose: () => void; on
           <TodoPwUser />
           {mode === "forgot" && (
             <Warning>
-              <p>We'll email you a code to set a new To-Do password.</p>
+              <p>We'll email you a code to set a new Notes password.</p>
               {deletes ? <p><b>Your {lockedAll} will be deleted</b> — they can't be opened without the old password.</p>
                 : lockedAll ? <p><b>Your {lockedAll} stay as they are</b> — only the password changes.</p> : null}
             </Warning>
@@ -691,7 +772,7 @@ function PasswordSettings({ onClose, onSaved, start }: { onClose: () => void; on
           </div>
           {sent?.email && <p className="-mt-1 text-[12.5px] text-[var(--muted)]">Sent to {sent.email}. It works for 15 minutes.</p>}
           {sent?.devCode && <p className="-mt-1 text-[12px] text-[var(--muted)]">Testing: the server has no email set up, so here is the code — <b>{sent.devCode}</b></p>}
-          {pwInput("New To-Do password", pw, setPw)}
+          {pwInput("New Notes password", pw, setPw)}
           {pwInput("Repeat it", pw2, setPw2)}
           {mode === "forgot" && deletes && (
             <label className="flex items-start gap-2 text-[13px]">

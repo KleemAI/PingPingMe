@@ -17,6 +17,8 @@ Customer / business  →  Our team  →  Reseller
 
 Tables are created automatically on first start (`DB_SYNC=true`) and the demo data is inserted (`SEED_DEMO=true`).
 
+For an existing database with `DB_SYNC=false`, apply [add-todo-notes.sql](sql/add-todo-notes.sql) before starting the API with Notes support.
+
 ## 2. Run
 
 ```bash

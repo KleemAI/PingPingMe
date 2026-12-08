@@ -15,17 +15,15 @@ export default function TaskBatch() {
   const { list } = useLocalSearchParams<{ list?: string }>();
   const { c } = useTheme();
   const { act } = useStore();
-  const lk = useTodoLock();
-  const lists = lk.lists.filter((l) => !l.locked);
+  const lk = useTodoLock("locked");
+  const lists = lk.lists.filter((l) => !l.secret);
   const [text, setText] = useState("");
   const [dueDate, setDueDate] = useState<string | null>(null);
   const [listId, setListId] = useState(list && lists.some((l) => l.id === list) ? list : "");
   const count = text.split(/\r?\n/).filter((l) => l.trim()).length;
   const save = async () => {
     if (!count) return;
-    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const encs = lists.find((l) => l.id === listId)?.secret ? lines.map((title) => lk.sealFor(listId, { title })!) : null;
-    await act("task.batch", { ...(encs ? { encs } : { titles: text }), dueDate: dueDate ?? undefined, listId: listId || undefined, tzOffset: tz() }, `${count} task${count > 1 ? "s" : ""} added`);
+    await act("task.batch", { titles: text, dueDate: dueDate ?? undefined, listId: listId || undefined, tzOffset: tz() }, `${count} task${count > 1 ? "s" : ""} added`);
     router.back();
   };
   return (
@@ -51,7 +49,7 @@ export default function TaskBatch() {
         </View>
         <View style={{ gap: 4 }}>
           <T weight="700" color={c.accentStrong}>Add to List</T>
-          <Select value={listId} onChange={setListId} options={[{ value: "", label: "Default" }, ...lists.map((l) => ({ value: l.id, label: `${l.secret ? "🔒 " : ""}${l.name}` }))]} />
+          <Select value={listId} onChange={setListId} options={[{ value: "", label: "Default" }, ...lists.map((l) => ({ value: l.id, label: l.name }))]} />
         </View>
         <Button title={count ? `Add ${count} task${count > 1 ? "s" : ""}` : "Add tasks"} disabled={!count} onPress={save} />
       </ScrollPad>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
@@ -10,7 +10,7 @@ import { Button, Input, SearchBar, Select, Sheet, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import type { TaskPerson } from "@/lib/types";
 import { DateTimeField } from "@/components/DateTimeField";
-import { htmlToText, noteDraft, noteWithTitle, plainToHtml, titleOf } from "@/lib/noteDraft";
+import { htmlToText, noteDraft, plainToHtml } from "@/lib/noteDraft";
 import { confirm, notice } from "@/components/Confirm";
 import { useTodoLock } from "@/lib/useTodoLock";
 import { TodoUnlock } from "@/components/TodoUnlock";
@@ -19,27 +19,25 @@ const Label = ({ children }: { children: React.ReactNode }) => { const { c } = u
 
 /** New / edit task — like a phone to-do app: what, due date, time, notification, repeat, list (and, for the team, who it's for). */
 export default function TaskEdit() {
-  const { id, list, inList } = useLocalSearchParams<{ id: string; list?: string; inList?: string }>();
+  const { id, list, inList, view } = useLocalSearchParams<{ id: string; list?: string; inList?: string; view?: "note" | "task" }>();
   const { c } = useTheme();
   const { state, act } = useStore();
   const lk = useTodoLock();
   const existing = id !== "new" ? lk.tasks.find((t) => t.id === id) : undefined;
-  const lists = lk.lists;
+  const lists = lk.lists.filter((l) => !l.secret || l.id === existing?.listId);
   const [f, setF] = useState(() => ({
-    // the note is formatted (HTML); an old plain note becomes simple lines
-    // the note is the task: its first line is the title shown in the list (old tasks get their title as first line)
-    noteHtml: noteWithTitle(existing?.title ?? "", existing?.noteHtml ?? plainToHtml(existing?.note ?? "")),
+    title: existing?.title ?? "",
+    noteHtml: existing?.noteHtml ?? plainToHtml(existing?.note ?? ""),
     dueDate: existing ? existing.dueDate ?? null : (list === "today" ? localDate(0) : null) as string | null,
     dueTime: existing?.dueTime ?? null as string | null,
     repeat: (existing?.repeat ?? "none") as Repeat,
     repeatEvery: String(existing?.repeatEvery ?? 1),
     repeatUnit: (existing?.repeatUnit ?? "day") as RepeatUnit,
-    listId: existing?.listId ?? (list && list !== "all" && list !== "today" && list !== "default" ? list : ""),
+    listId: existing?.listId ?? lists.find((l) => l.id === list)?.id ?? "",
     audience: existing?.audience ?? ("me" as "me" | "everyone"),
   }));
   const [newList, setNewList] = useState<string | null>(null);
   const [custom, setCustom] = useState(false);
-  const [lockIt, setLockIt] = useState(!!existing?.enc); // lock just this to-do (encrypted with the To-Do password)
   const [gate, setGate] = useState(false); // the password sheet, before saving a locked to-do
   const [to, setTo] = useState<string[]>(() => (state ? [state.me.id] : [])); // assign to (new tasks): me and/or others
   const [picking, setPicking] = useState(false);
@@ -47,13 +45,6 @@ export default function TaskEdit() {
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // back from the note editor: take the edited note
   useFocusEffect(useCallback(() => { const r = noteDraft.take(); if (r !== undefined) setF((x) => ({ ...x, noteHtml: r })); }, []));
-  const [opened, setOpened] = useState(false);
-  useEffect(() => {
-    if (existing || opened) return;
-    setOpened(true);
-    noteDraft.open({ html: "", readOnly: false, title: "New note" });
-    router.push("/task/note");
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // the task was deleted (here or on another device): back to the list
   // …or it's in a locked list and the lists were locked again
   const gone = id !== "new" && !!state && (!existing || existing.locked);
@@ -63,7 +54,7 @@ export default function TaskEdit() {
   lockRef.current = lk.lock;
   // only a to-do locked on its own (also one just saved locked) locks again; plain ones leave an unlock in place
   const soloRef = useRef(false);
-  soloRef.current = !!existing?.enc || lockIt;
+  soloRef.current = !!existing?.enc;
   useEffect(() => () => { if (inList !== "1" && soloRef.current) lockRef.current(); }, [inList]);
   if (!state || gone) return null;
   const me = state.me.id;
@@ -73,10 +64,9 @@ export default function TaskEdit() {
   const nameOf = (uid: string) => (uid === me ? "Me" : people.find((p) => p.id === uid)?.name ?? "Someone");
   const toggleTo = (uid: string) => setTo((x) => (x.includes(uid) ? x.filter((y) => y !== uid) : [...x, uid]));
   const readOnly = !!existing && existing.ownerId !== state.me.id && state.me.role !== "admin";
-  const inLockedList = f.audience === "me" && !!lists.find((l) => l.id === f.listId)?.secret;
-  // only your own to-dos can be locked: not shared with everyone, not given to you, not given to others
-  const canLock = f.audience === "me" && (existing ? existing.ownerId === me && !existing.assignedBy : others.length === 0);
-
+  const noteView = view === "note" && !!existing;
+  const titleLabel = noteView ? "Note title" : "Task title";
+  const noteLabel = noteView ? "Note" : "Task details";
   const notification = !f.dueDate
     ? "No notifications if date not set."
     : f.dueTime
@@ -84,30 +74,32 @@ export default function TaskEdit() {
       : "Day summary on the same day at 8:00 am.";
 
   const save = async () => {
-    const title = titleOf(f.noteHtml);
-    if (!title) return notice("Empty note", "Write something in the note first.", "document-text-outline");
+    const title = f.title.trim();
+    if (!title) return notice(titleLabel, noteView ? "Enter a note title first." : "Enter a task title first.", "list-outline");
     if (!existing && !to.length) return notice("Assign to", "Pick yourself or at least one person.", "people-outline");
     const giving = !existing && others.length > 0;
     const listId = f.audience === "everyone" ? undefined : f.listId || undefined;
     if (giving && listId && lists.find((l) => l.id === listId)?.secret) return notice("Locked list", "A to-do you give to others can't go in a locked list. Pick another list.", "lock-closed-outline");
-    // in a locked list, or "Lock this to-do": the whole note encrypted here (the To-Do password first)
-    const lockThis = canLock && lockIt && !giving;
+    // Preserve an existing lock when editing a legacy task.
+    const lockThis = !!existing?.enc;
     if ((lockThis || (listId && lists.find((l) => l.id === listId)?.secret)) && !lk.isUnlocked()) { setGate(true); return; }
     let enc: string | null;
-    try { enc = lk.sealFor(listId, { title, note: htmlToText(f.noteHtml).slice(0, 2000), noteHtml: f.noteHtml }, lockThis); } catch { return notice("Locked", "Unlock with your To-Do password first, then save again.", "lock-closed-outline"); }
+    try { enc = lk.sealFor(listId, { title, note: htmlToText(f.noteHtml).slice(0, 2000), noteHtml: f.noteHtml }, lockThis); } catch { return notice("Locked", "Unlock with your Notes password first, then save again.", "lock-closed-outline"); }
     await act("task.save", {
       ...(giving ? { assignees: to } : {}),
       id: existing?.id, ...(enc ? { enc } : { title, noteHtml: f.noteHtml }), dueDate: f.dueDate ?? undefined, dueTime: f.dueDate ? f.dueTime ?? undefined : undefined,
       repeat: f.dueDate ? f.repeat : "none", repeatEvery: Number(f.repeatEvery) || 1, repeatUnit: f.repeatUnit,
-      listId, audience: f.audience, tzOffset: tz(),
-    }, existing ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} — it starts once they accept` : "Task added");
+      listId, audience: f.audience, tzOffset: noteView ? existing?.tzOffset ?? tz() : tz(),
+    }, noteView ? "Note saved" : existing ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} — it starts once they accept` : "Task added");
     router.back();
   };
   const remove = () => {
     if (!existing) return;
     // straight back to the to-do list (not to the note or an empty "New Task" form)
-    const go = async () => { await act("task.delete", { id: existing.id }, "Task deleted"); router.dismissTo("/todo"); };
-    confirm({ title: "Delete this task?", message: existing.audience === "everyone" ? "It will be removed for everyone." : "The task and its note will be deleted.", ok: "Delete", danger: true })
+    const go = async () => { await act("task.delete", { id: existing.id }, noteView ? "Note deleted" : "Task deleted"); router.dismissTo("/todo"); };
+    const title = noteView ? "Delete this note?" : "Delete this task?";
+    const message = noteView ? "This also deletes the task and its reminders." : existing.audience === "everyone" ? "It will be removed for everyone." : "The task and its note will be deleted.";
+    confirm({ title, message, ok: "Delete", danger: true })
       .then((ok) => { if (ok) go().catch(() => {}); });
   };
   const addList = async () => {
@@ -121,27 +113,36 @@ export default function TaskEdit() {
   return (
     <>
       <Stack.Screen options={{
-        title: existing ? (readOnly ? "Task" : "Edit Task") : "New Task",
+        title: noteView ? (readOnly ? "Note" : "Edit note") : existing ? (readOnly ? "Task" : "Edit Task") : "New Task",
         headerRight: () => readOnly ? null : (
-          <Pressable onPress={() => { save().catch(() => {}); }} hitSlop={10} accessibilityLabel="Save task" style={{ paddingHorizontal: 12 }}>
+          <Pressable onPress={() => { save().catch(() => {}); }} hitSlop={10} accessibilityLabel={noteView ? "Save note" : "Save task"} style={{ paddingHorizontal: 12 }}>
             <Ionicons name="checkmark" size={28} color={c.accentStrong} />
           </Pressable>
         ),
       }} />
       <ScrollPad>
         <View style={{ gap: 6 }}>
-          <Pressable onPress={() => { noteDraft.open({ html: f.noteHtml, readOnly, title: existing ? "Note" : "New note" }); router.push("/task/note"); }}
-            accessibilityLabel={readOnly ? "Open note" : "Write note"}
+          <Input label={titleLabel} accessibilityLabel={titleLabel} value={f.title} onChangeText={(title) => set("title", title)} maxLength={200} editable={!readOnly} autoFocus={!existing} style={{ minHeight: 47, fontWeight: "600" }} />
+          {(noteView || !!(existing?.note || existing?.noteHtml)) && <Pressable onPress={() => { noteDraft.open({ html: f.noteHtml, readOnly, title: noteLabel }); router.push("/task/note"); }}
+            accessibilityRole="button" accessibilityLabel={`${readOnly ? "Open" : "Edit"} ${noteLabel.toLowerCase()}`}
             style={({ pressed }) => ({ minHeight: 110, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card, padding: 12, flexDirection: "row", gap: 10 })}>
             <Ionicons name="document-text-outline" size={20} color={c.accentStrong} style={{ marginTop: 1 }} />
             <View style={{ flex: 1 }}>
               {htmlToText(f.noteHtml)
                 ? <T numberOfLines={8}>{htmlToText(f.noteHtml)}</T>
-                : <T muted>{readOnly ? "No note" : "Tap to write — bold, colours, checklist, photos…"}</T>}
+                : <T muted>{noteLabel}</T>}
             </View>
             <Ionicons name="chevron-forward" size={18} color={c.muted} />
-          </Pressable>
+          </Pressable>}
         </View>
+        {noteView ? (
+          !readOnly && (
+            <>
+              <Button title="Save note" icon="checkmark" onPress={save} />
+              <Button variant="ghost" icon="trash-outline" title="Delete note" onPress={remove} />
+            </>
+          )
+        ) : (<>
         <View style={{ gap: 4 }}>
           <Label>Due date</Label>
           {readOnly
@@ -216,20 +217,9 @@ export default function TaskEdit() {
             </View>
           </View>
         )}
-
-        {!readOnly && canLock && (
-          <Pressable disabled={inLockedList} onPress={() => setLockIt((x) => !x)} accessibilityRole="switch" accessibilityState={{ checked: inLockedList || lockIt, disabled: inLockedList }}
-            style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: c.border, backgroundColor: c.card2, opacity: inLockedList ? 0.7 : 1 }}>
-            <Ionicons name={inLockedList || lockIt ? "lock-closed" : "lock-open-outline"} size={20} color={inLockedList || lockIt ? c.accentStrong : c.muted} />
-            <View style={{ flex: 1 }}>
-              <T size={14.5} weight="600">Lock this to-do</T>
-              <T muted size={12.5}>{inLockedList ? "It's in a locked list, so it's always locked." : "Encrypted with your To-Do password — the list shows only “Locked to-do” and asks for the password to open it. Its reminder shows as “🔒 To-Do reminder”. Photos in the note aren't encrypted."}</T>
-            </View>
-            <Ionicons name={inLockedList || lockIt ? "toggle" : "toggle-outline"} size={30} color={inLockedList || lockIt ? c.accentStrong : c.muted} />
-          </Pressable>
-        )}
         {!readOnly && <Button title={existing ? "Save" : "Add task"} icon="checkmark" onPress={save} />}
         {existing && !readOnly && <Button variant="ghost" icon="trash-outline" title="Delete task" onPress={remove} />}
+        </>)}
       </ScrollPad>
 
       <Sheet open={picking} onClose={() => setPicking(false)} title="Assign to">

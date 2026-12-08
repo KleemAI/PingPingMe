@@ -71,6 +71,8 @@ export class ActionsService {
     // to-do tasks — everyone has their own (sharing with everyone is checked inside: team only)
     const todo: Record<string, Handler> = {
       "task.save": (t, p) => tasks.save(t, p),
+      "note.save": (t, p) => tasks.saveNote(t, p),
+      "note.delete": (t, p) => tasks.deleteNote(t, p),
       "task.batch": (t, p) => tasks.batch(t, p),
       "task.done": (t, p) => tasks.done(t, p),
       "task.respond": (t, p) => tasks.respond(t, p),

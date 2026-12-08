@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { AppState, Platform } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import type { AppState as ServerState, Attachment, CallView, CustomerState, ResellerState, TeamState } from "./types";
+import type { AppState as ServerState, Attachment, CallView, CustomerState, ResellerState, TeamState, TodoNote } from "./types";
 import { io, type Socket } from "socket.io-client";
 import { onTypingEvent, setTypingSocket } from "./typing";
 import { storage } from "./storage";
@@ -137,7 +137,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       if (!res.ok) return;
       const data = await res.json();
-      if (data.unchanged) return;
+      if (data.unchanged || data.version < version.current) return;
       version.current = data.version;
       setState(data.state);
     } catch {
@@ -281,6 +281,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // the loader (BusyBar) stays on until the screen shows the result, not just until the server answers
   const act = useCallback((type: string, payload: Record<string, unknown> = {}, okText?: string, opts: ActOpts = {}) => wait(!!opts.quiet || automatic(type, payload), async () => {
+    const session = tokenRef.current;
     let res: Response;
     try {
       res = await call(`${API}/actions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, payload }) });
@@ -291,6 +292,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { if (!opts.silent) toast(data.error ?? "Something went wrong", "error"); throw new Error(data.error ?? "Something went wrong"); }
+    if (type === "note.save" && data.result?.id && session === tokenRef.current) {
+      const note = data.result as TodoNote;
+      setState((current) => {
+        if (!current || session !== tokenRef.current) return current;
+        const notes = current.todoNotes ?? [];
+        if (notes.some((item) => item.id === note.id && item.updatedAt > note.updatedAt)) return current;
+        return { ...current, todoNotes: [note, ...notes.filter((item) => item.id !== note.id)] };
+      });
+    }
     if (okText) toast(okText);
     if (type.startsWith("scheduled.")) {
       // nothing on screen waits for the whole app state here: answer now, reload it in the background (the database is

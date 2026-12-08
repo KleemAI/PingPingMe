@@ -1,4 +1,4 @@
-import { Column, Entity, Index, PrimaryColumn } from "typeorm";
+import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from "typeorm";
 import { TS, TS_NULL } from "../transformers";
 
 /**
@@ -48,6 +48,20 @@ export class TaskEntity {
   @Index() @Column({ default: false }) done: boolean;
   @Column({ name: "done_at", ...TS_NULL }) doneAt: number | null;
   @Column({ name: "created_at", ...TS }) createdAt: number;
+  @Column({ name: "updated_at", ...TS }) updatedAt: number;
+}
+
+/** A private note, optionally linked to a task. Its lifetime is independent of the task's. */
+@Entity("todo_notes")
+export class TodoNoteEntity {
+  @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
+  @Index() @Column({ name: "owner_id", type: "varchar", length: 40 }) ownerId: string;
+  @Column({ type: "varchar", length: 200 }) title: string;
+  @Column({ type: "text", default: "" }) note: string;
+  @Column({ type: "text", nullable: true }) enc: string | null;
+  @Index() @Column({ name: "task_id", type: "varchar", length: 40, nullable: true }) taskId: string | null;
+  @ManyToOne(() => TaskEntity, { onDelete: "SET NULL" })
+  @JoinColumn({ name: "task_id" }) task: TaskEntity | null;
   @Column({ name: "updated_at", ...TS }) updatedAt: number;
 }
 

@@ -3,11 +3,11 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { env } from "../config/env";
 import { MAX_NOTE_HTML, noteText, sanitizeNoteHtml } from "../common/richtext";
 import { In, IsNull, Not } from "typeorm";
-import type { Broadcast, Task, TaskList, TaskPerson, TodoVault, User } from "../common/contract";
+import type { Broadcast, Task, TaskList, TaskPerson, TodoNote, TodoVault, User } from "../common/contract";
 import { badRequest, conflict, forbidden, notFound } from "../common/errors";
 import { clean, Payload, newId, oneOf, optStr, str } from "../common/util";
 import { isTeam } from "../auth/decorators";
-import { TaskEntity, TaskListEntity, TodoVaultEntity, UserEntity } from "../database/entities";
+import { TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity, UserEntity } from "../database/entities";
 import { EmailVerification } from "../auth/email-verification.service";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { whoBlocked } from "../people/people.service";
@@ -67,6 +67,10 @@ const toTask = (t: TaskEntity, own = false): Task => clean({
   done: t.done, doneAt: t.doneAt ?? undefined, createdAt: t.createdAt, updatedAt: t.updatedAt,
 }) as Task;
 
+const toNote = (n: Pick<TodoNoteEntity, "id" | "title" | "note" | "enc" | "taskId" | "updatedAt">): TodoNote => ({
+  id: n.id, title: n.title, note: n.note || undefined, enc: n.enc ?? undefined, taskId: n.taskId ?? undefined, updatedAt: n.updatedAt,
+});
+
 /**
  * To-do tasks like a phone to-do app: title, due date and time, repeat, lists, batch add.
  * Your own tasks are private; a team member can share a task with everyone (it shows for every user and rings on every phone).
@@ -79,10 +83,10 @@ export class TasksService {
    * Your tasks (open + recent completed, incl. ones given to you that wait for your OK), tasks shared with everyone by the team,
    * your lists, the to-dos you gave to others, and who you can give one to.
    */
-  async forUser(user: User): Promise<{ tasks: Task[]; taskLists: TaskList[]; assignedTasks: Task[]; taskPeople: TaskPerson[]; todoVault?: TodoVault }> {
+  async forUser(user: User): Promise<{ tasks: Task[]; taskLists: TaskList[]; assignedTasks: Task[]; taskPeople: TaskPerson[]; todoNotes: TodoNote[]; todoVault?: TodoVault }> {
     const em = this.uow.manager;
     const notDeclined = Not("declined");
-    const [open, done, shared, lists, given, people, vault] = await Promise.all([
+    const [open, done, shared, lists, given, people, vault, notes] = await Promise.all([
       em.find(TaskEntity, { where: { ownerId: user.id, done: false, status: notDeclined }, order: { createdAt: "ASC" } }),
       em.find(TaskEntity, { where: { ownerId: user.id, done: true, status: notDeclined }, order: { doneAt: "DESC" }, take: DONE_SHOWN }),
       em.find(TaskEntity, { where: { audience: "everyone", done: false, ownerId: Not(user.id) }, order: { createdAt: "ASC" }, take: 200 }),
@@ -94,12 +98,14 @@ export class TasksService {
         order: { name: "ASC" }, take: 1000,
       }),
       em.findOne(TodoVaultEntity, { where: { userId: user.id } }),
+      em.find(TodoNoteEntity, { where: { ownerId: user.id }, order: { updatedAt: "DESC" } }),
     ]);
     return {
       tasks: [...open.map((t) => toTask(t, true)), ...done.map((t) => toTask(t, true)), ...shared.map((t) => toTask(t))],
       taskLists: lists.map((l) => clean({ id: l.id, name: l.name, enc: l.enc ?? undefined, createdAt: l.createdAt }) as TaskList),
       assignedTasks: given.map((t) => toTask(t)),
       taskPeople: people.map((u) => ({ id: u.id, name: u.name, kind: kindOf(u.role) })),
+      todoNotes: notes.map(toNote),
       ...(vault ? { todoVault: { salt: vault.salt, iterations: vault.iterations, nonce: vault.nonce, wrapped: vault.wrapped, keyId: vault.keyId, backup: !!vault.escrow } } : {}),
     };
   }
@@ -311,7 +317,39 @@ export class TasksService {
 
   /** task.clearDone — delete your completed tasks. */
   async clearDone(tx: Tx) {
-    await tx.em.delete(TaskEntity, { ownerId: tx.user.id, done: true });
+    await tx.em.delete(TaskEntity, { ownerId: tx.user.id, done: true, enc: IsNull() });
+  }
+
+  async saveNote(tx: Tx, p: Payload) {
+    const ownerId = tx.user.id;
+    const existing = p.id ? await tx.em.findOne(TodoNoteEntity, { where: { id: String(p.id), ownerId } }) : null;
+    if (p.id && !existing) throw notFound("Note");
+    if (existing && p.updatedAt !== existing.updatedAt) throw conflict("This note changed on another device. Reopen it and try again.");
+    if (!existing && await tx.em.count(TodoNoteEntity, { where: { ownerId } }) >= MAX_OPEN) throw badRequest("You have reached the note limit");
+    const enc = p.enc == null ? null : encOf(p.enc);
+    if (enc) {
+      const vault = await tx.em.findOne(TodoVaultEntity, { where: { userId: ownerId } });
+      if (!vault || vault.keyId !== p.keyId) throw conflict("Unlock with your current To-Do password and save again");
+    }
+    const taskId = existing ? existing.taskId : optStr(p.taskId, 40);
+    if (taskId && !existing && !await tx.em.exists(TaskEntity, { where: { id: taskId, ownerId, enc: IsNull() } })) throw notFound("Task");
+    const fields = {
+      title: enc ? "Locked note" : str(p.title, "Note title", 200),
+      note: enc ? "" : str(p.note, "Note", 2000),
+      enc,
+      updatedAt: Date.now(),
+    };
+    const id = existing?.id ?? newId("tn");
+    if (existing) await tx.em.update(TodoNoteEntity, { id, ownerId }, fields);
+    else await tx.em.insert(TodoNoteEntity, { id, ownerId, taskId, ...fields });
+    tx.onlyUsers(ownerId);
+    return toNote({ id, taskId, ...fields });
+  }
+
+  async deleteNote(tx: Tx, p: Payload) {
+    const result = await tx.em.delete(TodoNoteEntity, { id: String(p.id ?? ""), ownerId: tx.user.id });
+    if (!result.affected) throw notFound("Note");
+    tx.onlyUsers(tx.user.id);
   }
 
   /** list.save { id?, name } — a locked list is renamed with { id, enc } (its name encrypted on the device). */
@@ -448,6 +486,9 @@ export class TasksService {
     const old = await tx.em.findOne(TodoVaultEntity, { where: { userId: tx.user.id } });
     if (!old) throw badRequest("Create a To-Do password first");
     const locked = await tx.em.find(TaskListEntity, { where: { ownerId: tx.user.id, enc: Not(IsNull()) } });
+    const lockedNotes = { ownerId: tx.user.id, enc: Not(IsNull()) };
+    if (p.deleteLockedNotes !== true && await tx.em.exists(TodoNoteEntity, { where: lockedNotes }))
+      throw badRequest("Setting a new password deletes your locked notes. Confirm in the updated app first.");
     // locked data can't be opened with a new password, so it goes — only when the person agreed to that in the app
     if (p.deleteLocked !== true && (locked.length || (await tx.em.count(TaskEntity, { where: { ownerId: tx.user.id, enc: Not(IsNull()) } }))))
       throw badRequest("Setting a new password deletes your locked to-dos — confirm that first");
@@ -456,6 +497,7 @@ export class TasksService {
       await tx.em.delete(TaskListEntity, { id: In(locked.map((l) => l.id)) });
     }
     await tx.em.delete(TaskEntity, { ownerId: tx.user.id, enc: Not(IsNull()) }); // any left over
+    if (p.deleteLockedNotes === true) await tx.em.delete(TodoNoteEntity, lockedNotes);
     Object.assign(old, fields, { escrow: p.key !== undefined ? sealBackup(this.rawKey(p, fields.keyId)) : null, updatedAt: Date.now() });
     await tx.em.save(old);
     return { deletedLists: locked.length };

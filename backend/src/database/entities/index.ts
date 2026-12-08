@@ -8,7 +8,7 @@ import { CaseEntity, CaseEvidenceEntity, CaseHistoryEntity } from "./case.entity
 import { ProductEntity } from "./product.entity";
 import { P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity } from "./p2p.entity";
 import { BroadcastEntity } from "./broadcast.entity";
-import { TaskEntity, TaskListEntity, TodoVaultEntity } from "./task.entity";
+import { TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity } from "./task.entity";
 import { SessionEntity } from "./session.entity";
 import { BlockEntity, CommunityEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, GroupMessageViewEntity, PersonalChatEntity, PersonalMessageEntity, StarredMessageEntity, HiddenMessageEntity } from "./people.entity";
 import { PushTokenEntity } from "./push.entity";
@@ -42,6 +42,6 @@ export const ENTITIES = [
   UserEntity, EmailCodeEntity, CompanyEntity, ContactEntity, ConversationEntity, MessageEntity, ResellerEntity, RequestEntity, AssignmentEntity,
   QuoteEntity, QuoteRevisionEntity, OrderEntity, OrderHistoryEntity, CaseEntity, CaseEvidenceEntity, CaseHistoryEntity,
   ActivityEntity, SavedReplyEntity, ReminderEntity, SettingsEntity, FileEntity, ProcessedEventEntity, CounterEntity, ProductEntity,
-  P2PAdEntity, P2POrderEntity, P2PMessageEntity, P2PProfileEntity, BroadcastEntity, TaskEntity, TaskListEntity, TodoVaultEntity, SessionEntity, PersonalChatEntity, PersonalMessageEntity, PushTokenEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, GroupMessageViewEntity, CommunityEntity, BlockEntity, StarredMessageEntity, HiddenMessageEntity,
+  P2PAdEntity, P2POrderEntity, P2PMessageEntity, P2PProfileEntity, BroadcastEntity, TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity, SessionEntity, PersonalChatEntity, PersonalMessageEntity, PushTokenEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, GroupMessageViewEntity, CommunityEntity, BlockEntity, StarredMessageEntity, HiddenMessageEntity,
   CallEntity, CallParticipantEntity, ScheduledMessageEntity, ChatFolderEntity, ChatPrefEntity, OfficeDocEntity,
 ];

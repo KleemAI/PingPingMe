@@ -1,5 +1,5 @@
 /**
- * Locked to-do lists (same file in lib/ and mobile/src/lib/). Everything happens on the device:
+ * Locked to-do lists share the web app's format. Everything happens on the device:
  *  - a random 32-byte key K locks the lists; K is stored on the server only wrapped (secretbox) with a key derived from
  *    the user's To-Do password: PBKDF2-HMAC-SHA256(password, salt, iterations) → 32 bytes.
  *  - each locked list name and each to-do in it (title + note) is sealed with K: "v1." + base64(nonce ‖ secretbox).
@@ -18,7 +18,8 @@ export const LOCKED_TITLE = "🔒 To-Do reminder";
 export type LockedTask = { title: string; note?: string; noteHtml?: string };
 
 // ---- SHA-256 + PBKDF2 (pure JS, for phones without WebCrypto; the web uses WebCrypto — same result)
-const K256 = new Uint32Array([
+// Keep working words signed so JS engines can use signed 32-bit arithmetic in the SHA-256 rounds.
+const K256 = new Int32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
   0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
   0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
@@ -27,9 +28,9 @@ const K256 = new Uint32Array([
   0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
 const IV256 = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-const W = new Uint32Array(64);
+const W = new Int32Array(64);
 /** one SHA-256 block (16 words in w[0..15]) into state h */
-function block(h: Uint32Array, w: Uint32Array) {
+function block(h: Int32Array, w: Int32Array) {
   for (let i = 16; i < 64; i++) {
     const a = w[i - 15], b = w[i - 2];
     const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
@@ -37,12 +38,22 @@ function block(h: Uint32Array, w: Uint32Array) {
     w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
   }
   let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7];
-  for (let i = 0; i < 64; i++) {
-    const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-    const t1 = (k + S1 + ((e & f) ^ (~e & g)) + K256[i] + w[i]) | 0;
-    const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
-    const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) | 0;
-    k = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+  for (let i = 0; i < 64; i += 2) {
+    const s1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+    const t1 = (k + s1 + (g ^ (e & (f ^ g))) + K256[i] + w[i]) | 0;
+    const s0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+    const t2 = (s0 + ((a & b) | (c & (a | b)))) | 0;
+    const nextA = (t1 + t2) | 0;
+    const nextE = (d + t1) | 0;
+
+    // Run the next round directly on the rotated registers.
+    const nextS1 = ((nextE >>> 6) | (nextE << 26)) ^ ((nextE >>> 11) | (nextE << 21)) ^ ((nextE >>> 25) | (nextE << 7));
+    const nextT1 = (g + nextS1 + (f ^ (nextE & (e ^ f))) + K256[i + 1] + w[i + 1]) | 0;
+    const nextS0 = ((nextA >>> 2) | (nextA << 30)) ^ ((nextA >>> 13) | (nextA << 19)) ^ ((nextA >>> 22) | (nextA << 10));
+    const nextT2 = (nextS0 + ((nextA & a) | (b & (nextA | a)))) | 0;
+
+    k = f; g = e; f = nextE; e = (c + nextT1) | 0;
+    d = b; c = a; b = nextA; a = (nextT1 + nextT2) | 0;
   }
   h[0] = (h[0] + a) | 0; h[1] = (h[1] + b) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;
   h[4] = (h[4] + e) | 0; h[5] = (h[5] + f) | 0; h[6] = (h[6] + g) | 0; h[7] = (h[7] + k) | 0;
@@ -57,7 +68,7 @@ export function sha256(msg: Uint8Array): Uint8Array {
   const bits = len * 8;
   buf[total - 4] = bits >>> 24; buf[total - 3] = bits >>> 16; buf[total - 2] = bits >>> 8; buf[total - 1] = bits;
   buf[total - 5] = Math.floor(bits / 2 ** 32);
-  const h = new Uint32Array(IV256);
+  const h = new Int32Array(IV256);
   for (let o = 0; o < total; o += 64) {
     for (let i = 0; i < 16; i++) W[i] = (buf[o + i * 4] << 24) | (buf[o + i * 4 + 1] << 16) | (buf[o + i * 4 + 2] << 8) | buf[o + i * 4 + 3];
     block(h, W);
@@ -75,7 +86,7 @@ export async function pbkdf2Js(password: Uint8Array, salt: Uint8Array, iteration
   const key = password.length > 64 ? sha256(password) : password;
   const pad = new Uint8Array(64); pad.set(key);
   const state = (x: number) => {
-    const h = new Uint32Array(IV256);
+    const h = new Int32Array(IV256);
     for (let i = 0; i < 16; i++) W[i] = ((pad[i * 4] ^ x) << 24) | ((pad[i * 4 + 1] ^ x) << 16) | ((pad[i * 4 + 2] ^ x) << 8) | (pad[i * 4 + 3] ^ x);
     block(h, W);
     return h;
@@ -89,19 +100,31 @@ export async function pbkdf2Js(password: Uint8Array, salt: Uint8Array, iteration
   for (let i = 0; i < 64; i++) opad[i] = pad[i] ^ 0x5c;
   opad.set(sha256(ipad), 64);
   const u = sha256(opad);
-  // the rest: a 32-byte message after the 64-byte key block → one padded block each (96 bytes = 768 bits)
-  const uw = new Uint32Array(8), acc = new Uint32Array(8), h = new Uint32Array(8);
-  for (let i = 0; i < 8; i++) acc[i] = uw[i] = (u[i * 4] << 24) | (u[i * 4 + 1] << 16) | (u[i * 4 + 2] << 8) | u[i * 4 + 3];
-  for (let r = 1; r < iterations; r++) {
-    if (pause && yieldEvery && r % yieldEvery === 0) await pause();
-    for (const st of [inner, outer]) {
-      h.set(st);
-      for (let i = 0; i < 8; i++) W[i] = uw[i];
-      W[8] = 0x80000000; for (let i = 9; i < 15; i++) W[i] = 0; W[15] = 768;
-      block(h, W);
-      uw.set(h);
+  // Each remaining HMAC hashes a 32-byte message after the 64-byte key block.
+  // Compression leaves the first 16 schedule words intact, so the padding is set once.
+  const words = new Int32Array(64);
+  words[8] = 0x80000000;
+  words[15] = 768;
+  const acc = new Int32Array(8);
+  const h = new Int32Array(8);
+  for (let i = 0; i < 8; i++) {
+    acc[i] = words[i] = (u[i * 4] << 24) | (u[i * 4 + 1] << 16) | (u[i * 4 + 2] << 8) | u[i * 4 + 3];
+  }
+
+  const batchSize = pause && yieldEvery > 0 ? yieldEvery : iterations;
+  let round = 1;
+  while (round < iterations) {
+    const end = Math.min(round + batchSize, iterations);
+    for (; round < end; round++) {
+      h.set(inner);
+      block(h, words);
+      words.set(h);
+      h.set(outer);
+      block(h, words);
+      words.set(h);
+      for (let i = 0; i < 8; i++) acc[i] ^= h[i];
     }
-    for (let i = 0; i < 8; i++) acc[i] ^= uw[i];
+    if (pause && round < iterations) await pause();
   }
   const out = new Uint8Array(32);
   for (let i = 0; i < 8; i++) { out[i * 4] = acc[i] >>> 24; out[i * 4 + 1] = acc[i] >>> 16; out[i * 4 + 2] = acc[i] >>> 8; out[i * 4 + 3] = acc[i]; }
@@ -109,11 +132,22 @@ export async function pbkdf2Js(password: Uint8Array, salt: Uint8Array, iteration
   return out;
 }
 
-type Derive = (password: Uint8Array, salt: Uint8Array, iterations: number) => Promise<Uint8Array>;
 const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
-let derive: Derive = (p, s, n) => pbkdf2Js(p, s, n, 4000, breathe);
-/** A faster PBKDF2-HMAC-SHA256 (the browser's WebCrypto) — must give the same bytes. */
-export const setDerive = (d: Derive) => { derive = d; };
+
+/** Use Web Crypto where available and keep the same PBKDF2 parameters on native clients. */
+async function derive(password: Uint8Array, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const subtle = globalThis.crypto?.subtle;
+  if (typeof subtle?.importKey !== "function" || typeof subtle.deriveBits !== "function") {
+    return pbkdf2Js(password, salt, iterations, 4000, breathe);
+  }
+  try {
+    const base = await subtle.importKey("raw", password as BufferSource, "PBKDF2", false, ["deriveBits"]);
+    return new Uint8Array(await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations }, base, 256));
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== "NotSupportedError") throw error;
+    return pbkdf2Js(password, salt, iterations, 4000, breathe);
+  }
+}
 
 /** fingerprint of K that the server keeps (it can't be turned back into K) */
 export const keyIdOf = (k: Uint8Array) => toB64(sha256(k).slice(0, 16));
@@ -136,12 +170,21 @@ export async function wrapKey(key: Uint8Array, password: string): Promise<TodoVa
   return { salt: toB64(salt), iterations: TODO_ITERATIONS, nonce: toB64(nonce), wrapped: toB64(wrapped), keyId: keyIdOf(key) };
 }
 
+export type NotesPasswordDeriver = (password: Uint8Array, salt: Uint8Array, iterations: number) => Promise<Uint8Array | null>;
+
 /** Open the lock key with the password. null = wrong password. */
-export async function openVault(v: TodoVault, password: string): Promise<Uint8Array | null> {
-  const kek = await derive(utf8(password), fromB64(v.salt), v.iterations);
-  const key = nacl.secretbox.open(fromB64(v.wrapped), fromB64(v.nonce), kek);
-  kek.fill(0);
-  return key && keyIdOf(key) === v.keyId ? key : null;
+export async function openVault(v: TodoVault, password: string, fastDerive?: NotesPasswordDeriver): Promise<Uint8Array | null> {
+  const passwordBytes = utf8(password);
+  const salt = fromB64(v.salt);
+  let kek: Uint8Array | null = null;
+  try {
+    kek = await fastDerive?.(passwordBytes, salt, v.iterations) ?? await derive(passwordBytes, salt, v.iterations);
+    const key = nacl.secretbox.open(fromB64(v.wrapped), fromB64(v.nonce), kek);
+    return key && keyIdOf(key) === v.keyId ? key : null;
+  } finally {
+    passwordBytes.fill(0);
+    kek?.fill(0);
+  }
 }
 
 /** Seal any JSON value with K → "v1.<base64>". */
@@ -206,7 +249,7 @@ export function unlockPayload(list: { id: string; name: string }, tasks: TaskLik
 }
 
 /** "2 locked lists and 1 locked to-do" — what a password reset deletes ("" when nothing is locked) */
-export function lockedText(lists: number, todos: number) {
-  const parts = [lists ? `${lists} locked list${lists > 1 ? "s" : ""} (with their to-dos)` : "", todos ? `${todos} locked to-do${todos > 1 ? "s" : ""}` : ""].filter(Boolean);
+export function lockedText(lists: number, todos: number, notes = 0) {
+  const parts = [notes ? `${notes} locked note${notes > 1 ? "s" : ""}` : "", lists ? `${lists} locked list${lists > 1 ? "s" : ""} (with their to-dos)` : "", todos ? `${todos} locked to-do${todos > 1 ? "s" : ""}` : ""].filter(Boolean);
   return parts.join(" and ");
 }
