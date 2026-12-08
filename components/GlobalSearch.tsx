@@ -38,25 +38,32 @@ export function SearchChips({ value, onChange }: { value: SearchType; onChange: 
 
 /** Server search (fuzzy, debounced). `unavailable` = the demo server without the backend. */
 export function useGlobalSearch(q: string, type: SearchType) {
-  const [hits, setHits] = useState<SearchHit[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
+  const query = q.trim();
+  const active = query.replace(/\s/g, "").length >= 2;
+  const [result, setResult] = useState<{ key: string; hits: SearchHit[]; error?: string; unavailable?: boolean } | null>(null);
+  const key = `${type}:${query}`;
   useEffect(() => {
-    const t = q.trim();
-    if (t.replace(/\s/g, "").length < 2) { setHits(null); setSearching(false); return; }
-    setSearching(true);
-    let live = true;
-    const id = setTimeout(async () => {
+    if (!active) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      let hits: SearchHit[] = [];
+      let error: string | undefined;
+      let unavailable = false;
       try {
-        const r = await fetch(`/api/search?q=${encodeURIComponent(t)}&type=${type}`, { cache: "no-store" });
-        if (!live) return;
-        if (r.status === 404) { setUnavailable(true); setHits(null); return; }
-        setHits(r.ok ? (await r.json()).hits : []);
-      } catch { if (live) setHits([]); } finally { if (live) setSearching(false); }
+        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}&type=${type}`, { cache: "no-store", signal: controller.signal });
+        if (response.ok) hits = (await response.json()).hits ?? [];
+        else if (response.status === 404) unavailable = true;
+        else if (response.status === 429) error = "Too many searches. Wait a minute and try again.";
+        else error = "Couldn't search right now. Try again.";
+      } catch {
+        error = "Couldn't reach the server. Check your connection.";
+      }
+      if (!controller.signal.aborted) setResult({ key, hits, error, unavailable });
     }, 250);
-    return () => { live = false; clearTimeout(id); };
-  }, [q, type]);
-  return { hits, searching, unavailable };
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [active, key, query, type]);
+  const current = active && result?.key === key ? result : null;
+  return { hits: current?.hits ?? null, searching: active && !current, error: current?.error, unavailable: !!current?.unavailable };
 }
 
 const BADGE: Record<SearchHit["type"], { label: string; icon: typeof Users }> = {
@@ -69,13 +76,13 @@ const BADGE: Record<SearchHit["type"], { label: string; icon: typeof Users }> = 
 };
 
 /** Results list: chats first, then messages that contain the words. */
-export function SearchResults({ hits, searching, onOpen, empty }: { hits: SearchHit[] | null; searching: boolean; onOpen: (h: SearchHit) => void; empty?: string }) {
+export function SearchResults({ hits, searching, onOpen, empty, error }: { hits: SearchHit[] | null; searching: boolean; onOpen: (h: SearchHit) => void; empty?: string; error?: string }) {
   if (!hits) return searching ? <li className="flex justify-center py-8"><Loader2 className="animate-spin text-[var(--muted)]" /></li> : null;
   if (!hits.length) return (
     <li className="flex flex-col items-center gap-2 px-6 py-12 text-center text-[var(--muted)]">
       <SearchX size={36} strokeWidth={1.4} />
-      <div className="text-[14px] font-medium text-[var(--text)]">{searching ? "Searching…" : "No results"}</div>
-      <div className="text-[12.5px]">{empty ?? "Try fewer letters or another filter — small typos are fine."}</div>
+      <div className="text-[14px] font-medium text-[var(--text)]">{error ? "Search unavailable" : searching ? "Searching…" : "No results"}</div>
+      <div className="text-[12.5px]">{error ?? empty ?? "Try fewer letters or another filter."}</div>
     </li>
   );
   const chats = hits.filter((h) => !h.id.startsWith("m:"));

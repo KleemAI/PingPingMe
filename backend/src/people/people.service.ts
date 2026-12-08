@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { lockedPreview, readEnvelope } from "../common/e2e";
-import { fuzzyScore } from "../common/fuzzy";
+import { chatUsernameQuery } from "../users/username";
 import { PushService, preview } from "../push/push.service";
 import { In, type EntityManager } from "typeorm";
 import type { Person, PersonalChat, StarredMessage, User } from "../common/contract";
@@ -23,16 +23,9 @@ export const windowOver = (createdAt: number) => Date.now() - createdAt > EDIT_W
 const MAX_STARRED = 2000;
 export const canChat = (u: { role: string }) => ROLES.includes(u.role);
 
-const maskPhone = (p?: string | null) => {
-  const d = (p ?? "").replace(/\D/g, "");
-  return d.length >= 6 ? `••••• ${d.slice(-5)}` : undefined;
-};
-const maskEmail = (e?: string | null) => {
-  const [n, dom] = (e ?? "").split("@");
-  return n && dom ? `${n.slice(0, 2)}•••@${dom}` : undefined;
-};
-const person = (u: { id: string; name: string; role: string; email?: string | null; phone?: string | null }): Person => ({
-  id: u.id, name: u.name, role: u.role === "customer" ? "customer" : "team", hint: maskPhone(u.phone) ?? maskEmail(u.email),
+const person = (u: { id: string; name: string; role: string; username?: string | null }): Person => ({
+  id: u.id, name: u.name, role: u.role === "customer" ? "customer" : "team",
+  ...(u.username ? { username: u.username, hint: `@${u.username}` } : {}),
 });
 const pair = (a: string, b: string) => (a < b ? { userA: a, userB: b } : { userA: b, userB: a });
 /** The disappearing timer `userId` sees: their own pick while the other person has them blocked, else the shared one. */
@@ -50,7 +43,7 @@ export const whoBlocked = async (em: EntityManager, me: string, ids: string[]): 
 };
 
 /**
- * Personal chats, WhatsApp style: type a name, email or phone number, pick the person, chat one-to-one.
+ * Personal chats, WhatsApp style: type a username, pick the person, chat one-to-one.
  * Plain server-side messages (no PIN or keys); attachments open only for the two people in the chat.
  */
 @Injectable()
@@ -59,31 +52,21 @@ export class PeopleService {
 
   private get em() { return this.uow.manager; }
 
-  /** GET /people/search?q= — people you can chat with, by name, email or phone (at least 2 letters or 6 digits). */
+  /** GET /people/search?q= — find people you can chat with by username. */
   async search(user: User, q: unknown) {
     if (!canChat(user)) throw forbidden("Personal chats are for customers and our team");
+    const query = chatUsernameQuery(q);
+    if (!query) return { people: [] as Person[] };
     await this.limiter.take(`people-search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
-    const text = String(q ?? "").trim().slice(0, 100);
-    const digits = text.replace(/\D/g, "");
-    const words = text.replace(/[\d+\s()-]/g, "");
-    if (words.length < 2 && digits.length < 6) return { people: [] as Person[] };
-    // fuzzy on names ("rixt" finds Rixit), plain match on email, digits on phone numbers
-    const rows: { id: string; name: string; role: string; email: string | null; phone: string | null; phone_digits: string | null }[] = await this.em.query(
-      `SELECT u.id, u.name, u.role, u.email, c.phone, c.phone_digits
-         FROM users u LEFT JOIN contacts c ON c.id = u.contact_id
-        WHERE u.active AND u.id <> $1 AND u.role = ANY($2)`,
-      [user.id, ROLES],
+    const rows: Parameters<typeof person>[0][] = await this.em.query(
+      `SELECT u.id, u.name, u.role, u.username
+         FROM users u
+        WHERE u.active AND u.id <> $1 AND u.role = ANY($2) AND strpos(u.username_key, $3) > 0
+        ORDER BY (u.username_key = $3) DESC, strpos(u.username_key, $3), u.username_key
+        LIMIT 20`,
+      [user.id, ROLES, query],
     );
-    const lower = text.toLowerCase();
-    const scored = rows.map((r) => ({
-      r,
-      score: Math.max(
-        words.length >= 2 ? fuzzyScore(text, r.name) : 0,
-        words.length >= 2 && r.email?.toLowerCase().includes(lower) ? 0.9 : 0,
-        digits.length >= 6 && r.phone_digits?.includes(digits) ? 1 : 0,
-      ),
-    })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name));
-    const top = scored.slice(0, 20).map((x) => person(x.r));
+    const top = rows.map(person);
     const mine = top.length ? new Set((await this.em.find(BlockEntity, { where: { blockerId: user.id, blockedId: In(top.map((x) => x.id)) } })).map((b) => b.blockedId)) : new Set<string>();
     return { people: top.map((x) => (mine.has(x.id) ? { ...x, blocked: true } : x)) };
   }
@@ -92,8 +75,8 @@ export class PeopleService {
   private async blockedList(user: User): Promise<Person[]> {
     // one round trip (blocks + who they are)
     const rows: (Omit<Parameters<typeof person>[0], "id"> & { blocked_id: string; id: string | null })[] = await this.em.query(
-      `SELECT b.blocked_id, u.id, u.name, u.role, u.email, c.phone FROM blocks b
-         LEFT JOIN users u ON u.id = b.blocked_id LEFT JOIN contacts c ON c.id = u.contact_id
+      `SELECT b.blocked_id, u.id, u.name, u.role, u.username FROM blocks b
+         LEFT JOIN users u ON u.id = b.blocked_id
         WHERE b.blocker_id = $1 ORDER BY b.created_at DESC`, [user.id]);
     return rows.map((r): Person => (r.id ? person({ ...r, id: r.id }) : { id: r.blocked_id, name: "Deleted account", role: "customer" }));
   }
@@ -116,7 +99,7 @@ export class PeopleService {
     const theyBlocked = new Map(blockedMe.map((b) => [b.blockerId, b]));
     const otherIds = chats.map((c) => (c.userA === user.id ? c.userB : c.userA));
     const [people, messages] = await Promise.all([
-      this.em.query(`SELECT u.id, u.name, u.role, u.email, c.phone FROM users u LEFT JOIN contacts c ON c.id = u.contact_id WHERE u.id = ANY($1)`, [otherIds]),
+      this.em.query(`SELECT u.id, u.name, u.role, u.username FROM users u WHERE u.id = ANY($1)`, [otherIds]),
       this.em.find(PersonalMessageEntity, { where: { chatId: In(chats.map((c) => c.id)) }, order: { createdAt: "ASC", seq: "ASC" } }),
     ]);
     const hidden = new Set(hiddenRows.map((h) => h.messageId));

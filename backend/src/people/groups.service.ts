@@ -1,3 +1,4 @@
+import { chatUsernameQuery } from "../users/username";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { lockedPreview, readEnvelope } from "../common/e2e";
 import { In, type EntityManager } from "typeorm";
@@ -34,7 +35,7 @@ const UNREAD_CAP = 999;
  */
 const OLD_GROUP_LIMIT = 256;
 
-type PersonRow = { id: string; name: string; role: string; email: string | null; phone: string | null };
+type PersonRow = { id: string; name: string; role: string; username: string | null };
 type MemberRow = { group_id: string; user_id: string; role: string; joined_at: Date };
 type MessageRow = {
   id: string; group_id: string; author_id: string; text: string; attachments: Attachment[]; system: boolean; created_at: Date; seq: string;
@@ -64,12 +65,9 @@ const bumpCount = (sign: "+" | "-", cte: string) => `UPDATE group_chats SET memb
 const addCount = (tx: Tx, groupId: string, n: number) =>
   n ? tx.em.query(`UPDATE group_chats SET member_count = member_count + $2 WHERE id = $1`, [groupId, n]) : Promise.resolve();
 
-const maskPhone = (p?: string | null) => { const d = (p ?? "").replace(/\D/g, ""); return d.length >= 6 ? `••••• ${d.slice(-5)}` : undefined; };
-const maskEmail = (e?: string | null) => { const [n, dom] = (e ?? "").split("@"); return n && dom ? `${n.slice(0, 2)}•••@${dom}` : undefined; };
-
 /**
  * Group chats, WhatsApp style: anyone who can use personal chats (customers and the team) can make a group,
- * add people found by name / phone, and chat. Admins rename the group and add / remove members / admins;
+ * add people found by username, and chat. Admins rename the group and add / remove members / admins;
  * anyone can leave (the oldest member becomes admin when the last admin leaves).
  */
 @Injectable()
@@ -157,7 +155,7 @@ export class GroupsService implements OnModuleInit {
     const unreadOf = new Map(unread.map((u) => [u.group_id, Number(u.n)]));
     const authorIds = [...new Set([...members.map((m) => m.user_id), ...messages.map((m) => m.author_id)])];
     const people: PersonRow[] = await em.query(
-      `SELECT u.id, u.name, u.role, u.email, c.phone FROM users u LEFT JOIN contacts c ON c.id = u.contact_id WHERE u.id = ANY($1)`, [authorIds]);
+      `SELECT u.id, u.name, u.role, u.username FROM users u WHERE u.id = ANY($1)`, [authorIds]);
     const who = new Map(people.map((p) => [p.id, p]));
     const byGroup = <T extends { group_id: string }>(rows: T[]) => {
       const out = new Map<string, T[]>();
@@ -198,7 +196,7 @@ export class GroupsService implements OnModuleInit {
 
   /**
    * GET /people/groups/:id/members?q=&offset= — members of a group you're in (admins first), MEMBERS_PAGE at a time,
-   * optionally matching a name / phone. For finding someone among up to 200,000 members (remove, make admin).
+   * optionally matching a username. For finding someone among up to 200,000 members (remove, make admin).
    */
   async members(user: User, groupId: unknown, q?: string, offset?: unknown): Promise<GroupMembersPage> {
     if (!canChat(user)) throw forbidden("Group chats are for customers and our team");
@@ -206,17 +204,16 @@ export class GroupsService implements OnModuleInit {
     const id = str(groupId, "groupId", 40);
     if (!(await em.count(GroupMemberEntity, { where: { groupId: id, userId: user.id } }))) throw notFound("Group");
     const from = Math.min(Math.max(0, Math.floor(Number(offset) || 0)), MAX_GROUP_MEMBERS * 2);
-    const text = (q ?? "").trim().slice(0, 80).toLowerCase();
-    const digits = text.replace(/\D/g, "");
-    const esc = (x: string) => x.replace(/[\\%_]/g, "\\$&");
+    const text = q?.trim() ?? "";
+    const username = text ? chatUsernameQuery(text) : "";
+    if (username === null) return { members: [] };
     const rows: (PersonRow & { member_role: string })[] = await em.query(
-      `SELECT u.id, u.name, u.role, u.email, c.phone, g.role AS member_role
-         FROM group_members g JOIN users u ON u.id = g.user_id LEFT JOIN contacts c ON c.id = u.contact_id
-        WHERE g.group_id = $1
-          AND ($2 = '' OR lower(u.name) LIKE $3 OR ($4 <> '' AND regexp_replace(coalesce(c.phone, ''), '[^0-9]', '', 'g') LIKE $5))
+      `SELECT u.id, u.name, u.role, u.username, g.role AS member_role
+         FROM group_members g JOIN users u ON u.id = g.user_id
+        WHERE g.group_id = $1 AND ($2 = '' OR strpos(u.username_key, $2) > 0)
         ORDER BY g.role = 'admin' DESC, g.joined_at, g.user_id
-        OFFSET $6 LIMIT ${MEMBERS_PAGE + 1}`,
-      [id, text, `%${esc(text)}%`, digits.length >= 3 ? digits : "", `%${digits}%`, from]);
+        OFFSET $3 LIMIT ${MEMBERS_PAGE + 1}`,
+      [id, username, from]);
     return {
       members: rows.slice(0, MEMBERS_PAGE).map((r) => toMember(r.id, r.member_role, r)),
       next: rows.length > MEMBERS_PAGE ? from + MEMBERS_PAGE : undefined,
@@ -536,7 +533,7 @@ export class GroupsService implements OnModuleInit {
   }
 }
 
-/** A member as the apps see it (masked phone / email to tell people apart). */
+/** A member as the apps see it. */
 function toMember(userId: string, role: string, p?: PersonRow): GroupMember {
-  return { id: userId, name: p?.name ?? "Deleted account", role: p?.role === "customer" ? "customer" : "team", hint: maskPhone(p?.phone) ?? maskEmail(p?.email), admin: role === "admin" };
+  return { id: userId, name: p?.name ?? "Deleted account", role: p?.role === "customer" ? "customer" : "team", ...(p?.username ? { username: p.username, hint: `@${p.username}` } : {}), admin: role === "admin" };
 }

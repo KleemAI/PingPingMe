@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
-import { usePersonalChats } from "@/lib/people";
+import { usePeopleSearch, usePersonalChats } from "@/lib/people";
 import { convertForForward, looks, sealTo } from "@/lib/e2e";
-import type { Attachment, Message, Person } from "@/lib/types";
+import { matchesChatUsername } from "@/lib/username";
+import type { Attachment, Message } from "@/lib/types";
 import { Avatar, Button, Sheet, T } from "./ui";
 import { ListSkeleton } from "./Skeleton";
 import { canDeleteOwn, canEditOwn, snippet, type MessageTools } from "./Thread";
@@ -14,7 +15,7 @@ import { canDeleteOwn, canEditOwn, snippet, type MessageTools } from "./Thread";
 const MAX_FORWARD_CHATS = 5;
 const unreadable = (m: Message) => m.text.startsWith("🔒 Waiting for this message") || m.text === "🔒 Encrypted message";
 
-type Target = { key: string; name: string; group: boolean; send: Record<string, unknown>; people: string[]; large: boolean; action: string; at: number; sub?: string };
+type Target = { key: string; name: string; username?: string; group: boolean; send: Record<string, unknown>; people: string[]; large: boolean; action: string; at: number; sub?: string };
 type Act = ReturnType<typeof useStore>["act"];
 type Api = ReturnType<typeof useStore>["api"];
 
@@ -51,32 +52,17 @@ export function ForwardSheet({ msgs, meId, onClose }: { msgs: Message[] | null; 
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Target[]>([]); // kept as targets: a searched person stays picked after the search changes
   const [busy, setBusy] = useState(false);
-  // like WhatsApp: the search also finds people you haven't chatted with yet (name, phone or email)
-  const [found, setFound] = useState<Person[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  useEffect(() => {
-    const s = q.trim();
-    if (!s) { setFound(null); setSearching(false); return; }
-    setSearching(true);
-    let live = true; // an older answer never overwrites a newer search
-    const id = setTimeout(async () => {
-      try {
-        const r = await api(`/api/v1/people/search?q=${encodeURIComponent(s)}`);
-        const people = r.ok ? (await r.json()).people : [];
-        if (live) setFound(people);
-      } catch { if (live) setFound([]); } finally { if (live) setSearching(false); }
-    }, 300);
-    return () => { live = false; clearTimeout(id); };
-  }, [q, api]);
+  const { found, searching } = usePeopleSearch(q);
+
   const targets: Target[] = useMemo(() => [
-    ...(chats ?? []).filter((x) => !x.blocked).map((x) => ({ key: x.id, name: x.with.name, group: false, send: { chatId: x.id }, people: [x.with.id], large: false, action: "pm.send", at: x.lastMessageAt })),
+    ...(chats ?? []).filter((x) => !x.blocked).map((x) => ({ key: x.id, name: x.with.name, username: x.with.username, sub: x.with.hint, group: false, send: { chatId: x.id }, people: [x.with.id], large: false, action: "pm.send", at: x.lastMessageAt })),
     ...groups.filter((g) => g.canSend !== false).map((g) => ({ key: g.id, name: g.name, group: true, send: { groupId: g.id }, people: g.members.map((x) => x.id), large: !!g.large, action: "group.send", at: g.lastMessageAt })),
   ].sort((a, b) => b.at - a.at), [chats, groups]); // most recent chat first, like WhatsApp (where you just forwarded comes up top)
   const t = q.trim().toLowerCase();
-  const shown = targets.filter((x) => !t || x.name.toLowerCase().includes(t) || (x.group && groups.find((g) => g.id === x.key)?.members.some((m) => m.name.toLowerCase().includes(t))));
+  const shown = targets.filter((x) => !t || (x.group ? x.name.toLowerCase().includes(t) || groups.find((g) => g.id === x.key)?.members.some((m) => matchesChatUsername(t, m.username)) : matchesChatUsername(t, x.username)));
   const others: Target[] = t ? (found ?? [])
     .filter((p) => !p.blocked && p.id !== meId && !(chats ?? []).some((ch) => ch.with.id === p.id))
-    .map((p) => ({ key: `u:${p.id}`, name: p.name, group: false, send: { userId: p.id }, people: [p.id], large: false, action: "pm.send", at: 0, sub: p.role === "team" ? "Our team" : `Customer${p.hint ? ` · ${p.hint}` : ""}` })) : [];
+    .map((p) => ({ key: `u:${p.id}`, name: p.name, group: false, send: { userId: p.id }, people: [p.id], large: false, action: "pm.send", at: 0, sub: `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}` })) : [];
   const ok = (msgs ?? []).filter((m) => !unreadable(m) && !m.viewOnce);
   const close = () => { setPicked([]); setQ(""); onClose(); };
   const toggle = (x: Target) => setPicked((p) => {
@@ -111,7 +97,7 @@ export function ForwardSheet({ msgs, meId, onClose }: { msgs: Message[] | null; 
         {ok[0] && <View style={{ borderLeftWidth: 4, borderColor: c.accent, backgroundColor: c.input, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}><T size={12.5} muted numberOfLines={2}>{snippet(ok[0])}{ok.length > 1 ? ` · +${ok.length - 1} more` : ""}</T></View>}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.input, borderRadius: 12, paddingHorizontal: 10 }}>
           <Ionicons name="search" size={16} color={c.muted} />
-          <TextInput value={q} onChangeText={setQ} placeholder="Search name, phone or group" placeholderTextColor={c.muted} autoCorrect={false} style={{ flex: 1, color: c.text, paddingVertical: 9 }} />
+          <TextInput value={q} onChangeText={setQ} placeholder="Search username or group" placeholderTextColor={c.muted} autoCorrect={false} style={{ flex: 1, color: c.text, paddingVertical: 9 }} />
           {searching && <ActivityIndicator size="small" color={c.muted} />}
         </View>
       </View>

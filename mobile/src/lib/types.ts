@@ -445,7 +445,7 @@ export type AppState = TeamState | ResellerState | CustomerState;
 export type LinkedDevice = { id: string; name: string; kind: "web" | "mobile" | "api"; ip: string; createdAt: number; lastSeenAt: number; current: boolean };
 
 /** Personal chats (customers and the team): someone you can chat with. `hint` = masked phone / email, to tell people apart. */
-export type Person = { id: string; name: string; role: "customer" | "team"; hint?: string; blocked?: boolean /* search: you blocked them */ };
+export type Person = { id: string; name: string; role: "customer" | "team"; username?: string; hint?: string; blocked?: boolean /* search: you blocked them */ };
 export type E2EEnvelope = { v: 1; from: string; fromKey: string; nonce: string; ct: string; keys: Record<string, string> };
 export type PersonalMessage = {
   id: string; chatId: string; authorId: string; text: string; attachments: Attachment[]; createdAt: number;
@@ -503,7 +503,7 @@ export type GroupChat = {
   memberCount: number; large?: boolean;
   pinned?: string[]; // pinned message ids, newest first (at most 50) — everyone in the group sees them
 };
-/** GET /people/groups/:id/members?q=&offset= → 50 members at a time (admins first), matching a name / phone; next = the offset for more. */
+/** GET /people/groups/:id/members?q=&offset= → 50 members at a time (admins first), matching a username; next = the offset for more. */
 export type GroupMembersPage = { members: GroupMember[]; next?: number };
 /** A community: groups under one roof + an announcement group. `groups` lists all of them (member = you're in it). */
 export type Community = {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
+import { indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
 import { membersLabel, usePersonalChats } from "@/lib/people";
 import { Ionicons } from "@expo/vector-icons";
 import { useTeam } from "@/lib/store";
@@ -12,6 +12,7 @@ import { Avatar, Chips, Empty, Input, Button, Pill, SearchBar, Sheet, StatusPill
 import { Ticks } from "@/components/Thread";
 import { plain } from "@/lib/chatFormat";
 import { fuzzyScore } from "@/lib/fuzzy";
+import { matchesChatUsername } from "@/lib/username";
 import { HitRowView, SEARCH_FILTERS, SearchEmpty, hitRows, useGlobalSearch, type SearchType } from "@/components/GlobalSearch";
 import { msgText, useE2E } from "@/lib/e2e";
 import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
@@ -54,12 +55,18 @@ export default function Inbox() {
     }
   };
   const term = useMemo(() => searchTerm(q), [q]);
+  const customerByContact = useMemo(() => indexCustomerAccounts(db.customers), [db.customers]);
   const list = useMemo(() => {
     // a search looks through every chat of this inbox, like WhatsApp — the filter chips apply only without a search
     const pool = term.text ? db.conversations.filter((cv) => contact(cv)?.type === kind) : base.filter((cv) => match(cv, filter));
-    return pool.filter((cv) => !term.text || matches(term, { name: contact(cv).name, phone: contact(cv).phone, email: contact(cv).email, company: company(cv)?.name }) || db.messages.some((m) => m.conversationId === cv.id && m.text.toLowerCase().includes(term.text)))
-      .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-  }, [db, kind, filter, term, now]); // eslint-disable-line react-hooks/exhaustive-deps
+    return pool.filter((cv) => {
+      if (!term.text) return true;
+      const ct = contact(cv);
+      const customerMatch = matchesChatUsername(term.text, customerByContact.get(ct.id)?.username);
+      const contactMatch = kind === "business" && matches(term, { name: ct.name, phone: ct.phone, email: ct.email, company: company(cv)?.name });
+      return customerMatch || contactMatch || db.messages.some((m) => m.conversationId === cv.id && m.text.toLowerCase().includes(term.text));
+    }).sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+  }, [db, kind, filter, term, now, customerByContact]); // eslint-disable-line react-hooks/exhaustive-deps
   // people found by the search who have no chat yet (contacts and app customers)
   const fresh = useMemo(() => newChatCandidates(db, kind, term), [db, kind, term]);
   // group chats live in the Customer inbox too (customers and the team together)
@@ -71,11 +78,18 @@ export default function Inbox() {
   // search filter chips: All · Business · Personal · Groups · Community · P2P
   const [stype, setStype] = useState<SearchType>("all");
   const searchingNow = term.text.replace(/\s/g, "").length >= 2;
-  const { hits, searching } = useGlobalSearch(stype === "business" ? "" : q, stype);
+  const { hits, searching, error: searchError } = useGlobalSearch(q, stype);
   const serverOnly = searchingNow && stype !== "all" && stype !== "business";
-  const extra = searchingNow && stype === "all" ? (hits ?? []).filter((h) => h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:")) || (h.type === "person" && h.target.role === "team")) : [];
+  const matchedConversations = new Set(list.map((cv) => cv.id));
+  const matchedCustomers = new Set([...list.map((cv) => customerByContact.get(cv.contactId)?.id), ...fresh.map((cv) => cv.userId)]);
+  const extra = searchingNow ? (hits ?? []).filter((h) => {
+    if (h.type === "business") return h.target.inbox === kind && !matchedConversations.has(h.target.conversationId);
+    if (stype !== "all") return false;
+    if (h.type === "person") return !matchedCustomers.has(h.target.userId);
+    return h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:"));
+  }) : [];
   const shownGroups = kind !== "customer" || (searchingNow && stype === "business") ? [] : groups.filter((g) => term.text
-    ? fuzzyScore(term.text, g.name) >= 0.55 || g.members.some((m) => fuzzyScore(term.text, m.name) >= 0.6) /* large groups list only a page of members */
+    ? fuzzyScore(term.text, g.name) >= 0.55 || g.members.some((m) => matchesChatUsername(term.text, m.username)) /* large groups list only a page of members */
     : filter === "open" || filter === "all" || (filter === "unread" && g.unread > 0));
   // personal chats too, like WhatsApp: one list, the latest chat on top (a search finds people through the results below)
   const shownChats = kind !== "customer" || term.text ? [] : (personal ?? []).filter((pc) => pc.messages.length > 0 &&
@@ -152,7 +166,7 @@ export default function Inbox() {
           </Pressable>
         ))}
       </View>
-      <SearchBar value={q} onChange={setQ} placeholder={kind === "business" ? "Search company, contact, message" : "Search name, phone, message"} />
+      <SearchBar value={q} onChange={setQ} placeholder={kind === "business" ? "Search company, contact, message" : "Search @username or message"} autoCorrect={false} />
       {kind === "customer" && (
         <Pressable onPress={() => router.push("/people/new-group")} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 14, marginTop: 8, paddingVertical: 4, opacity: pressed ? 0.6 : 1 })}>
           <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.accent, alignItems: "center", justifyContent: "center" }}><Ionicons name="people" size={17} color="#fff" /></View>
@@ -173,22 +187,22 @@ export default function Inbox() {
           chats and then reshuffles when they arrive */}
       {kind === "customer" && personal === null && !gaveUp && !term.text ? <ListSkeleton style={{ marginTop: 6 }} /> : serverOnly ? (
         <FlatList data={hitRows(hits ?? [])} keyExtractor={(r) => r.key} keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={<SearchEmpty searching={searching || !hits} />} renderItem={({ item }) => <HitRowView row={item} />} />
+          ListEmptyComponent={<SearchEmpty searching={searching || !hits} error={searchError} />} renderItem={({ item }) => <HitRowView row={item} />} />
       ) : (
       <FlatList
         data={rows}
         keyExtractor={(x) => x.id}
-        ListEmptyComponent={fresh.length || extra.length ? undefined : term.digits.length >= 8
+        ListEmptyComponent={fresh.length || extra.length ? undefined : kind === "business" && term.digits.length >= 8
           ? <View style={{ padding: 24, gap: 10, alignItems: "center" }}>
               <T muted>Nobody with this number yet.</T>
               <Button icon="person-add-outline" title={`Add ${q.trim()} as a new ${kind === "business" ? "contact" : "customer"}`} onPress={() => setAdding(true)} />
             </View>
           : filter === "blocked" && !term.text
             ? <Empty icon="ban-outline" title="No blocked customers" text="Block a contact from the ⋮ menu in their chat. Their new messages won't reach the inbox." />
-            : <Empty icon="chatbubbles-outline" title="Nothing here" text={term.text ? "No chat or contact matches your search." : "Try another filter."} />}
+            : <Empty icon="chatbubbles-outline" title="Nothing here" text={term.text ? searchError ?? (searching ? "Searching…" : "No chat matches your search.") : "Try another filter."} />}
         ListFooterComponent={fresh.length || extra.length ? (
           <View>
-            {extra.length > 0 && <T size={12} weight="700" color={c.accentStrong} style={{ paddingHorizontal: 14, paddingTop: 14, paddingBottom: 4 }}>PERSONAL, GROUPS, COMMUNITIES & P2P</T>}
+            {extra.length > 0 && <T size={12} weight="700" color={c.accentStrong} style={{ paddingHorizontal: 14, paddingTop: 14, paddingBottom: 4 }}>OTHER MATCHES</T>}
             {hitRows(extra).filter((x) => x.hit).map((x) => <HitRowView key={x.key} row={x} />)}
             {fresh.length > 0 && <>
             <T size={12} weight="700" color={c.accentStrong} style={{ paddingHorizontal: 14, paddingTop: 14, paddingBottom: 4 }}>START A NEW CHAT</T>

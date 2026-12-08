@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChatOptionButtons } from "@/components/ChatFolders";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
@@ -79,7 +79,7 @@ export default function GroupInfo() {
           )}
           {large && (
             <View style={{ paddingHorizontal: 14, paddingVertical: 8, borderTopWidth: group.admin ? 1 : 0, borderColor: c.border }}>
-              <Input value={q} onChangeText={setQ} placeholder="Search members by name or phone" autoCorrect={false} />
+              <Input value={q} onChangeText={setQ} placeholder="Search members by username" autoCorrect={false} />
             </View>
           )}
           {large && found.members?.length === 0 && !found.busy && <T muted size={13} style={{ paddingHorizontal: 14, paddingVertical: 10 }}>No members found</T>}

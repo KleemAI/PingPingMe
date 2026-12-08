@@ -22,6 +22,20 @@ const RESERVED = new Set([
 export const tidyUsername = (v: unknown) => String(v ?? "").trim().replace(/^@+/, "");
 export const usernameKey = (v: string) => v.toLowerCase();
 
+/** Chat search accepts a full handle or a literal fragment of at least two characters. */
+export function chatUsernameQuery(raw: unknown): string | null {
+  const query = usernameKey(tidyUsername(raw));
+  return /^[a-z0-9_.]{2,30}$/.test(query) ? query : null;
+}
+
+export function chatUsernameScore(query: string | null, username?: string | null): number {
+  if (!query || !username) return 0;
+  const key = usernameKey(username);
+  if (key === query) return 1;
+  if (key.startsWith(query)) return 0.95;
+  return key.includes(query) ? 0.85 : 0;
+}
+
 /** null when the username is well-formed, else what's wrong (shown under the field). */
 export function usernameProblem(u: string): string | null {
   if (u.length < USERNAME_MIN) return `At least ${USERNAME_MIN} characters`;

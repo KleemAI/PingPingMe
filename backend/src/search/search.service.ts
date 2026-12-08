@@ -8,6 +8,7 @@ import { UnitOfWork } from "../database/unit-of-work.service";
 import { RateLimiter } from "../security/rate-limiter.service";
 import { canChat, PeopleService } from "../people/people.service";
 import { ensureContact } from "../customer/customer-link";
+import { chatUsernameQuery, chatUsernameScore } from "../users/username";
 
 export const SEARCH_TYPES = ["all", "business", "personal", "group", "community", "p2p"] as const;
 export type SearchType = (typeof SEARCH_TYPES)[number];
@@ -31,7 +32,7 @@ function snippet(text: string, q: string) {
 
 /**
  * One search over everything you can open: chats with the business, personal chats, groups, communities, P2P orders
- * — names fuzzy ("rixt" finds Rixit), message text by its words. Filter with `type`.
+ * — people by username, chat titles by fuzzy matching, and messages by text. Filter with `type`.
  * The team's "business" results are the customer and business inboxes; a customer's is their chat with the business.
  */
 @Injectable()
@@ -53,15 +54,20 @@ export class SearchService {
       want("community") && chatty ? this.communities(user, q) : [],
       want("p2p") ? this.p2p(user, q) : [],
     ]);
-    const hits = parts.flat().sort((a, b) => b.score - a.score || (b.at ?? 0) - (a.at ?? 0));
+    const hits = parts.flat();
+    const username = chatUsernameQuery(q);
     // people you could start a chat with
     if (chatty && (type === "all" || type === "personal")) {
       const known = new Set(hits.filter((h) => h.type === "personal").map((h) => h.target.userId));
       for (const p of (await this.people.search(user, q)).people) {
         if (known.has(p.id)) continue;
-        hits.push({ type: "person", id: p.id, title: p.name, subtitle: `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, score: 0.5, target: { kind: "person", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" } });
+        hits.push({ type: "person", id: p.id, title: p.name, subtitle: `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, score: chatUsernameScore(username, p.username), target: { kind: "person", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" } });
       }
     }
+    // On an explicit @handle lookup, open the person's chat before related orders or inbox threads.
+    const preferPerson = q.startsWith("@") && username !== null;
+    const accountResult = (hit: SearchHit) => Number(hit.type === "person" || (hit.type === "personal" && !hit.id.startsWith("m:")));
+    hits.sort((a, b) => b.score - a.score || (preferPerson ? accountResult(b) - accountResult(a) : 0) || (b.at ?? 0) - (a.at ?? 0));
     return { hits: hits.slice(0, 60) };
   }
 
@@ -70,21 +76,33 @@ export class SearchService {
   private async business(user: User, q: string): Promise<SearchHit[]> {
     const em = this.em;
     if (isTeam(user)) {
-      const [convs, contacts, companies] = await Promise.all([
+      const usernameQuery = chatUsernameQuery(q);
+      const [convs, contacts, companies, matches] = await Promise.all([
         em.find(ConversationEntity, { order: { lastMessageAt: "DESC" } }),
         em.find(ContactEntity),
         em.find(CompanyEntity),
+        usernameQuery
+          ? em.query<{ contact_id: string; username: string }[]>(
+              `SELECT contact_id, username FROM users
+                WHERE active AND contact_id IS NOT NULL AND strpos(username_key, $1) > 0`, [usernameQuery])
+          : [],
       ]);
       const ct = new Map(contacts.map((c) => [c.id, c]));
       const co = new Map(companies.map((c) => [c.id, c]));
-      const digits = q.replace(/\D/g, "");
+      const usernames = new Map<string, string>();
+      for (const match of matches) {
+        if (chatUsernameScore(usernameQuery, match.username) > chatUsernameScore(usernameQuery, usernames.get(match.contact_id))) {
+          usernames.set(match.contact_id, match.username);
+        }
+      }
       const hits: SearchHit[] = [];
       for (const c of convs) {
         const contact = ct.get(c.contactId);
         if (!contact) continue;
         const company = contact.companyId ? co.get(contact.companyId) : undefined;
-        const score = Math.max(fuzzyBest(q, contact.name, company?.name, contact.email), digits.length >= 4 && contact.phoneDigits.includes(digits) ? 1 : 0);
-        if (score >= MIN_SCORE) hits.push(this.convHit(c, contact, company?.name, score));
+        const username = usernames.get(contact.id);
+        const score = Math.max(fuzzyScore(q, company?.name), chatUsernameScore(usernameQuery, username));
+        if (score >= MIN_SCORE) hits.push(this.convHit(c, contact, company?.name, score, username));
       }
       // message text in the inboxes (never the reseller threads)
       const rows: { id: string; conversation_id: string; text: string; created_at: Date }[] = await em.query(
@@ -119,9 +137,9 @@ export class SearchService {
     return hits;
   }
 
-  private convHit(c: ConversationEntity, contact: ContactEntity, company: string | undefined, score: number): SearchHit {
+  private convHit(c: ConversationEntity, contact: ContactEntity, company: string | undefined, score: number, username?: string): SearchHit {
     return {
-      type: "business", id: c.id, title: company ?? contact.name, subtitle: company ? contact.name : contact.phone || contact.email || undefined,
+      type: "business", id: c.id, title: company ?? contact.name, subtitle: username ? `@${username}` : company ? contact.name : undefined,
       at: c.lastMessageAt, score, target: { kind: "conv", conversationId: c.id, inbox: contact.type },
     };
   }
@@ -131,13 +149,15 @@ export class SearchService {
   private async personal(user: User, q: string): Promise<SearchHit[]> {
     const chats = await this.em.find(PersonalChatEntity, { where: [{ userA: user.id }, { userB: user.id }] });
     if (!chats.length) return [];
-    const others = await this.em.find(UserEntity, { where: { id: In(chats.map((c) => (c.userA === user.id ? c.userB : c.userA))) }, select: { id: true, name: true } });
-    const name = new Map(others.map((u) => [u.id, u.name]));
+    const others = await this.em.find(UserEntity, { where: { id: In(chats.map((c) => (c.userA === user.id ? c.userB : c.userA))) }, select: { id: true, name: true, username: true } });
+    const people = new Map(others.map((u) => [u.id, u]));
+    const usernameQuery = chatUsernameQuery(q);
     const other = (c: PersonalChatEntity) => (c.userA === user.id ? c.userB : c.userA);
     const hits: SearchHit[] = [];
     for (const c of chats) {
-      const score = fuzzyScore(q, name.get(other(c)));
-      if (score >= MIN_SCORE) hits.push({ type: "personal", id: c.id, title: name.get(other(c)) ?? "", at: c.lastMessageAt, score, target: { kind: "pm", chatId: c.id, userId: other(c) } });
+      const peer = people.get(other(c));
+      const score = chatUsernameScore(usernameQuery, peer?.username);
+      if (peer?.username && score >= MIN_SCORE) hits.push({ type: "personal", id: c.id, title: peer.name, subtitle: `@${peer.username}`, at: c.lastMessageAt, score, target: { kind: "pm", chatId: c.id, userId: other(c) } });
     }
     const rows: { id: string; chat_id: string; text: string; created_at: Date }[] = await this.em.query(
       `SELECT id, chat_id, text, created_at FROM personal_messages WHERE chat_id = ANY($1) AND NOT view_once AND lower(text) LIKE $2
@@ -146,7 +166,7 @@ export class SearchService {
         ORDER BY created_at DESC LIMIT 20`, [chats.map((c) => c.id), like(q), user.id]);
     for (const r of rows) {
       const c = chats.find((x) => x.id === r.chat_id)!;
-      hits.push({ type: "personal", id: `m:${r.id}`, title: name.get(other(c)) ?? "", subtitle: snippet(r.text, q), at: new Date(r.created_at).getTime(), score: 0.7, target: { kind: "pm", chatId: c.id, userId: other(c) } });
+      hits.push({ type: "personal", id: `m:${r.id}`, title: people.get(other(c))?.name ?? "", subtitle: snippet(r.text, q), at: new Date(r.created_at).getTime(), score: 0.7, target: { kind: "pm", chatId: c.id, userId: other(c) } });
     }
     return hits;
   }
@@ -195,12 +215,14 @@ export class SearchService {
   private async p2p(user: User, q: string): Promise<SearchHit[]> {
     const orders = await this.em.find(P2POrderEntity, { where: [{ buyerId: user.id }, { sellerId: user.id }], order: { createdAt: "DESC" }, take: 300 });
     if (!orders.length) return [];
-    const others = await this.em.find(UserEntity, { where: { id: In([...new Set(orders.map((o) => (o.buyerId === user.id ? o.sellerId : o.buyerId)))]) }, select: { id: true, name: true } });
-    const name = new Map(others.map((u) => [u.id, u.name]));
+    const others = await this.em.find(UserEntity, { where: { id: In([...new Set(orders.map((o) => (o.buyerId === user.id ? o.sellerId : o.buyerId)))]) }, select: { id: true, name: true, username: true } });
+    const people = new Map(others.map((u) => [u.id, u]));
+    const usernameQuery = chatUsernameQuery(q);
     const hits: SearchHit[] = [];
     for (const o of orders) {
-      const who = name.get(o.buyerId === user.id ? o.sellerId : o.buyerId) ?? "";
-      const score = fuzzyBest(q, o.ref, o.product, who);
+      const peer = people.get(o.buyerId === user.id ? o.sellerId : o.buyerId);
+      const who = peer?.username ? `@${peer.username}` : peer?.name ?? "";
+      const score = Math.max(fuzzyBest(q, o.ref, o.product), chatUsernameScore(usernameQuery, peer?.username));
       if (score >= MIN_SCORE) hits.push({ type: "p2p", id: o.id, title: `${o.ref} · ${o.product}`, subtitle: `${o.buyerId === user.id ? "Bought from" : "Sold to"} ${who} · ${o.status.replace(/_/g, " ")}`, at: o.createdAt, score, target: { kind: "p2p", orderId: o.id } });
     }
     const rows: { id: string; order_id: string; text: string; at: Date }[] = await this.em.query(

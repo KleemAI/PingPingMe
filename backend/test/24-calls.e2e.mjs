@@ -97,7 +97,7 @@ test("customer to customer only with an existing chat", async (t) => {
   const b = await r.json();
   if (!b.accessToken) return t.skip("sign-up needs an email code here");
   const stranger = await person(b.accessToken);
-  const rahulId = ok(await nisha.call("GET", "/people/search?q=rahul")).people.find((p) => p.role === "customer")?.id;
+  const rahulId = (await login("rahul@example.in")).id;
   assert.ok(rahulId, "demo customer Rahul");
   const res = await stranger.call("POST", "/calls", { target: { type: "personal", userId: rahulId }, media: "audio" });
   assert.equal(res.status, 403);

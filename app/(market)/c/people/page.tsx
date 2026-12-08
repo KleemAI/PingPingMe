@@ -2,7 +2,7 @@
 
 import People from "@/components/People";
 
-/** Personal chats for customers: other customers and our team, found by name, email or phone. */
+/** Personal chats for customers: other customers and our team, found by username. */
 export default function CustomerPeople() {
   return <div className="h-full">
     <People />

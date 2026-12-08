@@ -1,30 +1,19 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
+import { usePeopleSearch } from "@/lib/people";
 import { useTheme } from "@/lib/theme";
 import type { Person } from "@/lib/types";
 import { Avatar, SearchBar, T } from "./ui";
 
-/** Search people (name, email or phone) and tick them — used by "New group" and "Add members". */
+/** Search people by username and tick them — used by "New group" and "Add members". */
 export function PeoplePicker({ picked, setPicked, exclude = [], max }: { picked: Person[]; setPicked: (p: Person[]) => void; exclude?: string[]; max?: number }) {
   const { c } = useTheme();
-  const { api, toast } = useStore();
+  const { toast } = useStore();
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<Person[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  useEffect(() => {
-    const t = q.trim();
-    if (!t) { setFound(null); return; }
-    setSearching(true);
-    const id = setTimeout(async () => {
-      try {
-        const r = await api(`/api/v1/people/search?q=${encodeURIComponent(t)}`);
-        setFound(r.ok ? (await r.json()).people : []);
-      } catch { setFound([]); } finally { setSearching(false); }
-    }, 300);
-    return () => clearTimeout(id);
-  }, [q, api]);
+  const { found, searching } = usePeopleSearch(q);
+
   const toggle = (p: Person) => {
     if (picked.some((x) => x.id === p.id)) return setPicked(picked.filter((x) => x.id !== p.id));
     if (max && picked.length >= max) return toast(`Add up to ${max.toLocaleString("en-US")} people at a time`, "error"); // the server's cap per request
@@ -45,7 +34,7 @@ export function PeoplePicker({ picked, setPicked, exclude = [], max }: { picked:
           ))}
         </ScrollView>
       )}
-      <SearchBar value={q} onChange={setQ} placeholder="Search name or phone number" autoFocus />
+      <SearchBar value={q} onChange={setQ} placeholder="Search username" autoFocus />
       {searching && <ActivityIndicator style={{ marginTop: 14 }} color={c.accent} />}
       <ScrollView keyboardShouldPersistTaps="handled" style={{ marginTop: 6 }}>
         {list.map((p) => {
@@ -58,7 +47,7 @@ export function PeoplePicker({ picked, setPicked, exclude = [], max }: { picked:
             </Pressable>
           );
         })}
-        {!q.trim() && <T muted size={13} style={{ padding: 16, textAlign: "center" }}>Type a name or phone number to find people.</T>}
+        {!q.trim() && <T muted size={13} style={{ padding: 16, textAlign: "center" }}>Enter a username to find people.</T>}
         {!!q.trim() && found && !list.length && !searching && <T muted size={13} style={{ padding: 16, textAlign: "center" }}>Nobody found.</T>}
       </ScrollView>
     </View>

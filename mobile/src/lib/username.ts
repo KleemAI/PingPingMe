@@ -3,6 +3,11 @@ export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 30;
 const USERNAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.]*$/;
 
+export function matchesChatUsername(raw: string, username?: string): boolean {
+  const query = raw.trim().replace(/^@+/, "").toLowerCase();
+  return /^[a-z0-9_.]{2,30}$/.test(query) && !!username?.toLowerCase().includes(query);
+}
+
 /** "@Orange " → "Orange"; drops characters a username can't have. */
 export const tidyUsername = (v: string) => v.trim().replace(/^@+/, "").replace(/[^A-Za-z0-9_.]/g, "").slice(0, USERNAME_MAX);
 

@@ -1,4 +1,4 @@
-// Personal chats: customers and the team find each other by name, email or phone number and chat one-to-one.
+// Personal chats: customers and the team find each other by username and chat one-to-one.
 // Resellers are not part of it (no direct customer ↔ reseller contact). WARNING: resets the database to the demo data first.
 // Start the API (demo seed) first, then: npm run test:e2e
 import { test } from "node:test";
@@ -18,37 +18,45 @@ const login = async (email, password = "demo123") => client((await (await fetch(
 const ok = (r) => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.result; };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
-let rahul, rixit, rixitId, nisha, chatId;
+let rahul, rixit, rixitId, rixitEmail, nisha, chatId;
+const searchPeople = async (c, q) => (await c.get(`/people/search?q=${encodeURIComponent(q)}`)).people;
 
 test("setup: Rixit signs up; Rahul is the demo customer (his WhatsApp number is on his contact)", async () => {
   const admin = await login("nisha@company.in");
   await admin.call("/dev/reset", { method: "POST" });
-  const r = await fetch(`${API}/auth/signup`, { method: "POST", headers: J, body: JSON.stringify({ name: "Rixit Shah", email: `rixit.${Date.now()}@example.in`, password: "secret123" }) });
+  rixitEmail = `rixit.${Date.now()}@example.in`;
+  const r = await fetch(`${API}/auth/signup`, { method: "POST", headers: J, body: JSON.stringify({ name: "Rixit Shah", email: rixitEmail, password: "secret123" }) });
   assert.equal(r.status, 201);
   const b = await r.json();
   rixit = client(b.accessToken);
   rixitId = b.user.id;
+  ok(await rixit.act("username.claim", { username: "market.falcon" }));
   rahul = await login("rahul@example.in");
   nisha = await login("nisha@company.in");
   await rahul.get("/state"); // links Rahul's account to his WhatsApp contact (same email)
 });
 
-test("search by name (2+ letters), by phone number (6+ digits); resellers and yourself are never listed", async () => {
-  const found = (await rahul.get("/people/search?q=rixit")).people;
-  assert.equal(found.length, 1);
+test("search only matches usernames and excludes yourself and resellers", async () => {
+  const found = await searchPeople(rahul, "@MARKET.FALCON");
   assert.equal(found[0].id, rixitId);
   assert.equal(found[0].role, "customer");
-  assert.equal(found[0].hint.includes("@"), true, "masked email to tell people apart");
-  assert.deepEqual((await rahul.get("/people/search?q=r")).people, [], "one letter isn't enough");
-  const byPhone = (await rixit.get("/people/search?q=91234%2056789")).people;
-  assert.equal(byPhone[0]?.name, "Rahul Verma", "phone with a space");
-  assert.equal(byPhone[0].hint, "••••• 56789", "only the last digits are shown");
-  assert.deepEqual((await rahul.get("/people/search?q=kiran")).people, [], "resellers aren't in personal chats");
-  const rahulId = (await rahul.get("/state")).state.me.id;
-  assert.ok(!(await rahul.get("/people/search?q=rahul")).people.some((p) => p.id === rahulId), "never yourself");
-  assert.equal((await rahul.get("/people/search?q=nisha")).people[0]?.role, "team");
+  assert.equal(found[0].username, "market.falcon");
+  assert.equal(found[0].hint, "@market.falcon");
+  assert.ok((await searchPeople(rahul, "ket.fal")).some((p) => p.id === rixitId));
+  assert.deepEqual(await searchPeople(rahul, "m"), []);
+  for (const q of ["Rixit Shah", rixitEmail, rixitEmail.split("@")[0]]) {
+    assert.ok(!(await searchPeople(rahul, q)).some((p) => p.id === rixitId));
+  }
+
+  const { id: rahulId, username: rahulUsername } = await rahul.get("/auth/me");
+  const { id: nishaId, username: nishaUsername } = await nisha.get("/auth/me");
+  assert.ok(!(await searchPeople(rixit, "9123456789")).some((p) => p.id === rahulId));
+  assert.ok(!(await searchPeople(rahul, rahulUsername)).some((p) => p.id === rahulId));
+  assert.equal((await searchPeople(rahul, nishaUsername))[0]?.id, nishaId);
   const kiran = await login("kiran@techhub.in");
-  assert.equal((await kiran.call("/people/search?q=rahul")).status, 403);
+  const { id: kiranId, username: kiranUsername } = await kiran.get("/auth/me");
+  assert.ok(!(await searchPeople(rahul, kiranUsername)).some((p) => p.id === kiranId));
+  assert.equal((await kiran.call("/people/search?q=market.falcon")).status, 403);
 });
 
 test("message someone found by search; they see it unread, read it, reply in the same chat", async () => {
@@ -68,7 +76,7 @@ test("message someone found by search; they see it unread, read it, reply in the
 });
 
 test("customers can message the team too; strangers can't post into someone else's chat; nobody messages a reseller", async () => {
-  const nishaId = (await rahul.get("/people/search?q=nisha")).people[0].id;
+  const { id: nishaId } = await nisha.get("/auth/me");
   ok(await rahul.act("pm.send", { userId: nishaId, text: "Hi Nisha" }));
   assert.ok((await nisha.get("/people")).chats.some((c) => c.with.name === "Rahul Verma" && c.unread === 1));
   assert.equal((await nisha.act("pm.send", { chatId, text: "sneaky" })).status, 404);

@@ -2,6 +2,31 @@ import { useCallback, useEffect, useState } from "react";
 import { useStore } from "./store";
 import type { Community, GroupChat, GroupMember, GroupMembersPage, Person, PersonalChat } from "./types";
 
+/** Debounced username lookup shared by the chat list, forward sheet and member picker. */
+export function usePeopleSearch(q: string) {
+  const { api, server, token } = useStore();
+  const query = q.trim();
+  const key = query && token ? JSON.stringify([server, token, query]) : "";
+  const [result, setResult] = useState<{ key: string; people: Person[] } | null>(null);
+
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      let people: Person[] = [];
+      try {
+        const response = await api(`/api/v1/people/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+        if (response.ok) people = (await response.json()).people ?? [];
+      } catch { /* A failed lookup has no results. */ }
+      if (!controller.signal.aborted) setResult({ key, people });
+    }, 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [api, key, query]);
+
+  const found = key && result?.key === key ? result.people : null;
+  return { found, searching: !!key && found === null };
+}
+
 const versionOf = (s: unknown) => (s as { db?: { version?: number }; version?: number } | null)?.db?.version ?? (s as { version?: number } | null)?.version ?? 0;
 
 /** Personal chats and groups are for customers and our team (resellers don't take part). */

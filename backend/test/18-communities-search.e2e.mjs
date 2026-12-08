@@ -16,12 +16,14 @@ const client = (token) => {
 };
 const login = async (email, password = "demo123") => {
   const c = client((await (await fetch(`${API}/auth/login`, { method: "POST", headers: J, body: JSON.stringify({ email, password }) })).json()).accessToken);
-  c.id = (await (await c.call("/auth/me")).json()).id;
+  const me = await (await c.call("/auth/me")).json();
+  c.id = me.id;
+  c.username = me.username;
   return c;
 };
 const signup = async (name) => {
   const b = await (await fetch(`${API}/auth/signup`, { method: "POST", headers: J, body: JSON.stringify({ name, email: `${name.split(" ")[0].toLowerCase()}.cs.${Date.now()}@example.in`, password: "secret123" }) })).json();
-  return Object.assign(client(b.accessToken), { id: b.user.id });
+  return Object.assign(client(b.accessToken), { id: b.user.id, username: b.user.username });
 };
 const ok = (r) => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.result; };
 
@@ -91,13 +93,21 @@ test("admins: rename, make admin, remove a group, leave", async () => {
   assert.equal(after.communities.length, 0);
 });
 
-test("search: fuzzy names across chats, groups and communities, with filters", async () => {
+test("search: usernames for people, fuzzy group titles and message text", async () => {
   ok(await rahul.act("pm.send", { userId: meera.id, text: "Send the saree catalogue please" }));
-  // typo'd name finds the personal chat
-  const hits = await rahul.search("mera");
+  const hits = await rahul.search(`@${meera.username.toUpperCase()}`);
+  assert.ok(!(await rahul.search("Meera Joshi", "personal")).some((h) => h.target.userId === meera.id));
   assert.ok(hits.some((h) => h.type === "personal" && h.title === "Meera Joshi"), JSON.stringify(hits.map((h) => [h.type, h.title])));
   // group with a typo
   assert.ok((await rahul.search("dimond")).some((h) => h.type === "group" && h.title === "Surat Diamond Traders"));
+  const members = async (q) => {
+    const response = await rahul.call(`/people/groups/${g2}/members?q=${encodeURIComponent(q)}`);
+    assert.equal(response.status, 200);
+    return (await response.json()).members;
+  };
+  assert.ok((await members(`@${meera.username}`)).some((m) => m.id === meera.id));
+  assert.deepEqual(await members("Meera Joshi"), []);
+
   // community by name and description
   assert.ok((await rahul.search("gujrat", "community")).some((h) => h.type === "community"));
   assert.ok((await rahul.search("ahmedabad", "community")).some((h) => h.type === "community"));
@@ -111,14 +121,18 @@ test("search: fuzzy names across chats, groups and communities, with filters", a
     for (const h of await rahul.search("traders", type)) assert.ok(h.type === type || (type === "personal" && h.type === "person"), `${type} → ${h.type}`);
   }
   // not-yet-chatted people come up as "person"
-  assert.ok((await rahul.search("rixit vagela", "personal")).some((h) => h.type === "person" || h.type === "personal"));
+  assert.ok((await rahul.search(rixit.username, "personal")).some((h) => h.type === "person" && h.target.userId === rixit.id));
   // too short → nothing
   assert.equal((await rahul.search("a")).length, 0);
 });
 
 test("search: the team's business results are the inboxes; customers get their chat with us", async () => {
-  const team = await nisha.search("rahul", "business");
+  await rahul.call("/state");
+  const team = await nisha.search(rahul.username, "business");
+  assert.ok(!(await nisha.search("rahul@example.in", "business")).some((h) => !h.id.startsWith("m:")));
   assert.ok(team.some((h) => h.type === "business" && h.target.kind === "conv"), JSON.stringify(team));
+  const [first] = await nisha.search(`@${rahul.username}`);
+  assert.equal(first?.target.userId, rahul.id, "an explicit handle opens the person's chat before their inbox threads");
   const mine = await rahul.search("rahul", "business");
   assert.ok(mine.every((h) => h.target.kind === "support"), "a customer never sees other inboxes");
   // resellers: no personal / group results, and search still answers

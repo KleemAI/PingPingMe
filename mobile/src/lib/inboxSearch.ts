@@ -1,5 +1,6 @@
 import type { Contact, ContactType, Conversation, User } from "./types";
 import { fuzzyScore } from "./fuzzy";
+import { matchesChatUsername } from "./username";
 
 /** Inbox search: names, emails and companies by text; phone numbers by digits ("98765 43210" finds "+919876543210"). */
 export function searchTerm(q: string) {
@@ -17,6 +18,11 @@ export function matches(t: Term, f: { name?: string; phone?: string; email?: str
   return !!t.digits && !!f.phone && f.phone.replace(/\D/g, "").includes(t.digits);
 }
 
+/** Active app customers keyed by the contact that owns their inbox threads. */
+export function indexCustomerAccounts(customers: User[] = []) {
+  return new Map(customers.flatMap((user) => user.active && user.contactId ? [[user.contactId, user] as const] : []));
+}
+
 /** Someone found by the search who has no chat yet: a contact (→ conv.start) or an app customer (→ customer.chat). */
 export type NewChat = { key: string; name: string; sub: string; contactId?: string; userId?: string; app: boolean };
 
@@ -28,20 +34,19 @@ export function newChatCandidates(
 ): NewChat[] {
   if (!t.text) return [];
   const withChat = new Set(db.conversations.map((c) => c.contactId));
-  const appByContact = new Map((db.customers ?? []).filter((u) => u.contactId).map((u) => [u.contactId!, u]));
+  if (kind === "customer") {
+    return (db.customers ?? [])
+      .filter((user) => user.active && (!user.contactId || !withChat.has(user.contactId)) && matchesChatUsername(t.text, user.username))
+      .slice(0, limit)
+      .map((user) => ({ key: user.id, name: user.name, sub: `@${user.username} · app`, userId: user.id, app: true }));
+  }
+
+  const appByContact = indexCustomerAccounts(db.customers);
   const out: NewChat[] = [];
   for (const ct of db.contacts) {
     if (ct.type !== kind || withChat.has(ct.id) || !matches(t, { name: ct.name, phone: ct.phone, email: ct.email })) continue;
     const app = appByContact.has(ct.id);
     out.push({ key: ct.id, name: ct.name, sub: [ct.phone, ct.email, app ? "app" : ""].filter(Boolean).join(" · "), contactId: ct.id, app });
-  }
-  if (kind === "customer") {
-    for (const u of db.customers ?? []) {
-      // customers whose contact already has a chat show up in the chat list; their contact (if any) is listed above
-      if ((u.contactId && (withChat.has(u.contactId) || out.some((x) => x.contactId === u.contactId))) || !u.active) continue;
-      if (!matches(t, { name: u.name, email: u.email })) continue;
-      out.push({ key: u.id, name: u.name, sub: `${u.email} · app`, userId: u.id, app: true });
-    }
   }
   return out.slice(0, limit);
 }

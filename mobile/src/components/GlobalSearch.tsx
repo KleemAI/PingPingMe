@@ -24,22 +24,30 @@ const LABEL: Record<SearchHit["type"], string> = { business: "Business", persona
 /** Server search over everything you can open — fuzzy names, message words. Debounced. */
 export function useGlobalSearch(q: string, type: SearchType) {
   const { api } = useStore();
-  const [hits, setHits] = useState<SearchHit[] | null>(null);
-  const [searching, setSearching] = useState(false);
+  const query = q.trim();
+  const active = query.replace(/\s/g, "").length >= 2;
+  const [result, setResult] = useState<{ key: string; hits: SearchHit[]; error?: string } | null>(null);
+  const key = `${type}:${query}`;
   useEffect(() => {
-    const t = q.trim();
-    if (t.replace(/\s/g, "").length < 2) { setHits(null); setSearching(false); return; }
-    setSearching(true);
-    let live = true;
-    const id = setTimeout(async () => {
+    if (!active) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      let hits: SearchHit[] = [];
+      let error: string | undefined;
       try {
-        const r = await api(`/api/v1/search?q=${encodeURIComponent(t)}&type=${type}`);
-        if (live) setHits(r.ok ? (await r.json()).hits : []);
-      } catch { if (live) setHits([]); } finally { if (live) setSearching(false); }
+        const response = await api(`/api/v1/search?q=${encodeURIComponent(query)}&type=${type}`, { signal: controller.signal });
+        if (response.ok) hits = (await response.json()).hits ?? [];
+        else if (response.status === 429) error = "Too many searches. Wait a minute and try again.";
+        else error = "Couldn't search right now. Try again.";
+      } catch {
+        error = "Couldn't reach the server. Check your connection.";
+      }
+      if (!controller.signal.aborted) setResult({ key, hits, error });
     }, 250);
-    return () => { live = false; clearTimeout(id); };
-  }, [q, type, api]);
-  return { hits, searching };
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [active, key, query, type, api]);
+  const current = active && result?.key === key ? result : null;
+  return { hits: current?.hits ?? null, searching: active && !current, error: current?.error };
 }
 
 /** Where a result leads. `team` = the app's team side (conversations open in /chat). */
@@ -88,8 +96,8 @@ export function HitRowView({ row, onPress = openHit }: { row: HitRow; onPress?: 
   );
 }
 
-export function SearchEmpty({ searching }: { searching: boolean }) {
+export function SearchEmpty({ searching, hint, error }: { searching: boolean; hint?: string; error?: string }) {
   const { c } = useTheme();
   return searching ? <ActivityIndicator style={{ marginTop: 30 }} color={c.accent} />
-    : <Empty icon="search-outline" title="No results" text="Try fewer letters or another filter — small typos are fine." />;
+    : <Empty icon="search-outline" title={error ? "Search unavailable" : "No results"} text={error ?? hint ?? "Try fewer letters or another filter."} />;
 }

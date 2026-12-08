@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
+import { indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
 import { ForwardDialog, GroupView, NewGroup, PersonalChatView, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
 import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
@@ -11,6 +11,7 @@ import { useE2E } from "@/lib/client/e2e";
 import { NewCommunity } from "./Community";
 import { SearchChips, SearchResults, useGlobalSearch, type SearchHit, type SearchType } from "./GlobalSearch";
 import { fuzzyScore } from "@/lib/fuzzy";
+import { matchesChatUsername } from "@/lib/username";
 import {
   Loader2, Search, ArrowLeft, PanelRightOpen, PanelRightClose, Tag, Plus, ClipboardList, Bell, Scale, Building2, User as UserIcon, Pencil, RefreshCw,
   Phone, Mail, MapPin, MessageSquarePlus, Inbox as InboxIcon, AlertCircle, Users, Megaphone, X, Package, Download, MoreVertical, Ban,
@@ -63,6 +64,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const convs = useMemo(() => db.conversations.filter((c) => contactOf(c)?.type === kind), [db, kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const term = useMemo(() => searchTerm(q), [q]);
+  const customerByContact = useMemo(() => indexCustomerAccounts(db.customers), [db.customers]);
   const list = useMemo(() => {
     return convs
       .filter((c) => {
@@ -81,11 +83,13 @@ export default function Inbox({ kind }: { kind: ContactType }) {
         }
         if (!term.text) return true;
         const ct = contactOf(c);
-        return matches(term, { name: ct.name, phone: ct.phone, email: ct.email, company: companyOf(ct)?.name }) ||
+        const customerMatch = matchesChatUsername(term.text, customerByContact.get(ct.id)?.username);
+        const contactMatch = kind === "business" && matches(term, { name: ct.name, phone: ct.phone, email: ct.email, company: companyOf(ct)?.name });
+        return customerMatch || contactMatch ||
           db.messages.some((m) => m.conversationId === c.id && m.text.toLowerCase().includes(term.text));
       })
       .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-  }, [convs, filter, term, db, now, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [convs, filter, term, db, now, me.id, kind, customerByContact]); // eslint-disable-line react-hooks/exhaustive-deps
   // people found by the search who have no chat yet (contacts and app customers)
   const fresh = useMemo(() => newChatCandidates(db, kind, term), [db, kind, term]);
   const [starting, setStarting] = useState<string | null>(null);
@@ -106,12 +110,15 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const [newCommunity, setNewCommunity] = useState(false);
   // search filter chips: All · Business · Personal · Groups · Community · P2P
   const [stype, setStype] = useState<SearchType>("all");
-  const serverType: SearchType = stype === "business" ? "all" : stype; // business results come from this inbox, below
-  const { hits, searching, unavailable } = useGlobalSearch(stype === "business" ? "" : q, serverType);
-  const extraHits = (hits ?? []).filter((h) => stype === "all"
-    ? h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:"))
-      || (h.type === "person" && h.target.role === "team") // teammates (customers come from this inbox's own list)
-    : true);
+  const { hits, searching, unavailable, error: searchError } = useGlobalSearch(q, stype);
+  const matchedConversations = new Set(list.map((c) => c.id));
+  const matchedCustomers = new Set([...list.map((c) => customerByContact.get(c.contactId)?.id), ...fresh.map((c) => c.userId)]);
+  const extraHits = (hits ?? []).filter((h) => {
+    if (h.type === "business") return h.target.inbox === kind && !matchedConversations.has(h.target.conversationId);
+    if (stype !== "all") return false;
+    if (h.type === "person") return !matchedCustomers.has(h.target.userId);
+    return h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:"));
+  });
   const localOnly = !term.text || stype === "all" || stype === "business" || unavailable;
   const openHit = (h: SearchHit) => {
     const t = h.target;
@@ -129,7 +136,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const activePm = kind === "customer" && !activeGroup ? personal?.find((pc) => pc.with.id === params.get("p")) ?? null : null;
   // member names: in a large group only the listed page (admins + first 200) is matched
   const shownGroups = kind !== "customer" || (term.text && stype === "business") ? [] : groups.filter((g) => term.text
-    ? fuzzyScore(term.text, g.name) >= 0.55 || g.members.some((m) => fuzzyScore(term.text, m.name) >= 0.6)
+    ? fuzzyScore(term.text, g.name) >= 0.55 || g.members.some((m) => matchesChatUsername(term.text, m.username))
     : filter === "open" || filter === "all" || (filter === "unread" && g.unread > 0));
   // personal chats too, like WhatsApp: one list, the latest chat on top (a search finds people through the results below)
   const shownChats = kind !== "customer" || term.text ? [] : (personal ?? []).filter((pc) => pc.messages.length > 0 &&
@@ -235,7 +242,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
         <div className="px-3 pb-2">
           <label className="flex items-center gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--input)] px-3 py-[7px] focus-within:border-[var(--accent)]">
             <Search size={16} className="text-[var(--muted)]" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "business" ? "Search company, contact or message" : "Search name, phone or message"} className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "business" ? "Search company, contact or message" : "Search @username or message"} spellCheck={false} className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
             {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-[var(--muted)]"><X size={15} /></button>}
           </label>
         </div>
@@ -244,18 +251,18 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           <div className="px-3 pt-2 pb-2"><Tabs tabs={tabs} value={filter} onChange={setFilter} /></div>
         </>}
         {!localOnly ? (
-          <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} onOpen={openHit} /></ul>
+          <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} error={searchError} onOpen={openHit} /></ul>
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
           {rows.length === 0 && !fresh.length && !(term.text && extraHits.length) && (
-            term.digits.length >= 8
+            kind === "business" && term.digits.length >= 8
               ? <li className="p-4 text-center text-[13.5px]">
                   <p className="mb-2 text-[var(--muted)]">Nobody with this number yet.</p>
                   <Button size="sm" onClick={() => setNewChat(true)}><MessageSquarePlus size={14} /> Add {q.trim()} as a new {kind === "business" ? "contact" : "customer"}</Button>
                 </li>
               : filter === "blocked" && !term.text
                 ? <Empty icon={Ban} title="No blocked contacts" text="Contacts you block from a chat show up here. Their new messages never reach the inbox." />
-                : <Empty icon={InboxIcon} title="Nothing here" text={term.text ? "No chat or contact matches your search." : "Try another filter or search."} />
+                : <Empty icon={InboxIcon} title="Nothing here" text={term.text ? searchError ?? (searching ? "Searching…" : "No chat matches your search.") : "Try another filter or search."} />
           )}
           {rows.map((row) => {
             if (row.kind === "pm") {
@@ -364,9 +371,9 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               ))}
             </>
           )}
-          {term.text && stype === "all" && extraHits.length > 0 && (
+          {term.text && extraHits.length > 0 && (
             <>
-              <li className="px-4 pt-3 pb-1 text-[12px] font-semibold uppercase tracking-wide text-[var(--accent-strong)]">Personal, groups, communities & P2P</li>
+              <li className="px-4 pt-3 pb-1 text-[12px] font-semibold uppercase tracking-wide text-[var(--accent-strong)]">Other matches</li>
               <SearchResults hits={extraHits} searching={searching} onOpen={openHit} />
             </>
           )}

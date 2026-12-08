@@ -193,13 +193,13 @@ export function Empty({ icon, title, text }: { icon: IconName; title: string; te
   );
 }
 
-export function SearchBar({ value, onChange, placeholder, autoFocus }: { value: string; onChange: (v: string) => void; placeholder: string; autoFocus?: boolean }) {
+export function SearchBar({ value, onChange, placeholder, autoFocus, autoCorrect }: { value: string; onChange: (v: string) => void; placeholder: string; autoFocus?: boolean; autoCorrect?: boolean }) {
   const { c } = useTheme();
   const g = useGlass();
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: g.field, borderWidth: 1, borderColor: g.fieldBorder, borderRadius: 14, marginHorizontal: 16, marginTop: 10, paddingHorizontal: 14, height: 46 }}>
       <Ionicons name="search" size={19} color={g.muted} />
-      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={c.muted} autoFocus={autoFocus} style={{ flex: 1, color: c.text, fontSize: 15 }} />
+      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={c.muted} autoFocus={autoFocus} autoCorrect={autoCorrect} style={{ flex: 1, color: c.text, fontSize: 15 }} />
     </View>
   );
 }

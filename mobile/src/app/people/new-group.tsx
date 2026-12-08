@@ -8,7 +8,7 @@ import type { Person } from "@/lib/types";
 import { Button, Input, T } from "@/components/ui";
 import { PeoplePicker } from "@/components/PeoplePicker";
 
-/** New group: a name and the people (found by name or phone). You become its admin. */
+/** New group: a name and the people (found by username). You become its admin. */
 export default function NewGroup() {
   const { c } = useTheme();
   const { act, toast } = useStore();
@@ -22,7 +22,7 @@ export default function NewGroup() {
       </View>
       <PeoplePicker picked={picked} setPicked={setPicked} max={ADD_BATCH} />
       <View style={{ padding: 14, gap: 6, borderTopWidth: 1, borderColor: c.border }}>
-        <T muted size={12}>Up to {MAX_GROUP.toLocaleString("en-US")} members. You'll be the group admin.</T>
+        <T muted size={12}>Up to {MAX_GROUP.toLocaleString("en-US")} members. You&apos;ll be the group admin.</T>
         <Button icon="people" title={busy ? "Creating…" : `Create group (${picked.length + 1})`} disabled={!name.trim() || !picked.length || busy} onPress={async () => {
           setBusy(true);
           try {

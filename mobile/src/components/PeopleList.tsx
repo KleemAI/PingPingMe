@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
@@ -8,6 +8,7 @@ import { listTime } from "@/lib/format";
 import { plain } from "@/lib/chatFormat";
 import { membersLabel, usePersonalChats } from "@/lib/people";
 import { fuzzyScore } from "@/lib/fuzzy";
+import { matchesChatUsername } from "@/lib/username";
 import type { Person } from "@/lib/types";
 import { Avatar, Chips, Empty, SearchBar, T } from "./ui";
 import { HitRowView, SEARCH_FILTERS, SearchEmpty, hitRows, useGlobalSearch, type SearchType } from "./GlobalSearch";
@@ -19,18 +20,18 @@ import { confirm } from "./Confirm";
 import { ListSkeleton } from "./Skeleton";
 import { typingText, useTypingAll } from "@/lib/typing";
 
-type Row = { key: string; name: string; sub: string; right?: string; unread?: number; header?: string; accent?: boolean; group?: boolean; community?: boolean; announcement?: boolean; at?: number; onPress: () => void; ref?: ChatRef; menu?: MenuChat };
+type Row = { key: string; name: string; sub: string; right?: string; unread?: number; accent?: boolean; group?: boolean; community?: boolean; announcement?: boolean; at?: number; onPress: () => void; ref?: ChatRef; menu?: MenuChat };
 /** A chat pinned at the top (the customer's chat with our team). */
 export type Pinned = { name: string; sub: string; time?: number; unread?: number; onPress: () => void };
 
 /**
- * WhatsApp-style chat list: search box (name, email or phone number), an optional pinned chat,
+ * WhatsApp-style chat list: username search, an optional pinned chat,
  * your personal chats, and — while searching — people you haven't chatted with yet.
  */
 export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?: boolean }) {
   const { c } = useTheme();
-  const { api, state, act } = useStore();
-  const me = (state as { me?: { id: string } } | null)?.me;
+  const { state, act } = useStore();
+  const me = state?.me;
   const { chats, groups, communities, blocked, reload } = usePersonalChats();
   // pinned chats and folders (yours only; the web shows the same); long-press a chat for its menu
   const ix = useChatPrefs();
@@ -47,23 +48,12 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   const { me: myDev } = useE2E(me?.id, []); // to show the last line of encrypted chats
   const [q, setQ] = useState("");
   const [type, setType] = useState<SearchType>("all");
-  const { hits, searching: searchingAll } = useGlobalSearch(q, type);
+  function changeSearch(next: string) {
+    if (next.trimStart().startsWith("@") && !q.trimStart().startsWith("@")) setType("personal");
+    setQ(next);
+  }
+  const { hits, searching: searchingAll, error: searchError } = useGlobalSearch(q, type);
   const serverSearch = q.trim().replace(/\s/g, "").length >= 2;
-  const [found, setFound] = useState<Person[] | null>(null);
-  const [searching, setSearching] = useState(false);
-
-  useEffect(() => {
-    const t = q.trim();
-    if (!t) { setFound(null); return; }
-    setSearching(true);
-    const id = setTimeout(async () => {
-      try {
-        const r = await api(`/api/v1/people/search?q=${encodeURIComponent(t)}`);
-        setFound(r.ok ? (await r.json()).people : []);
-      } catch { setFound([]); } finally { setSearching(false); }
-    }, 300);
-    return () => clearTimeout(id);
-  }, [q, api]);
 
   const t = q.trim().toLowerCase();
   const typingAll = useTypingAll(); // "typing…" in a row replaces its last message while it lasts
@@ -73,7 +63,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
     params: chatId ? { id: chatId } : { id: "new", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" },
   });
   const chatRows: Row[] = [
-      ...(chats ?? []).filter((ch) => !t || fuzzyScore(t, ch.with.name) >= 0.55).map((ch): Row => {
+      ...(chats ?? []).filter((ch) => !t || matchesChatUsername(t, ch.with.username)).map((ch): Row => {
         const last = ch.messages.at(-1);
         return { key: ch.id, name: ch.with.name, unread: ch.unread, right: listTime(ch.lastMessageAt), at: ch.lastMessageAt, onPress: () => openPerson(ch.with, ch.id),
           ref: { kind: "pm", id: ch.id },
@@ -100,14 +90,16 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
       onPress: () => router.push({ pathname: "/people/community/[id]", params: { id: cm.id } }) })) : []),
     // a search lists every match newest first; otherwise the folder tab's chats, pinned on top
     ...(t ? [...chatRows].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)) : arrange(chatRows, ix, tab, (r) => r.ref!, (r) => r.at ?? 0)),
-    ...(found ?? []).filter((p) => !(chats ?? []).some((ch) => ch.with.id === p.id))
-      .map((p, i) => ({ key: `p-${p.id}`, name: p.name, sub: `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, right: p.blocked ? "Blocked" : "Message",
-        header: i === 0 ? "START A NEW CHAT" : undefined, onPress: () => openPerson(p) })),
+
   ];
 
   return (
     <View style={{ flex: 1, backgroundColor: c.card }}>
-      <SearchBar value={q} onChange={setQ} placeholder="Search chats, people, messages" autoFocus={autoFocus} />
+      {me?.username && <View style={{ flexDirection: "row", gap: 5, paddingHorizontal: 16, paddingTop: 10 }}>
+        <T muted size={12}>Your username</T>
+        <Text selectable style={{ color: c.text, fontSize: 12, fontWeight: "600" }}>@{me.username}</Text>
+      </View>}
+      <SearchBar value={q} onChange={changeSearch} placeholder="Search @username or messages" autoFocus={autoFocus} autoCorrect={false} />
       {serverSearch ? (
         <>
           <Chips items={SEARCH_FILTERS} value={type} onChange={setType} />
@@ -115,7 +107,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
             data={hitRows(hits ?? [])}
             keyExtractor={(r) => r.key}
             keyboardShouldPersistTaps="handled"
-            ListEmptyComponent={<SearchEmpty searching={searchingAll || !hits} />}
+            ListEmptyComponent={<SearchEmpty searching={searchingAll || !hits} error={searchError} hint="To find someone, enter the @username shown on their Chats screen." />}
             renderItem={({ item }) => <HitRowView row={item} />}
           />
         </>
@@ -138,10 +130,9 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={tab !== ALL && !t
             ? <Empty icon="folder-open-outline" title="No chats in this folder" text="Long-press a chat in All and pick Add to folder." />
-            : <Empty icon="people-outline" title={t ? (searching ? "Searching…" : "Nobody found") : "No chats yet"}
-                text={t ? "Type at least 2 letters of a name, or 6 digits of a phone number." : "Search a name or phone number above to start a chat."} />}
-          ListFooterComponent={t && searching ? <ActivityIndicator style={{ marginVertical: 14 }} color={c.accent} />
-            : !t && blocked.length ? (
+            : <Empty icon="people-outline" title={t ? "Nobody found" : "No chats yet"}
+                text={t ? "Enter at least 2 characters of a username." : "Search by username above to start a chat."} />}
+          ListFooterComponent={!t && blocked.length ? (
               <Pressable onPress={() => router.push("/people/blocked")} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 16, backgroundColor: pressed ? c.card2 : c.card })}>
                 <Ionicons name="ban-outline" size={15} color={c.muted} />
                 <T size={13} muted>Blocked contacts ({blocked.length})</T>
@@ -149,7 +140,6 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
             ) : undefined}
           renderItem={({ item: r }) => (
             <View>
-              {r.header && <T size={12} weight="700" color={c.accentStrong} style={{ paddingHorizontal: 14, paddingTop: 14, paddingBottom: 4 }}>{r.header}</T>}
               <Pressable onPress={r.onPress} onLongPress={r.menu ? () => setMenu(r.menu!) : undefined} delayLongPress={350}
                 style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 14, backgroundColor: pressed || (menu && menu.id === r.ref?.id) ? c.card2 : c.card })}>
                 <View style={{ paddingVertical: 10 }}>

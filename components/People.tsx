@@ -13,6 +13,7 @@ import { Forward as ForwardIcon } from "lucide-react";
 import { CommunityInfo, NewCommunity } from "./Community";
 import { SearchChips, SearchResults, useGlobalSearch, type SearchHit, type SearchType } from "./GlobalSearch";
 import { fuzzyScore } from "@/lib/fuzzy";
+import { matchesChatUsername } from "@/lib/username";
 import { E2E_GROUP_LIMIT, LOCKED_TEXT, convertForForward, filesOf, openMessage, sealTo, shapeOf, useE2E } from "@/lib/client/e2e";
 import type { E2EFile, MyDevice } from "@/lib/e2eCore";
 import { ask } from "@/components/Confirm";
@@ -116,7 +117,7 @@ export function usePersonalChats() {
 }
 
 /** Where a message can be forwarded: a personal chat or a group. */
-type ForwardTarget = { key: string; name: string; group: boolean; send: Record<string, unknown>; people: string[]; large: boolean; action: string; at: number; sub?: string };
+type ForwardTarget = { key: string; name: string; username?: string; group: boolean; send: Record<string, unknown>; people: string[]; large: boolean; action: string; at: number; sub?: string };
 const MAX_FORWARD_CHATS = 5; // like WhatsApp
 const unreadable = (m: Message) => m.text === LOCKED_TEXT || m.text === "🔒 Encrypted message";
 
@@ -151,17 +152,17 @@ export function ForwardDialog({ msgs, meId, onClose }: { msgs: Message[]; meId: 
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<ForwardTarget[]>([]); // kept as targets: a searched person stays picked after the search changes
   const [busy, setBusy] = useState(false);
-  // like WhatsApp: the search also finds people you haven't chatted with yet (name, phone or email)
+  // like WhatsApp: the search also finds people you haven't chatted with yet by username
   const { found, searching } = usePeopleSearch(q);
   const targets: ForwardTarget[] = useMemo(() => [
-    ...(chats ?? []).filter((c) => !c.blocked).map((c) => ({ key: c.id, name: c.with.name, group: false, send: { chatId: c.id }, people: [c.with.id], large: false, action: "pm.send", at: c.lastMessageAt })),
+    ...(chats ?? []).filter((c) => !c.blocked).map((c) => ({ key: c.id, name: c.with.name, username: c.with.username, sub: c.with.hint, group: false, send: { chatId: c.id }, people: [c.with.id], large: false, action: "pm.send", at: c.lastMessageAt })),
     ...groups.filter((g) => g.canSend !== false).map((g) => ({ key: g.id, name: g.name, group: true, send: { groupId: g.id }, people: g.members.map((x) => x.id), large: isLargeGroup(g), action: "group.send", at: g.lastMessageAt })),
   ].sort((a, b) => b.at - a.at), [chats, groups]); // most recent chat first, like WhatsApp (where you just forwarded comes up top)
   const t = q.trim().toLowerCase();
-  const shown = targets.filter((x) => !t || fuzzyScore(t, x.name) >= 0.55 || (x.group && groups.find((g) => g.id === x.key)?.members.some((m) => fuzzyScore(t, m.name) >= 0.6)));
+  const shown = targets.filter((x) => !t || (x.group ? fuzzyScore(t, x.name) >= 0.55 || groups.find((g) => g.id === x.key)?.members.some((m) => matchesChatUsername(t, m.username)) : matchesChatUsername(t, x.username)));
   const others: ForwardTarget[] = t ? (found ?? [])
     .filter((p) => !p.blocked && p.id !== meId && !(chats ?? []).some((c) => c.with.id === p.id))
-    .map((p) => ({ key: `u:${p.id}`, name: p.name, group: false, send: { userId: p.id }, people: [p.id], large: false, action: "pm.send", at: 0, sub: p.role === "team" ? "Our team" : `Customer${p.hint ? ` · ${p.hint}` : ""}` })) : [];
+    .map((p) => ({ key: `u:${p.id}`, name: p.name, group: false, send: { userId: p.id }, people: [p.id], large: false, action: "pm.send", at: 0, sub: `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}` })) : [];
   const ok = msgs.filter((m) => !unreadable(m) && !m.viewOnce);
   const isPicked = (x: ForwardTarget) => picked.some((p) => p.key === x.key);
   const toggle = (x: ForwardTarget) => setPicked((p) => (p.some((y) => y.key === x.key) ? p.filter((y) => y.key !== x.key) : p.length >= MAX_FORWARD_CHATS ? (toast(`You can forward to up to ${MAX_FORWARD_CHATS} chats`, "error"), p) : [...p, x]));
@@ -191,7 +192,7 @@ export function ForwardDialog({ msgs, meId, onClose }: { msgs: Message[]; meId: 
         {ok[0] && <div className="rounded-[12px] border-l-4 border-[var(--accent)] bg-[var(--input)] px-3 py-1.5 text-[12.5px] text-[var(--muted)]"><span className="line-clamp-2">{snippet(ok[0])}{ok.length > 1 && ` · +${ok.length - 1} more`}</span></div>}
         <label className="flex items-center gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2 focus-within:border-[var(--accent)]">
           <Search size={15} className="text-[var(--muted)]" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone, email or group" className="w-full bg-transparent text-sm outline-none" autoFocus />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username or group" className="w-full bg-transparent text-sm outline-none" autoFocus />
           {searching && <Loader2 size={14} className="shrink-0 animate-spin text-[var(--muted)]" />}
         </label>
         <ul className="scroll-thin max-h-64 overflow-y-auto">
@@ -279,41 +280,45 @@ export function useBlocking(reload: () => Promise<void>) {
   return { block, unblock };
 }
 
-/** Search people (server side, debounced): name, email or phone number. */
+/** Search people by username (server side, debounced). */
 function usePeopleSearch(q: string) {
-  const [found, setFound] = useState<Person[] | null>(null);
-  const [searching, setSearching] = useState(false);
+  const query = q.trim();
+  const [result, setResult] = useState<{ query: string; people: Person[] } | null>(null);
   useEffect(() => {
-    const t = q.trim();
-    if (!t) { setFound(null); return; }
-    setSearching(true);
-    let live = true; // an older answer never overwrites a newer search
-    const id = setTimeout(async () => {
+    if (!query) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      let people: Person[] = [];
       try {
-        const r = await fetch(`/api/people/search?q=${encodeURIComponent(t)}`, { cache: "no-store" });
-        const people = r.ok ? (await r.json()).people : [];
-        if (live) setFound(people);
-      } catch { if (live) setFound([]); } finally { if (live) setSearching(false); }
+        const response = await fetch(`/api/people/search?q=${encodeURIComponent(query)}`, { cache: "no-store", signal: controller.signal });
+        if (response.ok) people = (await response.json()).people ?? [];
+      } catch { /* A failed lookup has no results. */ }
+      if (!controller.signal.aborted) setResult({ query, people });
     }, 300);
-    return () => { live = false; clearTimeout(id); };
-  }, [q]);
-  return { found, searching };
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [query]);
+  const found = query && result?.query === query ? result.people : null;
+  return { found, searching: !!query && found === null };
 }
 
 type Open = { kind: "pm"; chatId?: string; person: Person } | { kind: "group"; id: string };
 
-/** Chats page: personal chats and groups. Search anyone (customers and our team) by name, email or phone. */
+/** Chats page: personal chats and groups. Find people by username. */
 export default function People() {
   const { state } = useStore();
   const router = useRouter();
-  const me = (state as { me?: { id: string; name: string; role?: string } } | null)?.me;
+  const me = state?.me;
   const { chats, groups, communities, blocked, starred, reload } = usePersonalChats();
   const { block, unblock } = useBlocking(reload);
   const [showBlocked, setShowBlocked] = useState(false);
   const [q, setQ] = useState("");
   const [type, setType] = useState<SearchType>("all");
-  const { found, searching: searchingPeople } = usePeopleSearch(q);
-  const { hits, searching: searchingAll, unavailable } = useGlobalSearch(q, type);
+  function changeSearch(next: string) {
+    if (next.trimStart().startsWith("@") && !q.trimStart().startsWith("@")) setType("personal");
+    setQ(next);
+  }
+  const { hits, searching: searchingAll, unavailable, error: searchError } = useGlobalSearch(q, type);
+  const { found, searching: searchingPeople } = usePeopleSearch(unavailable ? q : "");
   const searching = unavailable ? searchingPeople : searchingAll;
   const [open, setOpen] = useState<Open | null>(null);
   const [newGroup, setNewGroup] = useState(false);
@@ -363,7 +368,7 @@ export default function People() {
   const t = q.trim().toLowerCase();
   type Item = { key: string; name: string; at: number; unread: number; sub: string; group: boolean; announcement?: boolean; onClick: () => void; active: boolean; ref: ChatRef; menu: MenuChat };
   const allItems: Item[] = [
-    ...(chats ?? []).filter((c) => !t || fuzzyScore(t, c.with.name) >= 0.55).map((c) => {
+    ...(chats ?? []).filter((c) => !t || matchesChatUsername(t, c.with.username)).map((c) => {
       const last = c.messages.at(-1);
       return {
         key: c.id, name: c.with.name, at: c.lastMessageAt, unread: c.unread, group: false, active: chat?.id === c.id, ref: { kind: "pm" as const, id: c.id },
@@ -412,7 +417,7 @@ export default function People() {
         <div className="flex items-start justify-between gap-2 px-4 pt-4 pb-2">
           <div>
             <h1 className="text-[20px] font-bold">Chats</h1>
-            <p className="text-[12px] text-[var(--muted)]">Find anyone by name, email or phone number</p>
+
           </div>
           <div className="flex gap-1">
             <Button size="sm" variant="outline" onClick={() => setNewGroup(true)} title="New group"><Users size={14} /> Group</Button>
@@ -421,9 +426,10 @@ export default function People() {
           </div>
         </div>
         <div className="px-3 pb-2">
+          {me?.username && <p className="mb-2 px-1 text-[12px] text-[var(--muted)]">Your username <span className="select-all font-semibold text-[var(--text)]">@{me.username}</span></p>}
           <label className="flex items-center gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--input)] px-3 py-[7px] focus-within:border-[var(--accent)]">
             {searching ? <Loader2 size={16} className="animate-spin text-[var(--muted)]" /> : <Search size={16} className="text-[var(--muted)]" />}
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chats, people, groups, messages" aria-label="Search"
+            <input value={q} onChange={(e) => changeSearch(e.target.value)} placeholder="Search @username or messages" aria-label="Search chats" autoCapitalize="none" spellCheck={false}
               className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
             {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-[var(--muted)]"><X size={15} /></button>}
           </label>
@@ -431,7 +437,7 @@ export default function People() {
         {t && !unavailable && <SearchChips value={type} onChange={setType} />}
         {!t && <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />}
         {t && !unavailable ? (
-          <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} onOpen={openHit} /></ul>
+          <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} onOpen={openHit} error={searchError} empty="To find someone, enter the @username shown on their Chats screen." /></ul>
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
           {!chats && <ChatRowsSkeleton />}
@@ -442,7 +448,7 @@ export default function People() {
             tab !== ALL && !t
               ? <Empty icon={Users} title="No chats in this folder" text="Right-click a chat in All (or use its ⋮) and pick Add to folder." />
               : <Empty icon={Users} title={t ? (searching ? "Searching…" : "Nobody found") : "No chats yet"}
-                  text={t ? "Type at least 2 letters of a name, or 6 digits of a phone number." : "Search a name or phone number above, or make a group."} />
+                  text={t ? "Enter at least 2 characters of a username." : "Search by username above, or make a group."} />
           )}
           {items.map((i) => row(i.key, i.name,
             <span className="flex items-center gap-1">
@@ -537,7 +543,7 @@ function PeoplePicker({ picked, setPicked, exclude = [], max = ADD_BATCH }: { pi
       {picked.length >= max && <p className="mb-2 text-[12px] text-[var(--muted)]">You can add up to {num(max)} people at a time.</p>}
       <label className="flex items-center gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2 focus-within:border-[var(--accent)]">
         {searching ? <Loader2 size={15} className="animate-spin text-[var(--muted)]" /> : <Search size={15} className="text-[var(--muted)]" />}
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone number" className="w-full bg-transparent text-sm outline-none" autoFocus />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username" className="w-full bg-transparent text-sm outline-none" autoFocus />
       </label>
       <ul className="scroll-thin mt-2 max-h-56 overflow-y-auto">
         {(found ?? []).filter((p) => !exclude.includes(p.id)).map((p) => {
@@ -972,7 +978,7 @@ function GroupInfo({ group, meId, onClose, onLeft, reload, onCommunity }: { grou
             <p className="flex items-center gap-1.5 rounded-[14px] bg-[var(--panel-2)] px-3 py-2 text-[12.5px] text-[var(--muted)]"><Users size={14} className="shrink-0" /> {LARGE_GROUP_TEXT}</p>
             <label className="flex items-center gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2 focus-within:border-[var(--accent)]">
               {page.loading ? <Loader2 size={15} className="animate-spin text-[var(--muted)]" /> : <Search size={15} className="text-[var(--muted)]" />}
-              <input value={page.q} onChange={(e) => page.setQ(e.target.value)} placeholder="Search members by name or phone" aria-label="Search members" className="w-full bg-transparent text-sm outline-none" />
+              <input value={page.q} onChange={(e) => page.setQ(e.target.value)} placeholder="Search members by username" aria-label="Search members" className="w-full bg-transparent text-sm outline-none" />
             </label>
           </div>
         )}
