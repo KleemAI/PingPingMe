@@ -20,8 +20,8 @@ export function VoiceSwitch({ onChange }: { onChange?: (on: boolean) => void }) 
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <View style={{ flex: 1 }}>
-        <T size={14} weight="600">Say the to-do's title when it rings</T>
-        <T muted size={12.5}>{on ? "On: you hear the title, e.g. “Call the supplier”." : "Off: only the normal notification sound."}</T>
+        <T size={14} weight="600">Say the to-do&apos;s title when it rings</T>
+        <T muted size={12.5}>{on ? "On: you hear the title when the reminder rings." : "Off: reminders use the normal notification sound."}</T>
       </View>
       <Switch value={on} onValueChange={(v) => { setVoiceEnabled(v); onChange?.(v); }} accessibilityLabel="Say the to-do's title when it rings" />
     </View>
@@ -98,6 +98,7 @@ export function VoiceCheck({ bare = false }: { bare?: boolean }) {
     if (!(await notificationsAllowed(true))) return setMsg("Allow notifications first.");
     await pinTitle(TEST_TITLE); // before preparing, so a sync running meanwhile doesn't clean it away
     const prep = await prepareVoices([TEST_TITLE], { server, token }, 70_000);
+    if (!voiceEnabled()) return;
     const v = prep.voices.get(TEST_TITLE);
     await Notifications.cancelScheduledNotificationAsync("voice-test").catch(() => {});
     await Notifications.scheduleNotificationAsync({

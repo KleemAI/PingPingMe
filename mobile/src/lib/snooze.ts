@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import { File, Paths } from "expo-file-system";
 import * as Notifications from "expo-notifications";
+import { voiceEnabled } from "./reminderVoice";
 
 // app builds made before snooze have no task manager: loading it there would crash, so only when it's there
 const TaskManager: typeof import("expo-task-manager") | null =
@@ -46,6 +47,17 @@ export async function snooze(n: Notifications.Notification) {
   const of = originOf(n, d);
   // no planId on the copy: the reminders sync only manages its own planned notifications and would cancel it
   delete d.planId;
+  await scheduleSnooze(n.request, d, of, Date.now() + SNOOZE_MINUTES * 60_000, voiceEnabled());
+  await Notifications.dismissNotificationAsync(n.request.identifier).catch(() => {});
+}
+
+async function scheduleSnooze(request: Notifications.NotificationRequest, d: Data, of: string, at: number, speak: boolean) {
+  const c = request.content;
+  if (!speak) {
+    delete d.voiceUri;
+    delete d.iosSound;
+    d.channelId = "reminders";
+  }
   const channelId = typeof d.channelId === "string" ? d.channelId : "reminders";
   const body = c.body ?? (c as { text?: string }).text ?? "";
   await Notifications.scheduleNotificationAsync({
@@ -53,13 +65,30 @@ export async function snooze(n: Notifications.Notification) {
     content: {
       title: c.title ?? "Reminder", subtitle: c.subtitle ?? undefined, body,
       sound: typeof d.iosSound === "string" ? d.iosSound : true,
-      data: { ...d, snoozeOf: of },
+      data: { ...d, snoozeOf: of, snoozeAt: at },
       categoryIdentifier: REMINDER_CATEGORY,
       priority: Notifications.AndroidNotificationPriority.HIGH, color: "#2f7fe0",
     },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(Date.now() + SNOOZE_MINUTES * 60_000), channelId, delivery: "alarmClock" },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at), channelId, delivery: "alarmClock" },
   });
-  await Notifications.dismissNotificationAsync(n.request.identifier).catch(() => {});
+}
+
+/** Replace already snoozed spoken alarms with the default sound at the same time. */
+export async function silenceScheduledSnoozes() {
+  for (const request of await Notifications.getAllScheduledNotificationsAsync().catch(() => [])) {
+    const d = { ...dataOf(request.content) };
+    if (!d.voiceUri) continue;
+    if (request.identifier === "voice-test") {
+      await Notifications.cancelScheduledNotificationAsync(request.identifier).catch(() => {});
+      continue;
+    }
+    if (typeof d.snoozeOf !== "string") continue;
+    const trigger = request.trigger as { type?: string; value?: number } | null;
+    const at = typeof d.snoozeAt === "number" ? d.snoozeAt : trigger?.type === "date" ? trigger.value : undefined;
+    if (typeof at === "number" && at > Date.now()) {
+      await scheduleSnooze(request, d, d.snoozeOf, at, false).catch(() => {});
+    }
+  }
 }
 
 // taps already handled (kept in a small file: the background task and the app may be separate runs)

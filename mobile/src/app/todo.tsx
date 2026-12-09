@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, SectionList, TextInput, View } from "react-native";
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, SectionList, TextInput, View } from "react-native";
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import type { Task, TodoNote } from "@/lib/types";
 import { notificationsAllowed } from "@/lib/reminders";
+import { onVoiceSetting, playTaskTitle, voiceEnabled } from "@/lib/reminderVoice";
 import { byDue, dueText, isOverdue, localDate, repeatLabel, SECTION_TITLE, sectionOf, type Section } from "@/lib/tasks";
-import { Button, Input, Sheet, T } from "@/components/ui";
+import { Button, Card, Input, Sheet, T } from "@/components/ui";
+import { VoiceSwitch } from "@/components/VoiceCheck";
 import { confirm } from "@/components/Confirm";
 import { TodoPasswordSettings, TodoUnlock } from "@/components/TodoUnlock";
 import { useTodoLock, type OpenTask } from "@/lib/useTodoLock";
@@ -19,9 +21,9 @@ const ORDER: Section[] = ["overdue", "today", "tomorrow", "later", "nodate"];
 /** To-Do — your own tasks, like a phone to-do app. (Reminders for everyone live on the Reminders screen.) */
 export default function Todo() {
   const { c } = useTheme();
-  const { state, act, now, toast } = useStore();
+  const { state, act, now, toast, server, token } = useStore();
   const [tab, setTab] = useState<"Tasks" | "Notes">("Tasks");
-  const [noteEditor, setNoteEditor] = useState<{ note?: TodoNote; taskId?: string } | null>(null);
+  const [noteEditor, setNoteEditor] = useState<{ note?: TodoNote } | null>(null);
   const [legacyListId, setLegacyListId] = useState<string | null>(null);
   const notes = state?.todoNotes ?? [];
   const [newList, setNewList] = useState<string | null>(null);
@@ -31,7 +33,10 @@ export default function Todo() {
   const [q, setQ] = useState("");
   const [showDone, setShowDone] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [speaking, setSpeaking] = useState<string | null>(null);
+  const [voiceOn, setVoiceOn] = useState(() => Platform.OS !== "web" && voiceEnabled());
   useEffect(() => { notificationsAllowed(false).then(setAllowed).catch(() => setAllowed(false)); }, []);
+  useEffect(() => onVoiceSetting(setVoiceOn), []);
 
   // Only an expanded legacy list needs its task titles decrypted in this screen.
   const lk = useTodoLock(legacyListId ? "decrypted" : "locked");
@@ -55,6 +60,7 @@ export default function Todo() {
     else void open();
   };
   const changeTab = (next: "Tasks" | "Notes") => {
+    Keyboard.dismiss();
     setLegacyListId(null);
     setSearching(false);
     setQ("");
@@ -161,6 +167,17 @@ export default function Todo() {
       <Ionicons name={isMuted(t) ? "notifications-off-outline" : "notifications-outline"} size={20} color={isMuted(t) ? c.muted : c.accentStrong} />
     </Pressable>
   );
+  const announceTitle = async (t: Task) => {
+    if (!voiceEnabled() || speaking || t.enc || secretIds.has(t.listId ?? "")) return;
+    setSpeaking(t.id);
+    try {
+      if (!await playTaskTitle(t.title, { server, token }) && voiceEnabled()) toast("Couldn’t play the task title. Try again shortly.", "error");
+    } catch {
+      if (voiceEnabled()) toast("Couldn’t play the task title. Try again shortly.", "error");
+    } finally {
+      setSpeaking(null);
+    }
+  };
   const taskRow = (t: Task) => {
     const late = isOverdue(t, now);
     const due = t.dueDate ? dueText(t) : "";
@@ -188,18 +205,22 @@ export default function Todo() {
           </View>
           <Ionicons name="chevron-forward" size={16} color={c.muted} />
         </Pressable>
-        {!t.enc && t.ownerId === state.me.id && (
+        {voiceOn && !t.enc && !secretIds.has(t.listId ?? "") && (
+          <Pressable onPress={() => void announceTitle(t)} disabled={speaking !== null} accessibilityRole="button"
+            accessibilityLabel={`Read title aloud: ${title}`} accessibilityState={{ busy: speaking === t.id, disabled: speaking !== null }}
+            style={({ pressed }) => ({ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: pressed ? c.card2 : "transparent" })}>
+            {speaking === t.id ? <ActivityIndicator size="small" color={c.accentStrong} /> : <Ionicons name="volume-medium-outline" size={20} color={c.muted} />}
+          </Pressable>
+        )}
+        {!t.enc && t.ownerId === state.me.id && linked.length > 0 && (
           <View style={{ gap: 3, paddingRight: 3 }}>
-            {linked.length ? linked.map((note) => (
+            {linked.map((note) => (
               <Pressable key={note.id} onPress={() => openNote(note)} accessibilityRole="button" accessibilityLabel={note.enc ? "Open locked note" : "Open note"}
                 style={({ pressed }) => ({ minHeight: 42, borderRadius: 11, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: pressed ? c.card2 : c.accentSoft })}>
                 <Ionicons name={note.enc ? "lock-closed-outline" : "document-text-outline"} size={15} color={c.accentStrong} />
                 <T size={12} weight="600" color={c.accentStrong}>Note</T>
               </Pressable>
-            )) : <Pressable onPress={() => setNoteEditor({ taskId: t.id })} accessibilityRole="button" accessibilityLabel="Add note"
-              style={({ pressed }) => ({ minHeight: 42, paddingHorizontal: 8, borderRadius: 11, flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: pressed ? c.card2 : "transparent" })}>
-              <Ionicons name="add" size={16} color={c.muted} /><T size={12} muted>Note</T>
-            </Pressable>}
+            ))}
           </View>
         )}
         {bell(t)}
@@ -242,21 +263,25 @@ export default function Todo() {
     );
   };
 
+  const noteQuery = q.trim().toLowerCase();
+  const visibleNotes = noteQuery ? notes.filter((note) => (note.enc ? "locked note" : `${note.title} ${note.note ?? ""}`).toLowerCase().includes(noteQuery)) : notes;
+
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.screen }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={90}>
       <Stack.Screen options={{
-        headerTitle: () => tab === "Notes" ? <T size={18} weight="600">To-Do</T> : searching ? (
-          <TextInput value={q} onChangeText={setQ} placeholder="Search tasks" placeholderTextColor={c.muted} autoFocus style={{ color: c.text, fontSize: 17, minWidth: 200 }} />
+        headerTitle: () => searching ? (
+          <TextInput value={q} onChangeText={setQ} placeholder={tab === "Tasks" ? "Search tasks" : "Search notes"} accessibilityLabel={tab === "Tasks" ? "Search tasks" : "Search notes"}
+            placeholderTextColor={c.muted} autoFocus style={{ color: c.text, fontSize: 17, minWidth: 140 }} />
         ) : (
           <T size={18} weight="600">To-Do</T>
         ),
-        headerRight: () => tab === "Notes" ? (
-          <Pressable onPress={() => setPwSettings(true)} hitSlop={10} style={{ paddingHorizontal: 12 }} accessibilityLabel="Notes password">
-            <Ionicons name="key-outline" size={21} color={c.text} />
-          </Pressable>
-        ) : (
+        headerRight: () => (
           <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <Pressable onPress={() => { setSearching((s) => !s); setQ(""); }} hitSlop={10} style={{ paddingHorizontal: 10 }} accessibilityLabel={searching ? "Close search" : "Search"}>
+            {tab === "Notes" && !searching && <Pressable onPress={() => setPwSettings(true)} hitSlop={10} style={{ paddingHorizontal: 12 }} accessibilityRole="button" accessibilityLabel="Notes password">
+              <Ionicons name="key-outline" size={21} color={c.text} />
+            </Pressable>}
+            <Pressable onPress={() => { if (searching) Keyboard.dismiss(); setSearching(!searching); setQ(""); }} hitSlop={10} style={{ paddingHorizontal: 10 }}
+              accessibilityRole="button" accessibilityLabel={searching ? "Close search" : tab === "Tasks" ? "Search tasks" : "Search notes"}>
               <Ionicons name={searching ? "close" : "search"} size={22} color={c.text} />
             </Pressable>
           </View>
@@ -280,7 +305,7 @@ export default function Todo() {
       {tab === "Notes" ? (
         <ScrollView contentContainerStyle={{ padding: 12, gap: 9 }}>
           <Button icon="add" title="New note" onPress={() => setNoteEditor({})} style={{ alignSelf: "flex-end" }} />
-          {notes.map((note) => (
+          {visibleNotes.map((note) => (
             <Pressable key={note.id} accessibilityRole="button" accessibilityLabel={note.enc ? "Open locked note" : `Open note: ${note.title}`} onPress={() => openNote(note)}
               style={({ pressed }) => ({ backgroundColor: pressed ? c.card2 : c.card, borderColor: c.border, borderWidth: 1, borderRadius: 16, minHeight: 76, padding: 12, flexDirection: "row", alignItems: "center", gap: 11 })}>
               <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: note.enc ? c.card2 : c.accentSoft, alignItems: "center", justifyContent: "center" }}>
@@ -293,11 +318,11 @@ export default function Todo() {
               <Ionicons name="chevron-forward" size={18} color={c.muted} />
             </Pressable>
           ))}
-          {!notes.length && <View style={{ alignItems: "center", gap: 8, borderRadius: 16, borderColor: c.border, borderWidth: 1, borderStyle: "dashed", paddingVertical: 28 }}>
+          {!visibleNotes.length && <View style={{ alignItems: "center", gap: 8, borderRadius: 16, borderColor: c.border, borderWidth: 1, borderStyle: "dashed", paddingVertical: 28 }}>
             <Ionicons name="document-text-outline" size={24} color={c.muted} />
-            <T muted>No notes yet</T>
+            <T muted>{noteQuery ? "No notes match your search" : "No notes yet"}</T>
           </View>}
-          {(legacyLists.length > 0 || legacyTasks.length > 0) && (
+          {!noteQuery && (legacyLists.length > 0 || legacyTasks.length > 0) && (
             <View style={{ gap: 8, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
               <T weight="700">Previously locked items</T>
               {legacyLists.map((list) => (
@@ -317,6 +342,7 @@ export default function Todo() {
           )}
         </ScrollView>
       ) : (<>
+      {Platform.OS !== "web" && <Card style={{ marginHorizontal: 12, marginTop: 7, padding: 12 }}><VoiceSwitch /></Card>}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: 12, marginTop: 7, marginBottom: 3 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`List: ${filterName}. Change list`} onPress={() => setPickList(true)}
           style={({ pressed }) => ({ flex: 1, minHeight: 44, borderWidth: 1, borderColor: c.border, borderRadius: 12, backgroundColor: pressed ? c.card2 : c.card, flexDirection: "row", alignItems: "center", paddingHorizontal: 9, gap: 6 })}>
@@ -405,7 +431,7 @@ export default function Todo() {
   );
 }
 
-function NoteEditor({ note, taskId, onClose }: { note?: TodoNote; taskId?: string; onClose: () => void }) {
+function NoteEditor({ note, onClose }: { note?: TodoNote; onClose: () => void }) {
   const { c } = useTheme();
   const { act } = useStore();
   const lk = useTodoLock("none");
@@ -422,7 +448,7 @@ function NoteEditor({ note, taskId, onClose }: { note?: TodoNote; taskId?: strin
     setSaveError("");
     try {
       const content = { title: title.trim(), note: body.trim() };
-      await act("note.save", { id: note?.id, updatedAt: note?.updatedAt, taskId, ...(locked ? lk.sealNote(content) : content) }, "Note saved", { silent: true });
+      await act("note.save", { id: note?.id, updatedAt: note?.updatedAt, ...(locked ? lk.sealNote(content) : content) }, "Note saved", { silent: true });
       onClose();
     } finally { setBusy(false); }
   };

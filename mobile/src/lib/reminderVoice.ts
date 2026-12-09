@@ -48,6 +48,7 @@ let pinned: { hash: string; until: number } | null = null;
 // the user's choice: speak titles (default) or plain notifications only; kept in a small file on the phone
 let enabled: boolean | null = null;
 const listeners = new Set<(on: boolean) => void>();
+const activeClips = new Set<() => void>();
 const settingFile = () => new File(Paths.document, "reminder-voice-setting.json");
 /** Whether reminders should speak their title (the user's switch in Reminders → Spoken reminders). */
 export function voiceEnabled() {
@@ -59,6 +60,7 @@ export function voiceEnabled() {
 export function setVoiceEnabled(on: boolean) {
   enabled = on;
   try { settingFile().writeSync(JSON.stringify({ on })); } catch {}
+  if (!on) for (const stop of activeClips) stop();
   listeners.forEach((l) => l(on));
 }
 export function onVoiceSetting(l: (on: boolean) => void) {
@@ -214,9 +216,9 @@ export async function pinTitle(title: string, ms = 30 * 60_000) {
 }
 
 /** Play a saved clip inside the app (app open when the reminder rings, or the in-app check). */
-export function playClip(uri: string) {
+export function playClip(uri: string, onEnd?: () => void) {
   // ringing or on a call: don't talk over it (the reminder still shows as a pop-up and in the notification list)
-  if (callBusy()) return false;
+  if (!voiceEnabled() || callBusy()) return false;
   try {
     if (!new File(uri).exists) return false;
     const player = createAudioPlayer(uri);
@@ -224,14 +226,37 @@ export function playClip(uri: string) {
     const end = () => {
       if (done) return;
       done = true;
+      activeClips.delete(end);
       try { sub.remove(); } catch {}
       try { player.remove(); } catch {}
+      onEnd?.();
     };
     const sub = player.addListener("playbackStatusUpdate", (s) => { if (s.didJustFinish) end(); });
-    player.play();
+    activeClips.add(end);
+    try { player.play(); } catch { end(); return false; }
     setTimeout(end, 30_000);
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Play a title on demand without creating a reminder or notification channel. */
+export async function playTaskTitle(title: string, auth: VoiceAuth) {
+  const text = spokenText(title);
+  if (!text || !auth.token || Platform.OS === "web" || !voiceEnabled() || callBusy()) return false;
+  const hash = await hashOf(text);
+  const saved = new File(clipDir(), `${FILE_PREFIX}${hash}.wav`);
+  const temporary = saved.exists ? undefined : new File(Paths.cache, `todo-title-${Crypto.randomUUID()}.wav`);
+  const file = temporary ?? saved;
+  try {
+    if (temporary && await download(text, temporary, auth)) return false;
+    return await new Promise<boolean>((resolve) => {
+      if (!playClip(file.uri, () => resolve(true))) resolve(false);
+    });
+  } finally {
+    if (temporary?.exists) {
+      try { temporary.delete(); } catch { /* The OS can clear the cache file later. */ }
+    }
   }
 }

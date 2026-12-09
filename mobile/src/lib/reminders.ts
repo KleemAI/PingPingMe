@@ -6,7 +6,7 @@ import type { Broadcast, Task } from "./types";
 import { planTaskNotifications } from "./tasks";
 import { confirm } from "@/components/Confirm";
 import { File } from "expo-file-system";
-import { cancelSnoozes, handleAction, REMINDER_CATEGORY, setupSnooze, snooze, SNOOZE_MINUTES } from "./snooze";
+import { cancelSnoozes, handleAction, REMINDER_CATEGORY, setupSnooze, silenceScheduledSnoozes, snooze, SNOOZE_MINUTES } from "./snooze";
 import { onVoiceSetting, playClip, prepareVoices, pruneVoices, voiceEnabled, voicePausedUntil, type Prepared, type VoiceAuth } from "./reminderVoice";
 
 /**
@@ -111,8 +111,9 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
   // spoken titles: fetched (once) right after the to-do is saved, so ringing only plays a saved file
   // spoken titles switched off → plain notifications (and the saved clips are cleaned away below)
   const prep: Prepared = auth && voiceEnabled() ? await prepareVoices(base.flatMap((p) => (p.speak ? [p.speak] : [])), auth) : { voices: new Map(), keep: new Set(), missing: 0 };
+  if (!voiceEnabled()) await silenceScheduledSnoozes();
   const plan = base.map((p) => {
-    const voice = p.speak ? prep.voices.get(p.speak) : undefined;
+    const voice = p.speak && voiceEnabled() ? prep.voices.get(p.speak) : undefined;
     // ":ac" = rings as an alarm (scheduled before that → rescheduled once)
     return { ...p, voice, key: `${p.key}:${voice?.tag ?? "plain"}:ac` };
   });
