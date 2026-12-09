@@ -291,12 +291,11 @@ export function TodoButton() {
   return <HeaderIcon icon="checkbox-outline" n={n} onPress={() => router.push("/todo")} label={n ? `To-Do, ${n} due` : "To-Do"} />;
 }
 
-/** Header buttons on every main tab: to-do, reminders, light/dark. */
+/** Header buttons on every main tab: to-do and light/dark. */
 export function HeaderActions() {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 2 }}>
       <TodoButton />
-      <RemindersButton />
       <ThemeToggle />
     </View>
   );

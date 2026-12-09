@@ -11,7 +11,7 @@ import { logout, useTeam } from "@/lib/client/store";
 import { DevicesButton } from "./LinkedDevices";
 import { isBlockedConv, overview, relative } from "@/lib/format";
 import { Avatar } from "./ui";
-import { ReminderAlerts, RemindersButton } from "./Reminders";
+import { ReminderAlerts } from "./Reminders";
 import { TodoAlerts, TodoButton } from "./Todo";
 import { StorageMeter } from "./Storage";
 import { AppShellSkeleton } from "./Skeleton";
@@ -134,7 +134,6 @@ export default function TeamShell({ children }: { children: React.ReactNode }) {
           <div className="ml-auto flex items-center gap-1">
             <span className="mr-2 hidden items-center gap-1.5 text-[12px] text-[var(--muted)] sm:flex"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" /> Live</span>
             <TodoButton />
-            <RemindersButton />
             <div className="relative">
               <button onClick={() => setBell((b) => !b)} className="relative rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]" title="Alerts">
                 <Bell size={19} />

@@ -6,7 +6,7 @@ import { ClipboardList, Package, LogOut, Moon, Sun, Store, ArrowLeftRight, Shopp
 import { logout, useReseller } from "@/lib/client/store";
 import { DevicesButton } from "./LinkedDevices";
 import { useDark } from "./TeamShell";
-import { ReminderAlerts, RemindersButton } from "./Reminders";
+import { ReminderAlerts } from "./Reminders";
 import { TodoAlerts, TodoButton } from "./Todo";
 import { PortalShellSkeleton } from "./Skeleton";
 
@@ -47,7 +47,6 @@ export default function PortalShell({ children }: { children: React.ReactNode })
               <option value="available">🟢 Available</option><option value="busy">🟡 Busy</option><option value="unavailable">⚪ Unavailable</option>
             </select>
             <TodoButton />
-            <RemindersButton />
             <button onClick={toggle} title="Theme" aria-label="Toggle theme" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]">{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
             <DevicesButton />
             <button onClick={logout} title="Sign out" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><LogOut size={17} /></button>

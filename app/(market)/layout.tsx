@@ -7,7 +7,7 @@ import { DevicesButton } from "@/components/LinkedDevices";
 import TeamShell, { useDark } from "@/components/TeamShell";
 import CustomerShell from "@/components/CustomerShell";
 import { Avatar } from "@/components/ui";
-import { ReminderAlerts, RemindersButton } from "@/components/Reminders";
+import { ReminderAlerts } from "@/components/Reminders";
 import { TodoAlerts, TodoButton } from "@/components/Todo";
 import { MarketShellSkeleton } from "@/components/Skeleton";
 
@@ -36,7 +36,6 @@ function MarketShell({ children }: { children: React.ReactNode }) {
             <Avatar name={me.name} size={32} />
             <span className="hidden max-w-[160px] truncate text-[13.5px] font-medium sm:inline">{me.name}</span>
             <TodoButton />
-            <RemindersButton />
             <button onClick={toggle} title="Theme" aria-label="Toggle theme" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]">{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
             <DevicesButton />
             <button onClick={logout} title="Sign out" aria-label="Sign out" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><LogOut size={17} /></button>

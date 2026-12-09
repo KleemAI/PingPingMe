@@ -10,7 +10,7 @@ import { usePersonalChats } from "./People";
 import type { CustomerState } from "@/lib/types";
 import { useDark } from "./TeamShell";
 import { Avatar } from "./ui";
-import { ReminderAlerts, RemindersButton } from "./Reminders";
+import { ReminderAlerts } from "./Reminders";
 import { TodoAlerts, TodoButton } from "./Todo";
 import { StorageMeter } from "./Storage";
 import { AppShellSkeleton } from "./Skeleton";
@@ -75,7 +75,6 @@ export default function CustomerShell({ children }: { children: React.ReactNode 
         </div>
         <div className="mt-2 flex items-center gap-1 border-t border-[var(--border)] pt-2">
           <TodoButton label className="px-2 py-1.5" />
-          <RemindersButton label className="px-2 py-1.5" />
           <button onClick={toggle} title="Theme" aria-label="Toggle theme" className="ml-auto rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--hover)]">{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
         </div>
       </div>
