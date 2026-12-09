@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
@@ -133,25 +133,103 @@ export function ChatActions({ chat, ix, folder, onClose }: { chat: MenuChat | nu
 }
 
 /** Pin chat / Add to folder… for a chat's ⋮ sheet (the folder picker opens in its place). */
-export function ChatOptionButtons({ chat }: { chat: ChatRef | null }) {
-  const { act } = useStore();
+export function ChatOptionButtons({ chat, onOpenChat, onViewChats, onViewMembers }: {
+  chat: ChatRef | null; onOpenChat?: () => void; onViewChats?: () => void; onViewMembers?: () => void;
+}) {
+  const { act, toast } = useStore();
+  const { c, tone } = useTheme();
   const ix = useChatPrefs();
   const [picking, setPicking] = useState(false);
+  const [pinLimit, setPinLimit] = useState(false);
+  const [savingPin, setSavingPin] = useState(false);
   if (!chat) return null;
-  if (picking) return <FolderPicker ix={ix} chat={chat} onDone={() => setPicking(false)} />;
+  if (picking && !onOpenChat) return <FolderPicker ix={ix} chat={chat} onDone={() => setPicking(false)} />;
   const pinned = isPinned(ix, chat);
   const inFolders = ix.get(chat)?.folders?.length ?? 0;
+  const pinTitle = pinned ? "Unpin chat" : "Pin chat";
+  const folderTitle = inFolders ? `Folders (${inFolders})…` : "Add to folder…";
+  const togglePin = async () => {
+    if (savingPin) return;
+    setSavingPin(true);
+    setPinLimit(false);
+    try {
+      await act("chat.pin", { ...chat, on: !pinned }, pinned ? "Unpinned" : "Pinned", { silent: !!onOpenChat });
+    } catch (error) {
+      if (!onOpenChat) return;
+      const message = error instanceof Error ? error.message : "Couldn't update the pin";
+      if (!pinned && message.startsWith(`You can pin up to ${MAX_PINNED_CHATS} chats`)) setPinLimit(true);
+      else toast(message, "error");
+    } finally {
+      setSavingPin(false);
+    }
+  };
+  if (!onOpenChat) return (
+    <>
+      <Button variant="outline" icon={pinned ? "pin" : "pin-outline"} title={pinTitle} onPress={togglePin} />
+      <Button variant="outline" icon="folder-open-outline" title={folderTitle} onPress={() => setPicking(true)} />
+    </>
+  );
+  const warning = tone("amber");
   return (
     <>
-      <Button variant="outline" icon={pinned ? "pin-outline" : "pin"} title={pinned ? "Unpin chat" : "Pin chat"}
-        onPress={() => act("chat.pin", { ...chat, on: !pinned }, pinned ? "Unpinned" : "Pinned").catch(() => {})} />
-      <Button variant="outline" icon="folder-open-outline" title={inFolders ? `Folders (${inFolders})…` : "Add to folder…"} onPress={() => setPicking(true)} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
+        <ChatInfoAction label="Message" icon="chatbubble-ellipses-outline" highlighted onPress={onOpenChat} />
+        <ChatInfoAction label={pinned ? "Unpin" : "Pin"} accessibilityLabel={pinTitle}
+          icon={pinned ? "pin" : "pin-outline"} highlighted={pinned} busy={savingPin} onPress={togglePin} />
+        <ChatInfoAction label="Folders" accessibilityLabel={folderTitle}
+          icon="folder-open-outline" highlighted={inFolders > 0} onPress={() => setPicking(true)} />
+        {onViewMembers && <ChatInfoAction label="Members" accessibilityLabel="View members" icon="people-outline" onPress={onViewMembers} />}
+      </View>
+      {pinLimit && !pinned && (
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: c.border, backgroundColor: c.card }}>
+          <View style={{ padding: 6, borderRadius: 10, backgroundColor: warning.bg }}>
+            <Ionicons name="information-circle-outline" size={18} color={warning.fg} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <View accessibilityLiveRegion="polite" style={{ gap: 3 }}>
+              <T size={14} weight="700">Pin limit reached</T>
+              <T size={13} muted>Unpin one of your {MAX_PINNED_CHATS} pinned chats to pin this group.</T>
+            </View>
+            {onViewChats && (
+              <Pressable accessibilityRole="button" onPress={onViewChats}
+                style={({ pressed }) => ({ alignSelf: "flex-start", minHeight: 44, justifyContent: "center", opacity: pressed ? 0.7 : 1 })}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <T size={13} weight="700" color={c.accentStrong}>View chats</T>
+                  <Ionicons name="arrow-forward" size={14} color={c.accentStrong} />
+                </View>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      )}
+      <Sheet open={picking} onClose={() => setPicking(false)} title="Chat folders">
+        {picking && <FolderPicker ix={ix} chat={chat} onDone={() => setPicking(false)} />}
+      </Sheet>
     </>
   );
 }
 
+function ChatInfoAction({ label, accessibilityLabel, icon, highlighted, busy, onPress }: {
+  label: string; accessibilityLabel?: string; icon: IconName; highlighted?: boolean; busy?: boolean; onPress: () => unknown;
+}) {
+  const { c } = useTheme();
+  const foreground = highlighted ? c.accentStrong : c.text;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ disabled: !!busy, busy: !!busy }}
+      disabled={busy} onPress={onPress} style={({ pressed }) => ({
+        flexGrow: 1, flexBasis: "22%", minWidth: 60, alignItems: "center", justifyContent: "center", gap: 6,
+        paddingVertical: 9, paddingHorizontal: 4, minHeight: 68, borderRadius: 15, borderWidth: 1,
+        borderColor: highlighted ? c.accentSoft : c.border,
+        backgroundColor: pressed ? c.card2 : highlighted ? c.accentSoft : c.card,
+      })}>
+      {busy ? <ActivityIndicator size="small" color={foreground} /> : <Ionicons name={icon} size={20} color={foreground} />}
+      <T size={13} weight="600" color={foreground} style={{ textAlign: "center" }}>{label}</T>
+    </Pressable>
+  );
+}
+
 /** Tick the folders a chat is in, or make a new folder for it. */
-function FolderPicker({ ix, chat, onDone }: { ix: PrefIndex; chat: ChatRef; onDone: () => void }) {
+export function FolderPicker({ ix, chat, onDone }: { ix: PrefIndex; chat: ChatRef; onDone: () => void }) {
   const { c } = useTheme();
   const { act } = useStore();
   const saved = ix.get(chat)?.folders ?? [];
@@ -175,7 +253,7 @@ function FolderPicker({ ix, chat, onDone }: { ix: PrefIndex; chat: ChatRef; onDo
           {ix.folders.map((f) => {
             const on = isIn(f.id);
             return (
-              <Pressable key={f.id} onPress={() => { setLocal((l) => ({ ...l, [f.id]: !on })); act("chat.folder", { ...chat, folderId: f.id, on: !on }).catch(() => setLocal((l) => ({ ...l, [f.id]: on }))); }} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+              <Pressable key={f.id} onPress={() => { setLocal((l) => ({ ...l, [f.id]: !on })); return act("chat.folder", { ...chat, folderId: f.id, on: !on }).catch(() => setLocal((l) => ({ ...l, [f.id]: on }))); }} accessibilityRole="checkbox" accessibilityLabel={f.name} accessibilityState={{ checked: on }}
                 style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 6, paddingVertical: 12, borderRadius: 12, backgroundColor: pressed ? c.card2 : "transparent" })}>
                 <Ionicons name={on ? "checkbox" : "square-outline"} size={22} color={on ? c.accent : c.muted} />
                 <T size={16} numberOfLines={1} style={{ flex: 1 }}>{f.name}</T>

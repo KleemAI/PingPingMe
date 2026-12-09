@@ -175,7 +175,7 @@ export function useChatOptions(chat: MenuChat | null) {
 }
 
 /** "Add to folder…": tick the folders this chat is in, or make a new one for it. */
-function FolderPicker({ ix, chat, onClose }: { ix: PrefIndex; chat: MenuChat; onClose: () => void }) {
+export function FolderPicker({ ix, chat, onClose }: { ix: PrefIndex; chat: MenuChat; onClose: () => void }) {
   const { act } = useStore();
   const ref = { kind: chat.kind, id: chat.id };
   const saved = ix.get(ref)?.folders ?? [];

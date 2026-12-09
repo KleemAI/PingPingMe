@@ -17,7 +17,7 @@ const MAX_MS = 5 * 60_000;
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
 /** Authenticated URL + headers for a file (the API checks who may see it). */
-function useFileSource(a: Attachment) {
+export function useFileSource(a: Attachment) {
   const { server, token } = useStore();
   return { uri: `${server.replace(/\/$/, "")}/api/v1/files/${a.id}`, headers: { Authorization: `Bearer ${token ?? ""}` } };
 }

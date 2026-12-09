@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Ban, Check, Crown, Info, Loader2, Lock, LogOut, Megaphone, MessagesSquare, MoreVertical, Pencil, Search, UserMinus, UserPlus, Users, X } from "lucide-react";
+import { ArrowLeft, Ban, Check, Crown, Download, FolderOpen, Heart, Images, Info, Loader2, Lock, LogOut, Megaphone, MessagesSquare, MoreVertical, Pencil, Search, Settings, Trash2, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/lib/client/store";
 import type { Attachment, Community, GroupChat, GroupMember, GroupMembersPage, Message, PeoplePayload, Person, PersonalChat } from "@/lib/types";
@@ -23,10 +23,11 @@ import { useCalls } from "./calls/CallProvider";
 import { callLogText } from "@/lib/client/calls/format";
 import type { CallLog, ScheduledMessage } from "@/lib/types";
 import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
-import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
-import { ALL, arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
+import { ChatMenu, FolderPicker, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
+import { ALL, arrange, isMarkedUnread, MAX_FOLDERS, unreadChats, type ChatRef } from "@/lib/chatList";
 import { BubblesSkeleton, ChatRowsSkeleton, ThreadSkeleton } from "./Skeleton";
 import { typingText, useTyping, useTypingAll } from "@/lib/client/typing";
+import { GroupShared } from "./GroupShared";
 
 /** Scheduled messages of a personal / group chat: the words (opened here if encrypted) and saving a change (sealed again). */
 function scheduledHelpers(e2e: ReturnType<typeof useE2E>, act: ReturnType<typeof useStore>["act"]) {
@@ -850,7 +851,8 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
         }}
       />
       {forwarding && meId && <ForwardDialog msgs={forwarding} meId={meId} onClose={() => setForwarding(null)} />}
-      {info && <GroupInfo group={group} meId={meId} onClose={() => setInfo(false)} onLeft={() => { setInfo(false); onBack(); reload(); }} reload={reload}
+      {info && <GroupInfo group={group} meId={meId} device={e2e.me} onClose={() => setInfo(false)} onLeft={() => { setInfo(false); onBack(); reload(); }} reload={reload}
+        onCreated={async (id) => { setInfo(false); await reload(); onOpenGroup?.(id); }}
         onCommunity={community ? () => { setInfo(false); setShowCommunity(true); } : undefined} />}
       {showCommunity && community && <CommunityInfo community={community} groups={groups} onClose={() => setShowCommunity(false)} reload={reload}
         onOpenGroup={(id) => { setShowCommunity(false); if (id !== group.id) onOpenGroup?.(id); }} />}
@@ -858,15 +860,16 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
   );
 }
 
-export function NewGroup({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+export function NewGroup({ onClose, onCreated, source, meId }: { onClose: () => void; onCreated: (id: string) => void | Promise<void>; source?: GroupChat; meId?: string }) {
   const { act, toast } = useStore();
-  const [name, setName] = useState("");
-  const [picked, setPicked] = useState<Person[]>([]);
+  const [name, setName] = useState(() => source ? source.name.slice(0, 73).trimEnd() + " (copy)" : "");
+  const [picked, setPicked] = useState<Person[]>(() => source?.members.filter((member) => member.id !== meId).slice(0, ADD_BATCH) ?? []);
   const [busy, setBusy] = useState(false);
   return (
-    <Modal open onClose={onClose} title="New group">
+    <Modal open onClose={onClose} title={source ? "Create a similar group" : "New group"}>
       <div className="space-y-3">
         <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Group name" aria-label="Group name" />
+        {source && isLargeGroup(source) && <p className="text-xs text-[var(--muted)]">Available members are preselected. Search to add others.</p>}
         <PeoplePicker picked={picked} setPicked={setPicked} />
         <p className="text-[12px] text-[var(--muted)]">Up to {num(MAX_GROUP)} members. You&apos;ll be the group admin.</p>
         <div className="flex justify-end gap-2">
@@ -876,7 +879,7 @@ export function NewGroup({ onClose, onCreated }: { onClose: () => void; onCreate
             try {
               const r = (await act("group.create", { name: name.trim(), memberIds: picked.map((p) => p.id) }, "Group created")) as { id: string; notAdded?: string[] };
               if (r.notAdded?.length) toast(`${r.notAdded.join(", ")} can't be added`, "error");
-              onCreated(r.id);
+              await onCreated(r.id);
             } catch { /* toast */ } finally { setBusy(false); }
           }}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />} Create group ({picked.length + 1})</Button>
         </div>
@@ -920,12 +923,41 @@ function useGroupMembers(groupId: string | null, tick: number) {
   return { q, setQ, members, next, loading, more };
 }
 
-function GroupInfo({ group, meId, onClose, onLeft, reload, onCommunity }: { group: GroupChat; meId?: string; onClose: () => void; onLeft: () => void; reload: () => Promise<void>; onCommunity?: () => void }) {
+function downloadGroupChat(group: GroupChat, device: MyDevice | null) {
+  const now = Date.now();
+  const entries = group.messages.flatMap((message) => {
+    if (message.deleted || message.viewOnce || (message.expiresAt && message.expiresAt <= now)) return [];
+    const body = message.e2e ? openMessage(message.id, message.e2e, device) : null;
+    if (message.e2e && !body) return [];
+    const files = message.e2e ? filesOf(body, message.attachments) : message.attachments;
+    const text = [body?.text ?? message.text, ...files.map((file) => `[Attachment: ${file.name}]`)].filter(Boolean).join("\n");
+    return text ? [`[${new Date(message.createdAt).toLocaleString()}] ${message.authorName}: ${text}`] : [];
+  });
+  if (!entries.length) return false;
+  const url = URL.createObjectURL(new Blob([[group.name, ...entries].join("\n\n") + "\n"], { type: "text/plain" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = (group.name.replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 60) || "Group chat") + ".txt";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
+}
+
+function GroupInfo({ group, meId, device, onClose, onLeft, reload, onCommunity, onCreated }: { group: GroupChat; meId?: string; device: MyDevice | null; onClose: () => void; onLeft: () => void; reload: () => Promise<void>; onCommunity?: () => void; onCreated: (id: string) => Promise<void> }) {
   const { act, toast } = useStore();
   const [name, setName] = useState(group.name);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<Person[]>([]);
+  const [screen, setScreen] = useState<"info" | "settings" | "folders" | "copy" | "shared">("info");
+  const [savingFavourite, setSavingFavourite] = useState(false);
+  const prefs = useChatPrefs();
+  const chat = { kind: "group" as const, id: group.id, name: group.name, unread: group.unread };
+  const favourites = prefs.folders.find((folder) => /^(favourites|favorites)$/i.test(folder.name.trim()));
+  const isFavourite = !!favourites && !!prefs.get(chat)?.folders?.includes(favourites.id);
+  const noFavouriteSlot = !favourites && prefs.folders.length >= MAX_FOLDERS;
   const large = isLargeGroup(group);
   const count = memberCountOf(group);
   const [tick, setTick] = useState(0); // refetch the member page after an admin action
@@ -938,6 +970,39 @@ function GroupInfo({ group, meId, onClose, onLeft, reload, onCommunity }: { grou
     .then(reload).then(() => setTick((n) => n + 1)).catch(() => {});
   const page = useGroupMembers(large ? group.id : null, tick);
   const members = large ? page.members ?? group.members : group.members;
+  const leave = async () => {
+    if (await ask({ title: `Leave "${group.name}"?`, ok: "Leave", danger: true })) {
+      await act("group.leave", { groupId: group.id }, "You left the group").then(onLeft).catch(() => {});
+    }
+  };
+  if (screen === "copy") return <NewGroup source={group} meId={meId} onClose={() => setScreen("settings")} onCreated={onCreated} />;
+  if (screen === "folders") return <FolderPicker ix={prefs} chat={chat} onClose={() => setScreen("settings")} />;
+  if (screen === "shared") return <GroupShared group={group} device={device} recentOnly={large} onClose={() => setScreen("info")} />;
+  if (screen === "settings") return (
+    <Modal open onClose={() => setScreen("info")} title="Group settings">
+      <div className="grid gap-2">
+        <Button variant="outline" onClick={() => setScreen("copy")}><Users size={16} /> Create a similar group</Button>
+        <Button variant="outline" disabled={savingFavourite || noFavouriteSlot} onClick={async () => {
+          setSavingFavourite(true);
+          try {
+            const id = favourites?.id ?? (await act("folder.save", { name: "Favourites" }) as string);
+            await act("chat.folder", { kind: chat.kind, id: chat.id, folderId: id, on: !isFavourite }, isFavourite ? "Removed from Favourites" : "Added to Favourites");
+          } catch { /* toast shown */ } finally { setSavingFavourite(false); }
+        }}><Heart size={16} fill={isFavourite ? "currentColor" : "none"} /> {isFavourite ? "Remove from Favourites" : "Add to Favourites"}</Button>
+        {noFavouriteSlot && <p className="text-xs text-[var(--muted)]">Free a folder slot to create Favourites.</p>}
+        <Button variant="outline" onClick={() => setScreen("folders")}><FolderOpen size={16} /> Add to list</Button>
+        <Button variant="outline" onClick={() => {
+          if (!downloadGroupChat(group, device)) toast("There are no readable messages to export.", "error");
+        }}><Download size={16} /> Export chat</Button>
+        <p className="text-xs text-[var(--muted)]">{large ? "Export includes recent messages. " : ""}Attachments are listed by name.</p>
+        <Button variant="outline" onClick={async () => {
+          if (!await ask({ title: `Clear the history for ${group.name}?`, message: "Other members keep their messages. You'll stay in the group.", ok: "Clear history", danger: true })) return;
+          await act("chat.clear", { kind: chat.kind, id: chat.id }, "History cleared").then(reload).catch(() => {});
+        }}><Trash2 size={16} /> Clear chat</Button>
+        <Button variant="danger" onClick={leave}><LogOut size={16} /> Leave group</Button>
+      </div>
+    </Modal>
+  );
   return (
     <Modal open onClose={onClose} title="Group info">
       <div className="space-y-4">
@@ -962,6 +1027,8 @@ function GroupInfo({ group, meId, onClose, onLeft, reload, onCommunity }: { grou
             {onCommunity && <span className="ml-auto text-[12px] text-[var(--accent)]">View</span>}
           </button>
         )}
+
+        <Button variant="outline" className="w-full" onClick={() => setScreen("shared")}><Images size={16} /> Media, links and docs</Button>
 
         {group.admin && (adding ? (
           <div className="rounded-[20px] border border-[var(--border)] bg-[var(--panel)] p-3">
@@ -1006,7 +1073,7 @@ function GroupInfo({ group, meId, onClose, onLeft, reload, onCommunity }: { grou
         </ul>
 
         <div className="flex justify-between">
-          <Button variant="danger" size="sm" onClick={async () => { if (await ask({ title: `Leave "${group.name}"?`, ok: "Leave", danger: true })) act("group.leave", { groupId: group.id }, "You left the group").then(onLeft).catch(() => {}); }}><LogOut size={14} /> Leave group</Button>
+          <Button variant="outline" size="sm" onClick={() => setScreen("settings")}><Settings size={14} /> Group settings</Button>
           <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
         </div>
       </div>
