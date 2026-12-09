@@ -10,6 +10,7 @@ type CallNotifyNative = {
   takePendingAction(): CallAction | null;
   clearLockScreen(): void;
   canFullScreen(): boolean;
+  checkFullScreenSetup?(): "ready" | "required";
   openFullScreenSettings(): boolean;
   addListener(event: "onCallAction", fn: () => void): { remove(): void };
 };

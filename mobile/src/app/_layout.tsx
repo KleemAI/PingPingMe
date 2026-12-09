@@ -13,6 +13,7 @@ import { BusyBar } from "@/components/BusyBar";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
 import { CallProvider } from "@/components/calls/CallProvider";
 import { IncomingCall } from "@/components/calls/IncomingCall";
+import { FullScreenCallGate } from "@/components/calls/FullScreenCallPermission";
 
 function Root() {
   const { c, dark } = useTheme();
@@ -77,9 +78,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <StoreProvider>
-          <Root />
-        </StoreProvider>
+        <FullScreenCallGate>
+          <StoreProvider>
+            <Root />
+          </StoreProvider>
+        </FullScreenCallGate>
       </ThemeProvider>
     </SafeAreaProvider>
   );

@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
 
 class CallNotifyModule : Module() {
   private val ctx get() = requireNotNull(appContext.reactContext).applicationContext
@@ -57,6 +58,33 @@ class CallNotifyModule : Module() {
     /** Android 14+: may the app open full screen for a call on a locked phone? */
     Function("canFullScreen") {
       CallNotifier.canFullScreen(ctx)
+    }
+
+    Function("checkFullScreenSetup") {
+      val context = ctx
+      // Keep the decision across updates, without restoring it after a reinstall.
+      val completed = File(context.noBackupFilesDir, "full-screen-call-setup-completed")
+      val pending = File(context.noBackupFilesDir, "full-screen-call-setup-pending")
+      when {
+        completed.exists() -> "ready"
+        CallNotifier.canFullScreen(context) -> {
+          completed.createNewFile()
+          pending.delete()
+          "ready"
+        }
+        pending.exists() -> "required"
+        else -> {
+          @Suppress("DEPRECATION")
+          val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+          if (installed.lastUpdateTime > installed.firstInstallTime) {
+            completed.createNewFile()
+            "ready"
+          } else {
+            pending.createNewFile()
+            "required"
+          }
+        }
+      }
     }
 
     Function("openFullScreenSettings") {

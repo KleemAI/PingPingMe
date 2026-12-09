@@ -123,20 +123,6 @@ async function noticeOff() {
   ]);
 }
 
-/** Android 14+ can stop apps opening full screen: then a call on a locked phone is only a notification. Asked once. */
-async function fullScreenOff() {
-  try {
-    if (!CallNotify || CallNotify.canFullScreen()) return;
-    const ASKED = "bm_fullscreen_asked";
-    if (await storage.get(ASKED).catch(() => null)) return;
-    await storage.set(ASKED, "1").catch(() => {});
-    Alert.alert("Show calls full screen", "Allow full screen notifications so incoming calls show on a locked phone, like a phone call.", [
-      { text: "Not now", style: "cancel" },
-      { text: "Allow", onPress: () => { CallNotify?.openFullScreenSettings(); } },
-    ]);
-  } catch { /* older build */ }
-}
-
 /** Register this phone for push after sign-in, and open the right chat when a notification is tapped. */
 export function usePushNotifications() {
   const { token, state, api, server, ready: storeReady } = useStore();
@@ -183,7 +169,6 @@ export function usePushNotifications() {
       const allowed = await notificationsAllowed("once").catch(() => false);
       if (cancelled) return;
       if (!allowed) void noticeOff();
-      else void fullScreenOff();
       void register();
     })();
     const app = AppState.addEventListener("change", (s) => { if (s === "active" && !done) void register(); });
