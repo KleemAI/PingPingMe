@@ -9,9 +9,9 @@ import { canChat } from "./people.service";
 
 export const CHAT_KINDS = ["pm", "group", "conv"] as const;
 /** pinned chats per person  */
-export const MAX_PINNED_CHATS = 50;
+export const MAX_PINNED_CHATS = 15;
 /** folders per person, folder name length, chats per folder */
-export const MAX_FOLDERS = 10;
+export const MAX_FOLDERS = 50;
 export const FOLDER_NAME_MAX = 24;
 export const MAX_FOLDER_CHATS = 200;
 

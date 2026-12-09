@@ -16,7 +16,8 @@ const client = (token) => {
 };
 const login = async (email, password = "demo123") => client((await (await fetch(`${API}/auth/login`, { method: "POST", headers: J, body: JSON.stringify({ email, password }) })).json()).accessToken);
 const ok = (r) => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.result; };
-const prefs = async (c) => (await c.get("/state")).chatPrefs;
+const state = async (c) => (await c.get("/state")).state;
+const prefs = async (c) => (await state(c)).chatPrefs;
 const pref = async (c, kind, id) => (await prefs(c)).chats.find((x) => x.kind === kind && x.id === id);
 
 let rahul, rixit, rixitId, nisha, kiran, pmId, gid, convId;
@@ -33,13 +34,13 @@ test("setup", async () => {
   kiran = await login("kiran@techhub.in");
   pmId = ok(await rahul.act("pm.send", { userId: rixitId, text: "hello" }));
   gid = ok(await rahul.act("group.create", { name: "Folders", memberIds: [rixitId] })).id;
-  convId = (await nisha.get("/state")).db.conversations[0].id;
+  convId = (await state(nisha)).db.conversations[0].id;
 });
 
 test("everyone who chats gets their own (empty) chat list settings; resellers get none", async () => {
   assert.deepEqual(await prefs(rahul), { folders: [], chats: [] });
   assert.deepEqual(await prefs(nisha), { folders: [], chats: [] });
-  assert.equal((await kiran.get("/state")).chatPrefs, undefined);
+  assert.equal(await prefs(kiran), undefined);
   assert.equal((await kiran.act("folder.save", { name: "Work" })).status, 403, "resellers have no chat list here");
 });
 
@@ -60,23 +61,26 @@ test("pin: only your own chats, newest pin first, unpin; nobody else sees it", a
   ok(await nisha.act("chat.pin", { kind: "conv", id: convId, on: false }));
 });
 
-test("pin: at most 50 chats", async () => {
-  const ids = (await nisha.get("/state")).db.conversations.map((c) => c.id);
-  // the demo has fewer than 50 conversations: fill up with groups
-  const extra = [];
-  while (ids.length + extra.length < 51) extra.push(ok(await nisha.act("group.create", { name: `Pin ${extra.length}`, memberIds: [rixitId] })).id);
-  const chats = [...ids.map((id) => ({ kind: "conv", id })), ...extra.map((id) => ({ kind: "group", id }))];
-  for (const c of chats.slice(0, 50)) ok(await nisha.act("chat.pin", { ...c, on: true }));
-  const r = await nisha.act("chat.pin", { ...chats[50], on: true });
-  assert.equal(r.status, 409, "the 51st");
-  assert.match(r.body.error, /50/);
+test("pin: at most 15 chats", async () => {
+  const limit = 15;
+  const groupId = ok(await nisha.act("group.create", { name: "Pin limit", memberIds: [rixitId] })).id;
+  const conversations = (await state(nisha)).db.conversations.slice(0, limit);
+  const chats = [{ kind: "group", id: groupId }, ...conversations.map(({ id }) => ({ kind: "conv", id }))];
+  while (chats.length <= limit) {
+    const id = ok(await nisha.act("group.create", { name: `Pin ${chats.length}`, memberIds: [rixitId] })).id;
+    chats.push({ kind: "group", id });
+  }
+  for (const c of chats.slice(0, limit)) ok(await nisha.act("chat.pin", { ...c, on: true }));
+  const r = await nisha.act("chat.pin", { ...chats[limit], on: true });
+  assert.equal(r.status, 409, "the 16th");
+  assert.match(r.body.error, /15/);
   // a pinned group you left no longer counts
-  ok(await nisha.act("group.leave", { groupId: extra[0] }));
-  ok(await nisha.act("chat.pin", { ...chats[50], on: true }));
+  ok(await nisha.act("group.leave", { groupId }));
+  ok(await nisha.act("chat.pin", { ...chats[limit], on: true }));
   for (const c of chats.slice(1)) ok(await nisha.act("chat.pin", { ...c, on: false }));
 });
 
-test("folders: name 1–24 characters, no doubles, at most 10; rename; only yours", async () => {
+test("folders: name 1–24 characters, no doubles, at most 50; rename; only yours", async () => {
   assert.equal((await rahul.act("folder.save", { name: "" })).status, 400, "empty");
   assert.equal((await rahul.act("folder.save", { name: "x".repeat(25) })).status, 400, "too long");
   assert.equal((await rahul.act("folder.save", { name: "All" })).status, 400, "All is the built-in tab");
@@ -86,8 +90,8 @@ test("folders: name 1–24 characters, no doubles, at most 10; rename; only your
   assert.deepEqual((await prefs(rahul)).folders, [{ id: work, name: "Office" }]);
   assert.equal((await rixit.act("folder.save", { id: work, name: "Mine" })).status, 404, "someone else's folder");
   assert.equal((await rixit.act("folder.delete", { id: work })).status, 404);
-  for (let i = 2; i <= 10; i++) ok(await rahul.act("folder.save", { name: `F${i}` }));
-  assert.equal((await rahul.act("folder.save", { name: "Eleven" })).status, 409, "at most 10");
+  for (let i = 2; i <= 50; i++) ok(await rahul.act("folder.save", { name: `F${i}` }));
+  assert.equal((await rahul.act("folder.save", { name: "F51" })).status, 409, "at most 50");
   for (const f of (await prefs(rahul)).folders.filter((f) => f.id !== work)) ok(await rahul.act("folder.delete", { id: f.id }));
   assert.equal((await prefs(rixit)).folders.length, 0);
 });

@@ -2,8 +2,8 @@
 import type { ChatFolder, ChatKind, ChatPref, ChatPrefs } from "./types";
 
 /** The server's limits (backend/src/people/chat-prefs.service.ts). */
-export const MAX_PINNED_CHATS = 50;
-export const MAX_FOLDERS = 10;
+export const MAX_PINNED_CHATS = 15;
+export const MAX_FOLDERS = 50;
 export const FOLDER_NAME_MAX = 24;
 
 export type ChatRef = { kind: ChatKind; id: string };
