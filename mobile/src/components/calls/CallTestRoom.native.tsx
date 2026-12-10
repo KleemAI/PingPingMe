@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { PermissionsAndroid, Platform, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import {
-  AudioSession, LiveKitRoom, VideoTrack, isTrackReference, useConnectionState, useLocalParticipant, useParticipants, useTracks,
-} from "@livekit/react-native";
+import { requireLiveKit } from "@/lib/calls/globals.native";
 import { Track } from "livekit-client";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
@@ -19,6 +17,7 @@ type Join = { url: string; token: string; room: string; identity: string };
  * Proves LiveKit works on this app build before the real calls (ringing, chat buttons…) are built.
  */
 export function CallTestRoom() {
+  const { AudioSession, LiveKitRoom } = requireLiveKit();
   const { c } = useTheme();
   const { server, token } = useStore();
   const [join, setJoin] = useState<Join | null>(null);
@@ -79,6 +78,7 @@ export function CallTestRoom() {
 }
 
 function InCall({ onLeave, err, url, loud }: { onLeave: () => void; err: string; url: string; loud: boolean }) {
+  const { AudioSession, VideoTrack, isTrackReference, useConnectionState, useLocalParticipant, useParticipants, useTracks } = requireLiveKit();
   const { c } = useTheme();
   const state = useConnectionState();
   const people = useParticipants();

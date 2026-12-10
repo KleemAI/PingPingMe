@@ -7,7 +7,10 @@ import { NativeModules } from "react-native";
  */
 export const callsAvailable = NativeModules.LKRNWebRTCModule != null;
 
-if (callsAvailable) {
+export function requireLiveKit(): typeof import("@livekit/react-native") {
+  if (!callsAvailable) throw new Error("Calls require a build with WebRTC support.");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require("@livekit/react-native").registerGlobals();
+  return require("@livekit/react-native");
 }
+
+if (callsAvailable) requireLiveKit().registerGlobals();

@@ -3,10 +3,8 @@ import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAudioPlayer } from "expo-audio";
-import {
-  AndroidAudioTypePresets, AudioSession, LiveKitRoom, VideoTrack, isTrackReference, useConnectionState, useLocalParticipant, useRemoteParticipants,
-  useSpeakingParticipants, useTracks, type TrackReferenceOrPlaceholder,
-} from "@livekit/react-native";
+import type { TrackReferenceOrPlaceholder } from "@livekit/react-native";
+import { requireLiveKit } from "@/lib/calls/globals.native";
 import { ConnectionState, DisconnectReason, Track, type AudioCaptureOptions, type LocalVideoTrack, type Participant } from "livekit-client";
 import { callDuration } from "@/lib/calls/format";
 import { setCallScreenOpen } from "@/lib/calls/events";
@@ -53,6 +51,7 @@ export const MIC: AudioCaptureOptions = { echoCancellation: true, noiseSuppressi
  * the earpiece). iOS keeps LiveKit's automatic audio session (set up by registerGlobals), so nothing to set there.
  */
 export async function startCallAudio(loud: boolean) {
+  const { AndroidAudioTypePresets, AudioSession } = requireLiveKit();
   if (Platform.OS === "android") {
     await AudioSession.configureAudio({
       android: {
@@ -69,6 +68,7 @@ export async function startCallAudio(loud: boolean) {
  * Starts the phone's call audio mode, connects to the call's room and shows voice or video layouts with the controls.
  */
 export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, onRejoin, onRoomClosed }: Props) {
+  const { AudioSession, LiveKitRoom } = requireLiveKit();
   const [audioReady, setAudioReady] = useState(false);
   const gone = useRef(false);
   const retries = useRef(0);
@@ -128,6 +128,7 @@ const userOf = (p: Participant) => p.identity.split(":")[0];
 function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
   call: CallView; media: CurrentCall["media"]; meId?: string; canEndForAll: boolean; onHangUp: () => void; onEndForAll: () => void;
 }) {
+  const { AudioSession, VideoTrack, isTrackReference, useConnectionState, useLocalParticipant, useRemoteParticipants, useSpeakingParticipants, useTracks } = requireLiveKit();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const conn = useConnectionState();
