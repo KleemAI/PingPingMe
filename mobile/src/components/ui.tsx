@@ -128,7 +128,7 @@ export function Select<V extends string>({ label, value, options, onChange, disa
   );
 }
 
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
+export function Sheet({ open, onClose, title, headerContent, children }: { open: boolean; onClose: () => void; title: string; headerContent?: React.ReactNode; children: React.ReactNode }) {
   const { c } = useTheme();
   const g = useGlass();
   const insets = useSafeAreaInsets();
@@ -142,6 +142,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
             <T weight="700" size={17} style={{ flex: 1 }}>{title}</T>
             <Pressable onPress={onClose} hitSlop={10}><Ionicons name="close" size={22} color={c.muted} /></Pressable>
           </View>
+          {headerContent && <View style={{ paddingHorizontal: 18, paddingBottom: 10 }}>{headerContent}</View>}
           <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12, gap: 12 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
         </View>
       </KeyboardAvoidingView>

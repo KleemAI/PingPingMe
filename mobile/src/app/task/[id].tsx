@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Keyboard, Platform, Pressable, ScrollView, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
@@ -14,6 +14,8 @@ import { htmlToText, noteDraft, plainToHtml } from "@/lib/noteDraft";
 import { confirm, notice } from "@/components/Confirm";
 import { useTodoLock } from "@/lib/useTodoLock";
 import { TodoUnlock } from "@/components/TodoUnlock";
+import { TodoRingtonePicker } from "@/components/TodoRingtonePicker";
+import { getTaskRingtones, getTodoRingtone, setTaskRingtone, TODO_RINGTONES, todoRingtoneScope, type TodoRingtone } from "@/lib/todoRingtone";
 
 const Label = ({ children }: { children: React.ReactNode }) => { const { c } = useTheme(); return <T weight="700" size={15} color={c.accentStrong}>{children}</T>; };
 
@@ -21,7 +23,8 @@ const Label = ({ children }: { children: React.ReactNode }) => { const { c } = u
 export default function TaskEdit() {
   const { id, list, inList, view } = useLocalSearchParams<{ id: string; list?: string; inList?: string; view?: "note" | "task" }>();
   const { c } = useTheme();
-  const { state, act } = useStore();
+  const { state, act, server, toast } = useStore();
+  const ringtoneScope = todoRingtoneScope(server, state?.me.id);
   const lk = useTodoLock();
   const existing = id !== "new" ? lk.tasks.find((t) => t.id === id) : undefined;
   const lists = lk.lists.filter((l) => !l.secret || l.id === existing?.listId);
@@ -37,6 +40,8 @@ export default function TaskEdit() {
     audience: existing?.audience ?? ("me" as "me" | "everyone"),
   }));
   const [newList, setNewList] = useState<string | null>(null);
+  const [pickRingtone, setPickRingtone] = useState(false);
+  const [ringtone, setRingtone] = useState<TodoRingtone | null>(() => (Platform.OS === "web" || id === "new" ? null : getTaskRingtones(ringtoneScope)[id] ?? null));
   const [custom, setCustom] = useState(false);
   const [gate, setGate] = useState(false); // the password sheet, before saving a locked to-do
   const [to, setTo] = useState<string[]>(() => (state ? [state.me.id] : [])); // assign to (new tasks): me and/or others
@@ -65,6 +70,8 @@ export default function TaskEdit() {
   const toggleTo = (uid: string) => setTo((x) => (x.includes(uid) ? x.filter((y) => y !== uid) : [...x, uid]));
   const readOnly = !!existing && existing.ownerId !== state.me.id && state.me.role !== "admin";
   const noteView = view === "note" && !!existing;
+  const canPickRingtone = Platform.OS !== "web" && !noteView && forMe;
+  const defaultRingtone = canPickRingtone ? getTodoRingtone() : undefined;
   const titleLabel = noteView ? "Note title" : "Task title";
   const noteLabel = noteView ? "Note" : "Task details";
   const notification = !f.dueDate
@@ -85,18 +92,29 @@ export default function TaskEdit() {
     if ((lockThis || (listId && lists.find((l) => l.id === listId)?.secret)) && !lk.isUnlocked()) { setGate(true); return; }
     let enc: string | null;
     try { enc = lk.sealFor(listId, { title, note: htmlToText(f.noteHtml).slice(0, 2000), noteHtml: f.noteHtml }, lockThis); } catch { return notice("Locked", "Unlock with your Notes password first, then save again.", "lock-closed-outline"); }
-    await act("task.save", {
+    const result = await act("task.save", {
       ...(giving ? { assignees: to } : {}),
       id: existing?.id, ...(enc ? { enc } : { title, noteHtml: f.noteHtml }), dueDate: f.dueDate ?? undefined, dueTime: f.dueDate ? f.dueTime ?? undefined : undefined,
       repeat: f.dueDate ? f.repeat : "none", repeatEvery: Number(f.repeatEvery) || 1, repeatUnit: f.repeatUnit,
       listId, audience: f.audience, tzOffset: noteView ? existing?.tzOffset ?? tz() : tz(),
     }, noteView ? "Note saved" : existing ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} — it starts once they accept` : "Task added");
+    // A group assignment returns the creator's own copy first when they included themselves.
+    const taskId = existing?.id ?? (Array.isArray(result) ? result[0] : result);
+    if (canPickRingtone && typeof taskId === "string") {
+      try { setTaskRingtone(ringtoneScope, taskId, ringtone); } catch { toast("Task saved, but its ringtone couldn’t be saved on this phone.", "error"); }
+    }
     router.back();
   };
   const remove = () => {
     if (!existing) return;
     // straight back to the to-do list (not to the note or an empty "New Task" form)
-    const go = async () => { await act("task.delete", { id: existing.id }, noteView ? "Note deleted" : "Task deleted"); router.dismissTo("/todo"); };
+    const go = async () => {
+      await act("task.delete", { id: existing.id }, noteView ? "Note deleted" : "Task deleted");
+      if (Platform.OS !== "web") {
+        try { setTaskRingtone(ringtoneScope, existing.id, null); } catch { /* The task has already been deleted. */ }
+      }
+      router.dismissTo("/todo");
+    };
     const title = noteView ? "Delete this note?" : "Delete this task?";
     const message = noteView ? "This also deletes the task and its reminders." : existing.audience === "everyone" ? "It will be removed for everyone." : "The task and its note will be deleted.";
     confirm({ title, message, ok: "Delete", danger: true })
@@ -120,7 +138,7 @@ export default function TaskEdit() {
           </Pressable>
         ),
       }} />
-      <ScrollPad>
+      <ScrollPad keyboardShouldPersistTaps="handled">
         <View style={{ gap: 6 }}>
           <Input label={titleLabel} accessibilityLabel={titleLabel} value={f.title} onChangeText={(title) => set("title", title)} maxLength={200} editable={!readOnly} autoFocus={!existing} style={{ minHeight: 47, fontWeight: "600" }} />
           {(noteView || !!(existing?.note || existing?.noteHtml)) && <Pressable onPress={() => { noteDraft.open({ html: f.noteHtml, readOnly, title: noteLabel }); router.push("/task/note"); }}
@@ -157,6 +175,14 @@ export default function TaskEdit() {
             <T size={13.5} color={c.accentStrong} style={{ textDecorationLine: "underline" }}>Notification</T>
             <T size={14} muted={!f.dueDate}>{notification}</T>
           </View>
+          {canPickRingtone && <Pressable onPress={() => { Keyboard.dismiss(); setPickRingtone(true); }} accessibilityRole="button"
+            accessibilityLabel={`Task ringtone: ${ringtone ? TODO_RINGTONES[ringtone].label : "To-Do default"}`}
+            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, padding: 12, marginTop: 6, minHeight: 48, borderWidth: 1, borderRadius: 12, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card })}>
+            <Ionicons name="musical-note-outline" size={18} color={c.accentStrong} />
+            <View style={{ flex: 1 }}><T weight="600">Task ringtone</T><T muted size={12}>Used for timed reminders on this phone</T></View>
+            <T muted size={13}>{ringtone ? TODO_RINGTONES[ringtone].label : "To-Do default"}</T>
+            <Ionicons name="chevron-forward" size={16} color={c.muted} />
+          </Pressable>}
         </View>
 
         {f.dueDate && (
@@ -221,6 +247,14 @@ export default function TaskEdit() {
         {existing && !readOnly && <Button variant="ghost" icon="trash-outline" title="Delete task" onPress={remove} />}
         </>)}
       </ScrollPad>
+
+      {canPickRingtone && <TodoRingtonePicker open={pickRingtone} onClose={() => setPickRingtone(false)} value={ringtone} defaultRingtone={defaultRingtone} onChange={(value) => {
+        if (readOnly && existing) {
+          try { setTaskRingtone(ringtoneScope, existing.id, value); } catch { toast("Couldn’t save the ringtone. Try again shortly.", "error"); return; }
+        }
+        setRingtone(value);
+        setPickRingtone(false);
+      }} />}
 
       <Sheet open={picking} onClose={() => setPicking(false)} title="Assign to">
         <SearchBar value={who} onChange={setWho} placeholder="Search people" />

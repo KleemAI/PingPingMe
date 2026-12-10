@@ -2,22 +2,22 @@ import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import { File, Paths } from "expo-file-system";
 import * as Notifications from "expo-notifications";
-import { voiceEnabled } from "./reminderVoice";
+import { voiceEnabled, type Voice } from "./reminderVoice";
 
 // app builds made before snooze have no task manager: loading it there would crash, so only when it's there
 const TaskManager: typeof import("expo-task-manager") | null =
   Platform.OS !== "web" && requireOptionalNativeModule("ExpoTaskManager") ? require("expo-task-manager") : null;
 
 /**
- * Snooze for to-do / reminder notifications, like an alarm: the notification has a "Snooze 10 min" button, and
- * tapping it rings the same reminder (same spoken title) again 10 minutes later.
+ * The reminder notification can ring again using the same sound after the configured delay.
  *  • Android, new app build: the tap is handled by a background task, without opening the app.
  *  • iOS, and Android builds without the task: the tap opens the app, which snoozes it.
  * One tap can reach us twice (background task + app listener, or again when the app opens), so each tap is handled once.
  */
 
 export const REMINDER_CATEGORY = "reminder";
-export const SNOOZE_MINUTES = 10;
+const SNOOZE_MINUTES = 20;
+export const REMIND_AGAIN_LABEL = `Remind me in ${SNOOZE_MINUTES} min`;
 const SNOOZE = "snooze";
 const DONE = "done";
 const TASK = "reminder-notification-actions";
@@ -40,7 +40,7 @@ function originOf(n: Notifications.Notification, d: Data) {
   return String(d.planId ?? d.snoozeOf ?? d.broadcastId ?? n.request.identifier.replace(/^snooze-/, ""));
 }
 
-/** Ring this notification again in 10 minutes (calling twice for the same one keeps a single snooze). */
+/** Ring this notification again after the delay. Repeated taps keep a single snooze. */
 export async function snooze(n: Notifications.Notification) {
   const c = n.request.content;
   const d: Data = { ...dataOf(c) };
@@ -53,7 +53,7 @@ export async function snooze(n: Notifications.Notification) {
 
 async function scheduleSnooze(request: Notifications.NotificationRequest, d: Data, of: string, at: number, speak: boolean) {
   const c = request.content;
-  if (!speak) {
+  if (!speak && !d.ringtoneOnly) {
     delete d.voiceUri;
     delete d.iosSound;
     d.channelId = "reminders";
@@ -73,20 +73,38 @@ async function scheduleSnooze(request: Notifications.NotificationRequest, d: Dat
   });
 }
 
-/** Replace already snoozed spoken alarms with the default sound at the same time. */
-export async function silenceScheduledSnoozes() {
-  for (const request of await Notifications.getAllScheduledNotificationsAsync().catch(() => [])) {
+export function taskReminderSoundKey(d: Data) {
+  if (d.kind !== "task") return {};
+  return {
+    taskId: typeof d.taskId === "string" ? d.taskId : String(d.snoozeOf ?? "").match(/^task-(.+)-\d{4}-\d{2}-\d{2}$/u)?.[1],
+    title: typeof d.taskTitle === "string" ? d.taskTitle : String(d.title ?? "").replace(/^(?:✅ Task|⏰ Reminder): /u, ""),
+  };
+}
+
+/** Keep the snooze time while applying the current sound preferences. */
+export async function updateScheduledSnoozes(requests: Notifications.NotificationRequest[], getSound: (taskId?: string, title?: string) => {
+  sound: Voice | undefined; ringtoneOnly: boolean;
+}, speak: boolean) {
+  for (const request of requests) {
     const d = { ...dataOf(request.content) };
-    if (!d.voiceUri) continue;
-    if (request.identifier === "voice-test") {
+    if (!speak && request.identifier === "voice-test") {
       await Notifications.cancelScheduledNotificationAsync(request.identifier).catch(() => {});
       continue;
     }
     if (typeof d.snoozeOf !== "string") continue;
+    if (d.kind === "task" || d.kind === "day") {
+      const { taskId, title } = taskReminderSoundKey(d);
+      const { sound, ringtoneOnly } = getSound(taskId, title);
+      if (d.voiceUri === sound?.file && d.channelId === (sound?.channelId ?? "reminders")) continue;
+      d.voiceUri = sound?.file ?? null;
+      d.iosSound = sound?.sound ?? null;
+      d.channelId = sound?.channelId ?? "reminders";
+      d.ringtoneOnly = ringtoneOnly;
+    } else if (speak || !d.voiceUri) continue;
     const trigger = request.trigger as { type?: string; value?: number } | null;
     const at = typeof d.snoozeAt === "number" ? d.snoozeAt : trigger?.type === "date" ? trigger.value : undefined;
     if (typeof at === "number" && at > Date.now()) {
-      await scheduleSnooze(request, d, d.snoozeOf, at, false).catch(() => {});
+      await scheduleSnooze(request, d, d.snoozeOf, at, speak).catch(() => {});
     }
   }
 }
@@ -122,13 +140,13 @@ if (TaskManager) {
 }
 
 let ready = false;
-/** The "Snooze 10 min" / "OK" buttons and the background handler. Safe to call often. */
+/** Register the reminder buttons and their background handler. Safe to call often. */
 export async function setupSnooze() {
   if (ready || Platform.OS === "web") return;
   ready = true;
   // without a background handler the tap must open the app, or it would be lost while the app is closed
   await Notifications.setNotificationCategoryAsync(REMINDER_CATEGORY, [
-    { identifier: SNOOZE, buttonTitle: `Snooze ${SNOOZE_MINUTES} min`, options: { opensAppToForeground: !inBackground } },
+    { identifier: SNOOZE, buttonTitle: REMIND_AGAIN_LABEL, options: { opensAppToForeground: !inBackground } },
     { identifier: DONE, buttonTitle: "OK", options: { opensAppToForeground: false } },
   ]).catch(() => {});
   if (inBackground) await Notifications.registerTaskAsync(TASK).catch(() => {});

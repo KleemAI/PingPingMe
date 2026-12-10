@@ -5,6 +5,7 @@ import * as Notifications from "expo-notifications";
 import { createAudioPlayer } from "expo-audio";
 import { ReminderVoice } from "../../modules/reminder-voice";
 import { callBusy } from "./calls/events";
+import { getRecordedRingtone, TODO_RINGTONE_VERSION, todoRingtoneWav, type TodoRingtone } from "./todoRingtone";
 
 /**
  * Spoken to-do titles (KittenTTS 2, Hindi + English) for reminder notifications.
@@ -50,6 +51,10 @@ let enabled: boolean | null = null;
 const listeners = new Set<(on: boolean) => void>();
 const activeClips = new Set<() => void>();
 const settingFile = () => new File(Paths.document, "reminder-voice-setting.json");
+
+export function stopReminderPlayback() {
+  for (const stop of activeClips) stop();
+}
 /** Whether reminders should speak their title (the user's switch in Reminders → Spoken reminders). */
 export function voiceEnabled() {
   if (enabled === null) {
@@ -60,7 +65,7 @@ export function voiceEnabled() {
 export function setVoiceEnabled(on: boolean) {
   enabled = on;
   try { settingFile().writeSync(JSON.stringify({ on })); } catch {}
-  if (!on) for (const stop of activeClips) stop();
+  if (!on) stopReminderPlayback();
   listeners.forEach((l) => l(on));
 }
 export function onVoiceSetting(l: (on: boolean) => void) {
@@ -87,11 +92,11 @@ async function hashOf(text: string) {
 }
 
 /** Fetch the spoken clip into `out`. Returns "" when saved, otherwise why not. */
-async function download(text: string, out: File, auth: VoiceAuth): Promise<string> {
+async function download(text: string, out: File, auth: VoiceAuth, timeoutMs = 60_000): Promise<string> {
   if (!auth.token) return "not signed in";
   if (Date.now() < pausedUntil) return "server's voice service was off a moment ago (tries again in a few minutes)";
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 60_000);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const r = await fetch(`${auth.server.replace(/\/$/, "")}/api/v1/tts/clip`, {
       method: "POST", signal: ctl.signal,
@@ -117,23 +122,31 @@ async function download(text: string, out: File, auth: VoiceAuth): Promise<strin
 }
 
 /** One clip: the saved file (downloaded now if it isn't on the phone yet) → how to schedule with it. */
-async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, canDownload: boolean): Promise<{ hash: string; voice: Voice | null }> {
+async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, downloadUntil: number, ringtone?: TodoRingtone, keep?: Set<string>, recorded?: { name: string; audio: Uint8Array }): Promise<{ hash: string; voice: Voice | null }> {
   const text = spokenText(title);
-  if (!text) return { hash: "", voice: null };
-  const hash = await hashOf(text);
+  if (!text && !ringtone) return { hash: "", voice: null };
+  const titleHash = text ? await hashOf(text) : "";
+  const hash = ringtone ? await hashOf(JSON.stringify([TODO_RINGTONE_VERSION, ringtone, titleHash, ...(recorded ? [recorded.name] : [])])) : titleHash;
+  if (titleHash) keep?.add(titleHash);
   const file = new File(dir, `${FILE_PREFIX}${hash}.wav`);
   if (!(file.exists && file.size > 1000)) {
-    const why = canDownload ? await download(text, file, auth) : "waiting: the server was slow, tries again shortly";
-    if (why) { note(text, `✗ ${why}`); return { hash, voice: null }; }
+    const speech = ringtone && text ? new File(dir, `${FILE_PREFIX}${titleHash}.wav`) : file;
+    if (text) {
+      if (!(speech.exists && speech.size > 1000)) {
+        const timeLeft = downloadUntil - Date.now();
+        const why = timeLeft > 0 ? await download(text, speech, auth, timeLeft) : "waiting: the server was slow, tries again shortly";
+        if (why) { note(text, `✗ ${why}`); return { hash, voice: null }; }
+      }
+    }
+    if (ringtone) file.writeSync(todoRingtoneWav(ringtone, text ? speech.bytesSync() : undefined, recorded?.audio));
   }
   if (Platform.OS === "ios") {
     const voice = { tag: `voice:${hash}`, hash, file: file.uri, sound: file.name };
-    lastOk = { ...voice, text };
-    note(text, "✓ ready");
+    if (text) { lastOk = { ...voice, text }; note(text, "✓ ready"); }
     return { hash, voice };
   }
   const res = await ReminderVoice!
-    .createVoiceChannel(`${CHANNEL_PREFIX}${hash}`, `Spoken: ${text}`.slice(0, 60), "Says this to-do's title when its reminder rings", file.uri)
+    .createVoiceChannel(`${CHANNEL_PREFIX}${hash}`, (text ? `Spoken: ${text}` : "To-Do ringtone").slice(0, 60), "Plays the sound for this reminder", file.uri)
     .catch((e: unknown) => `error: ${String((e as Error)?.message ?? e).slice(0, 80)}`);
   // older app builds answer true/false, newer ones "ok:<channel id>" or the reason
   const channelId = res === true ? `${CHANNEL_PREFIX}${hash}` : typeof res === "string" && res.startsWith("ok:") ? res.slice(3) : "";
@@ -142,8 +155,7 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, canDownl
     return { hash, voice: null };
   }
   const voice = { tag: `voice:${hash}:${channelId}`, hash, file: file.uri, channelId };
-  lastOk = { ...voice, text };
-  note(text, "✓ ready");
+  if (text) { lastOk = { ...voice, text }; note(text, "✓ ready"); }
   return { hash, voice };
 }
 
@@ -151,9 +163,15 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, canDownl
  * Title → Voice for every title it worked for (others ring with the normal sound).
  * `keep` = clips to keep on the phone (also ones that failed this time, to retry); `missing` = titles without a voice.
  */
-export async function prepareVoices(titles: string[], auth: VoiceAuth, budgetMs = 45_000): Promise<Prepared> {
+export async function prepareVoices(titles: string[], auth: VoiceAuth, budgetMs = 45_000, ringtone?: TodoRingtone): Promise<Prepared> {
   const out: Prepared = { voices: new Map(), keep: new Set(), missing: 0 };
   if (!voiceSupported()) return out;
+  const recording = ringtone === "recorded" ? getRecordedRingtone() : null;
+  let recorded: { name: string; audio: Uint8Array } | undefined;
+  if (recording) {
+    try { recorded = { name: recording.name, audio: recording.bytesSync() }; }
+    catch { return out; }
+  }
   const dir = clipDir();
   try { dir.create({ intermediates: true, idempotent: true }); } catch (e) {
     note("—", `✗ could not make the clip folder: ${String((e as Error)?.message ?? e).slice(0, 60)}`);
@@ -162,13 +180,13 @@ export async function prepareVoices(titles: string[], auth: VoiceAuth, budgetMs 
   // reminders must not wait long for voices: after the budget, the rest ring plainly now and get their voice on a retry
   const until = Date.now() + budgetMs;
   for (const title of new Set(titles)) {
-    const r = await voiceFor(title, auth, dir, Date.now() < until).catch((e: unknown) => {
+    const r = await voiceFor(title, auth, dir, until, ringtone, out.keep, recorded).catch((e: unknown) => {
       note(spokenText(title), `✗ ${String((e as Error)?.message ?? e).slice(0, 80)}`);
       return { hash: "", voice: null };
     });
     if (r.hash) out.keep.add(r.hash);
     if (r.voice) out.voices.set(title, r.voice);
-    else if (r.hash) out.missing++;
+    else if (r.hash || ringtone) out.missing++;
   }
   return out;
 }
@@ -216,29 +234,51 @@ export async function pinTitle(title: string, ms = 30 * 60_000) {
 }
 
 /** Play a saved clip inside the app (app open when the reminder rings, or the in-app check). */
-export function playClip(uri: string, onEnd?: () => void) {
+export function playClip(uri: string, onEnd?: () => void, ringtoneOnly = false) {
   // ringing or on a call: don't talk over it (the reminder still shows as a pop-up and in the notification list)
-  if (!voiceEnabled() || callBusy()) return false;
+  if ((!ringtoneOnly && !voiceEnabled()) || callBusy()) return false;
   try {
     if (!new File(uri).exists) return false;
     const player = createAudioPlayer(uri);
     let done = false;
+    let lastTime = 0;
+    let timeout: ReturnType<typeof setTimeout>;
     const end = () => {
       if (done) return;
       done = true;
+      clearTimeout(timeout);
       activeClips.delete(end);
       try { sub.remove(); } catch {}
       try { player.remove(); } catch {}
       onEnd?.();
     };
-    const sub = player.addListener("playbackStatusUpdate", (s) => { if (s.didJustFinish) end(); });
+    const sub = player.addListener("playbackStatusUpdate", (s) => {
+      if (s.didJustFinish) end();
+      else if (!done && s.currentTime > lastTime) {
+        lastTime = s.currentTime;
+        clearTimeout(timeout);
+        timeout = setTimeout(end, 30_000);
+      }
+    });
     activeClips.add(end);
+    timeout = setTimeout(end, 30_000);
     try { player.play(); } catch { end(); return false; }
-    setTimeout(end, 30_000);
     return true;
   } catch {
     return false;
   }
+}
+
+export function previewTodoRingtone(ringtone: TodoRingtone) {
+  try {
+    if (ringtone === "recorded") {
+      const recording = getRecordedRingtone();
+      return !!recording && playClip(recording.uri, undefined, true);
+    }
+    const file = new File(Paths.cache, `${TODO_RINGTONE_VERSION}-${ringtone}.wav`);
+    if (!file.exists) file.writeSync(todoRingtoneWav(ringtone));
+    return playClip(file.uri, undefined, true);
+  } catch { return false; }
 }
 
 /** Play a title on demand without creating a reminder or notification channel. */

@@ -12,6 +12,8 @@ export type ConfirmOptions = {
   ok?: string; // button text (default "OK")
   cancel?: string | null; // null = no cancel button (a notice)
   danger?: boolean; // red button and icon (delete, sign out…)
+  matchActionStyle?: boolean;
+  confirmFirst?: boolean;
   icon?: IconName;
 };
 type Open = ConfirmOptions & { resolve: (ok: boolean) => void };
@@ -42,6 +44,18 @@ export function ConfirmHost() {
   useEffect(() => { show = setOpen; return () => { show = null; }; }, []);
   const done = (ok: boolean) => { open?.resolve(ok); setOpen(null); };
   const color = open?.danger ? c.danger : g.accent;
+  const mainActionStyle = ({ pressed }: { pressed: boolean }) => ({
+    flex: 1, minHeight: 48, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 14,
+    alignItems: "center" as const, justifyContent: "center" as const,
+    backgroundColor: open?.danger ? c.danger : c.primary, opacity: pressed ? 0.85 : 1,
+    boxShadow: open?.danger ? undefined : g.pillGlow,
+  });
+  const mainActionText = open?.danger ? "#fff" : c.onPrimary;
+  const mainAction = (
+    <Pressable onPress={() => done(true)} accessibilityRole="button" style={mainActionStyle}>
+      <T size={15.5} weight="700" color={mainActionText} style={{ textAlign: "center" }}>{open?.ok ?? "OK"}</T>
+    </Pressable>
+  );
   const icon: IconName = open?.icon ?? (open?.danger ? "trash-outline" : open?.cancel === null ? "information-circle" : "help-circle-outline");
   return (
     <Modal visible={!!open} transparent animationType="fade" onRequestClose={() => done(false)} statusBarTranslucent>
@@ -56,16 +70,14 @@ export function ConfirmHost() {
             <T size={19} weight="700" style={{ textAlign: "center" }}>{open.title}</T>
             {!!open.message && <T size={14.5} muted style={{ textAlign: "center", lineHeight: 21 }}>{open.message}</T>}
             <View style={{ flexDirection: "row", gap: 10, marginTop: 12, alignSelf: "stretch" }}>
+              {open.confirmFirst && mainAction}
               {open.cancel !== null && (
                 <Pressable onPress={() => done(false)} accessibilityRole="button"
-                  style={({ pressed }) => ({ flex: 1, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? g.cardPressed : g.field, backgroundImage: g.pill, borderWidth: 1, borderColor: g.pillBorder })}>
-                  <T size={15.5} weight="600">{open.cancel ?? "Cancel"}</T>
+                  style={open.matchActionStyle ? mainActionStyle : ({ pressed }) => ({ flex: 1, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? g.cardPressed : g.field, backgroundImage: g.pill, borderWidth: 1, borderColor: g.pillBorder })}>
+                  <T size={15.5} weight={open.matchActionStyle ? "700" : "600"} color={open.matchActionStyle ? mainActionText : undefined}>{open.cancel ?? "Cancel"}</T>
                 </Pressable>
               )}
-              <Pressable onPress={() => done(true)} accessibilityRole="button"
-                style={({ pressed }) => ({ flex: 1, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: open.danger ? c.danger : c.primary, opacity: pressed ? 0.85 : 1, boxShadow: open.danger ? undefined : g.pillGlow })}>
-                <T size={15.5} weight="700" color={open.danger ? "#fff" : c.onPrimary}>{open.ok ?? "OK"}</T>
-              </Pressable>
+              {!open.confirmFirst && mainAction}
             </View>
           </Pressable>
         )}

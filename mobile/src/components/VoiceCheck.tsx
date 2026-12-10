@@ -13,7 +13,7 @@ const TEST_TITLE = "Reminder test";
 type Line = { ok: boolean | null; text: string };
 
 /** The on/off switch: reminders say their title, or ring with the normal notification sound only. */
-export function VoiceSwitch({ onChange }: { onChange?: (on: boolean) => void }) {
+export function VoiceSwitch({ onChange, withRingtone = false }: { onChange?: (on: boolean) => void; withRingtone?: boolean }) {
   const [on, setOn] = useState(voiceEnabled);
   useEffect(() => onVoiceSetting(setOn), []);
   if (Platform.OS === "web") return null;
@@ -21,7 +21,9 @@ export function VoiceSwitch({ onChange }: { onChange?: (on: boolean) => void }) 
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <View style={{ flex: 1 }}>
         <T size={14} weight="600">Say the to-do&apos;s title when it rings</T>
-        <T muted size={12.5}>{on ? "On: you hear the title when the reminder rings." : "Off: reminders use the normal notification sound."}</T>
+        <T muted size={12.5}>{withRingtone
+          ? on ? "On: the title plays before your ringtone." : "Off: only your ringtone plays."
+          : on ? "On: you hear the title when the reminder rings." : "Off: reminders use the normal notification sound."}</T>
       </View>
       <Switch value={on} onValueChange={(v) => { setVoiceEnabled(v); onChange?.(v); }} accessibilityLabel="Say the to-do's title when it rings" />
     </View>

@@ -14,6 +14,10 @@ type ReminderVoiceNative = {
   removeVoiceSounds?(keep: string[]): Promise<number>;
   diagnose?(channelId: string | null): Promise<VoiceDiagnosis>;
   openChannelSettings?(channelId: string | null): boolean;
+  recordTodoRingtone?(request: string): Promise<string | null>;
+  recordFullTodoRingtone?(request: string): Promise<string | null>;
+  finishTodoRingtoneRecording?(request: string): boolean;
+  cancelTodoRingtoneRecording?(request: string): void;
 };
 
 /** null in Expo Go, on iOS and on the web, and in app builds made before this module existed. */

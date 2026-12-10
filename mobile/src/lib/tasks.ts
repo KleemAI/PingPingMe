@@ -51,7 +51,7 @@ export function byDue(a: Task, b: Task) {
 }
 
 /** `speak` = the to-do title, spoken when it rings (see reminderVoice.ts); the day summary has none. */
-export type PlannedNotification = { id: string; at: number; title: string; body: string; key: string; kind: "task" | "day"; speak?: string };
+export type PlannedNotification = { id: string; at: number; title: string; body: string; key: string; kind: "task" | "day"; speak?: string; taskId?: string };
 
 /**
  * What the phone should ring for tasks:
@@ -72,7 +72,7 @@ export function planTaskNotifications(tasks: Task[], now = Date.now()): PlannedN
         if (at <= now + 5_000) continue;
         const shared = t.audience === "everyone";
         out.push({
-          id: `task-${t.id}-${date}`, at, kind: "task", speak: t.title,
+          id: `task-${t.id}-${date}`, at, kind: "task", taskId: t.id, speak: t.title,
           title: `${shared ? "⏰ Reminder" : "✅ Task"}: ${t.title}`,
           body: [t.note, shared ? `from ${t.ownerName}` : repeatLabel(t)].filter(Boolean).join("\n") || "Tap to open your tasks.",
           key: `v1:${t.id}:${date}:${t.dueTime}:${t.title}:${t.note ?? ""}`,

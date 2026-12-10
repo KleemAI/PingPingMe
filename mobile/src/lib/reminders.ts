@@ -6,8 +6,9 @@ import type { Broadcast, Task } from "./types";
 import { planTaskNotifications } from "./tasks";
 import { confirm } from "@/components/Confirm";
 import { File } from "expo-file-system";
-import { cancelSnoozes, handleAction, REMINDER_CATEGORY, setupSnooze, silenceScheduledSnoozes, snooze, SNOOZE_MINUTES } from "./snooze";
+import { cancelSnoozes, handleAction, REMINDER_CATEGORY, REMIND_AGAIN_LABEL, setupSnooze, snooze, taskReminderSoundKey, updateScheduledSnoozes } from "./snooze";
 import { onVoiceSetting, playClip, prepareVoices, pruneVoices, voiceEnabled, voicePausedUntil, type Prepared, type VoiceAuth } from "./reminderVoice";
+import { getRecordedRingtone, getTaskRingtones, getTodoRingtone, onRecordedRingtone, onTaskRingtones, onTodoRingtone, TODO_RINGTONES, todoRingtoneScope, type TodoRingtone } from "./todoRingtone";
 
 /**
  * Tasks and reminders → local phone notifications.
@@ -17,7 +18,8 @@ import { onVoiceSetting, playClip, prepareVoices, pruneVoices, voiceEnabled, voi
  */
 
 const CHANNEL = "reminders";
-type Plan = { id: string; at: number; title: string; body: string; key: string; kind: "broadcast" | "task" | "day"; from?: string; speak?: string };
+type Plan = { id: string; at: number; title: string; body: string; key: string; kind: "broadcast" | "task" | "day"; from?: string; speak?: string; taskId?: string };
+type ReminderAuth = VoiceAuth & { accountId?: string };
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -89,7 +91,7 @@ async function scheduledOurs() {
  * With `auth`, each to-do / reminder rings with its title spoken (clip fetched now and kept on the phone).
  * Returns how many titles should have spoken but couldn't yet (worth another try shortly).
  */
-export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: Task[] = [], auth?: VoiceAuth): Promise<number> {
+export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: Task[] = [], auth?: ReminderAuth): Promise<number> {
   if (Platform.OS === "web") return 0;
   setHandler();
   const scheduled = await scheduledOurs();
@@ -108,14 +110,53 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
   }
   const now = Date.now();
   const base: Plan[] = [...planBroadcasts(broadcasts, now), ...planTaskNotifications(tasks, now)];
-  // spoken titles: fetched (once) right after the to-do is saved, so ringing only plays a saved file
-  // spoken titles switched off → plain notifications (and the saved clips are cleaned away below)
-  const prep: Prepared = auth && voiceEnabled() ? await prepareVoices(base.flatMap((p) => (p.speak ? [p.speak] : [])), auth) : { voices: new Map(), keep: new Set(), missing: 0 };
-  if (!voiceEnabled()) await silenceScheduledSnoozes();
+  const speak = voiceEnabled();
+  const ringtone = getTodoRingtone();
+  const overrides = getTaskRingtones(todoRingtoneScope(auth?.server ?? "", auth?.accountId));
+  const hasRecording = !!getRecordedRingtone();
+  const ringtoneFor = (taskId?: string) => {
+    const chosen = taskId ? overrides[taskId] : undefined;
+    return chosen && Object.hasOwn(TODO_RINGTONES, chosen) && (chosen !== "recorded" || hasRecording) ? chosen : ringtone;
+  };
+  const voiceDeadline = base.reduce((deadline, p) => Math.min(deadline, p.at - 8_000), now + 45_000);
+  const snoozes = (await Notifications.getAllScheduledNotificationsAsync().catch(() => []))
+    .filter((n) => n.identifier.startsWith("snooze-") || n.identifier === "voice-test");
+  const titlesByRingtone = new Map<TodoRingtone, Set<string>>();
+  const addSound = (taskId?: string, title?: string) => {
+    const tone = ringtoneFor(taskId);
+    const titles = titlesByRingtone.get(tone) ?? new Set([""]);
+    if (speak && title) titles.add(title);
+    titlesByRingtone.set(tone, titles);
+  };
+  for (const p of base) if (p.kind !== "broadcast") addSound(p.taskId, p.speak);
+  for (const n of snoozes) {
+    const d = n.content.data ?? {};
+    if (d.kind === "task" || d.kind === "day") {
+      const { taskId, title } = taskReminderSoundKey(d);
+      addSound(taskId, title);
+    }
+  }
+  const empty: Prepared = { voices: new Map(), keep: new Set(), missing: 0 };
+  const todoDeadline = Math.min(now + 25_000, voiceDeadline);
+  const todo = new Map<TodoRingtone, Prepared>();
+  for (const [tone, titles] of titlesByRingtone) {
+    todo.set(tone, await prepareVoices([...titles], auth ?? { server: "", token: null }, todoDeadline - Date.now(), tone));
+  }
+  const getSound = (taskId?: string, title?: string) => {
+    const voices = todo.get(ringtoneFor(taskId))?.voices;
+    const spoken = speak && title ? voices?.get(title) : undefined;
+    const sound = spoken ?? voices?.get("");
+    return { sound, ringtoneOnly: !!sound && !spoken };
+  };
+  const broadcastsVoice = auth && speak
+    ? await prepareVoices(base.flatMap((p) => p.kind === "broadcast" && p.speak ? [p.speak] : []), auth, Math.min(20_000, voiceDeadline - Date.now())) : empty;
+  await updateScheduledSnoozes(snoozes, getSound, speak);
   const plan = base.map((p) => {
-    const voice = p.speak && voiceEnabled() ? prep.voices.get(p.speak) : undefined;
+    const { sound: voice, ringtoneOnly } = p.kind === "broadcast"
+      ? { sound: p.speak ? broadcastsVoice.voices.get(p.speak) : undefined, ringtoneOnly: false }
+      : getSound(p.taskId, p.speak);
     // ":ac" = rings as an alarm (scheduled before that → rescheduled once)
-    return { ...p, voice, key: `${p.key}:${voice?.tag ?? "plain"}:ac` };
+    return { ...p, voice, ringtoneOnly, key: `${p.key}:${voice?.tag ?? "plain"}:ac` };
   });
   const want = new Map(plan.map((p) => [p.id, p]));
   for (const n of scheduled) {
@@ -132,31 +173,38 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
         title: p.title, subtitle: "Business Messaging", body: p.body, sound: p.voice?.sound ?? true,
         data: {
           planId: p.id, key: p.key, kind: p.kind, title: p.title, message: p.body, channelId: p.voice?.channelId ?? CHANNEL,
-          ...(p.voice ? { voiceUri: p.voice.file } : {}), ...(p.voice?.sound ? { iosSound: p.voice.sound } : {}),
+          ...(p.kind === "task" ? { taskId: p.taskId, taskTitle: p.speak } : {}),
+          ...(p.voice ? { voiceUri: p.voice.file, ringtoneOnly: p.ringtoneOnly } : {}), ...(p.voice?.sound ? { iosSound: p.voice.sound } : {}),
         },
-        categoryIdentifier: REMINDER_CATEGORY, // "Snooze 10 min" / "OK" buttons
+        categoryIdentifier: REMINDER_CATEGORY,
         priority: Notifications.AndroidNotificationPriority.HIGH, color: "#2f7fe0",
       },
       // alarmClock: Android rings it exactly on time even when the app is closed (phones may delay ordinary ones a lot)
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(p.at), channelId: p.voice?.channelId ?? CHANNEL, delivery: "alarmClock" },
     }).catch(() => {}); // one that can't be scheduled must not stop the others
   }
-  if (auth) await pruneVoices(prep.keep, new Set(plan.flatMap((p) => (p.voice?.channelId ? [p.voice.channelId] : []))));
-  return prep.missing;
+  const prepared = [...todo.values(), broadcastsVoice];
+  if (auth) await pruneVoices(new Set(prepared.flatMap((p) => [...p.keep])), new Set(plan.flatMap((p) => (p.voice?.channelId ? [p.voice.channelId] : []))));
+  return prepared.reduce((missing, p) => missing + p.missing, 0);
 }
 
 /** Keeps phone notifications in step with tasks and reminders; tapping one opens Tasks & reminders. */
-export function useReminderNotifications(broadcasts: Broadcast[] | undefined, signedIn: boolean, tasks?: Task[], auth?: VoiceAuth) {
+export function useReminderNotifications(broadcasts: Broadcast[] | undefined, signedIn: boolean, tasks?: Task[], auth?: ReminderAuth) {
   const last = useRef("");
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [voiceOn, setVoiceOn] = useState(() => (Platform.OS === "web" ? false : voiceEnabled()));
+  const [ringtone, setRingtone] = useState(getTodoRingtone);
+  const [ringtoneRevision, setRingtoneRevision] = useState(0);
   useEffect(() => onVoiceSetting(setVoiceOn), []);
+  useEffect(() => onTodoRingtone(setRingtone), []);
+  useEffect(() => onTaskRingtones(() => setRingtoneRevision((previous) => previous + 1)), []);
+  useEffect(() => onRecordedRingtone(() => setRingtoneRevision((previous) => previous + 1)), []);
   const authRef = useRef(auth);
   authRef.current = auth;
   const sig = signedIn
     ? [(broadcasts ?? []).map((b) => `${b.id}:${b.dueAt}:${b.title}:${b.message ?? ""}`).join("|"),
       (tasks ?? []).map((t) => `${t.id}:${t.status}:${t.done}:${t.dueDate}:${t.dueTime}:${t.repeat}:${t.repeatEvery}:${t.repeatUnit}:${t.title}:${t.note ?? ""}`).join("|"),
-      new Date().toDateString(), voiceOn ? "voice" : "plain"].join("#")
+      new Date().toDateString(), voiceOn ? "voice" : "plain", ringtone, ringtoneRevision, auth?.accountId, auth?.server].join("#")
     : "signed-out";
   useEffect(() => {
     if (Platform.OS === "web" || sig === last.current) return;
@@ -186,7 +234,7 @@ export function useReminderNotifications(broadcasts: Broadcast[] | undefined, si
     const screen = (d: Record<string, unknown>) => (d.kind === "broadcast" || d.broadcastId || String(d.title ?? "").startsWith("⏰") ? "/reminders" : "/todo");
     // tapped in the notification shade → open the To-Do or Reminders screen
     const tapped = Notifications.addNotificationResponseReceivedListener(async (r) => {
-      if (await handleAction(r).catch(() => false)) return; // "Snooze 10 min" / "OK" button
+      if (await handleAction(r).catch(() => false)) return;
       const d = r.notification.request.content.data;
       if (ours(d)) router.push(screen(d ?? {}));
     });
@@ -195,8 +243,12 @@ export function useReminderNotifications(broadcasts: Broadcast[] | undefined, si
       const d = n.request.content.data ?? {};
       if (!ours(d)) return;
       // spoken title: the phone was kept quiet (handler above), so play the saved clip here
-      if (hasClip(d) && playClip(String(d.voiceUri))) Vibration.vibrate([0, 250, 250, 250]);
-      confirm({ title: String(d.title ?? n.request.content.title ?? "Reminder"), message: String(d.message ?? n.request.content.body ?? ""), ok: `Snooze ${SNOOZE_MINUTES} min`, cancel: "OK", icon: "alarm-outline" })
+      if (hasClip(d) && playClip(String(d.voiceUri), undefined, d.ringtoneOnly === true)) Vibration.vibrate([0, 250, 250, 250]);
+      confirm({
+        title: String(d.title ?? n.request.content.title ?? "Reminder"),
+        message: String(d.message ?? n.request.content.body ?? ""),
+        ok: REMIND_AGAIN_LABEL, cancel: "OK", matchActionStyle: true, confirmFirst: true, icon: "alarm-outline",
+      })
         .then((again) => { if (again) snooze(n).catch(() => {}); });
     });
     return () => { tapped.remove(); received.remove(); };

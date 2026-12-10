@@ -9,7 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -18,9 +21,15 @@ import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * Spoken to-do titles on Android.
@@ -34,8 +43,34 @@ import java.io.File
  * read it. Android 8–9: the app's own file through expo-file-system's FileProvider, granted to the system.
  */
 class ReminderVoiceModule : Module() {
+  private val recordingLock = Any()
+  private var ringtoneRecorder: AudioRecord? = null
+  private var ringtoneRequest: String? = null
+  private var finishRingtoneRequested = false
+  private val cancelledRingtoneRequests = linkedSetOf<String>()
+
   override fun definition() = ModuleDefinition {
     Name("ReminderVoice")
+
+    AsyncFunction("recordTodoRingtone") { request: String ->
+      val ctx = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      recordTodoRingtone(ctx, request, seconds = 3)
+    }
+
+    AsyncFunction("recordFullTodoRingtone") Coroutine { request: String ->
+      val ctx = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      withContext(Dispatchers.IO) { recordTodoRingtone(ctx, request) }
+    }
+    Function("finishTodoRingtoneRecording") { request: String ->
+      synchronized(recordingLock) {
+        if (ringtoneRequest != request) false else {
+          finishRingtoneRequested = true
+          true
+        }
+      }
+    }
+    Function("cancelTodoRingtoneRecording") { request: String -> cancelTodoRingtoneRecording(request) }
+    OnDestroy { cancelTodoRingtoneRecording(null) }
 
     /**
      * Make (or keep) a channel that rings with `fileUri` (a file:// in the app's files folder).
@@ -85,6 +120,95 @@ class ReminderVoiceModule : Module() {
       } catch (e: Exception) {
         false
       }
+    }
+  }
+
+  private fun cancelTodoRingtoneRecording(request: String?) = synchronized(recordingLock) {
+    if (request != null && ringtoneRequest != request) {
+      cancelledRingtoneRequests.add(request)
+      if (cancelledRingtoneRequests.size > 8) cancelledRingtoneRequests.remove(cancelledRingtoneRequests.first())
+      return@synchronized
+    }
+    val recorder = ringtoneRecorder
+    ringtoneRequest = null
+    if (recorder != null) runCatching { recorder.stop() }
+    Unit
+  }
+
+  private fun recordTodoRingtone(ctx: Context, request: String, seconds: Int? = null): String? {
+    val recorder = synchronized(recordingLock) {
+      if (cancelledRingtoneRequests.remove(request)) return null
+      check(ringtoneRecorder == null) { "Another ringtone recording is in progress" }
+      val input = listOf(24_000, 48_000, 16_000, 44_100).firstNotNullOfOrNull { rate ->
+        val channels = AudioFormat.CHANNEL_IN_MONO
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+        val buffer = AudioRecord.getMinBufferSize(rate, channels, encoding)
+        if (buffer <= 0) null else runCatching {
+          val format = AudioFormat.Builder().setSampleRate(rate).setChannelMask(channels).setEncoding(encoding).build()
+          val candidate = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC)
+            .setAudioFormat(format).setBufferSizeInBytes(maxOf(buffer, 4096)).build()
+          if (candidate.state == AudioRecord.STATE_INITIALIZED) candidate else {
+            candidate.release()
+            null
+          }
+        }.getOrNull()
+      } ?: error("Microphone is unavailable")
+      try {
+        input.startRecording()
+        check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not start" }
+        ringtoneRecorder = input
+        ringtoneRequest = request
+        finishRingtoneRequested = false
+      } catch (e: Exception) {
+        input.release()
+        throw e
+      }
+      input
+    }
+
+    val rate = recorder.sampleRate
+    val samples = ShortArray(1024)
+    val pcm = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+    val maxFrames = seconds?.let { it.toLong() * rate } ?: ((0xffff_ffffL - 36) / 2)
+    var temporary: File? = null
+    var saved = false
+    try {
+      val file = File.createTempFile("todo-recorded-tone-", ".wav", ctx.cacheDir)
+      temporary = file
+      RandomAccessFile(file, "rw").use { wav ->
+        wav.seek(44)
+        var frames = 0L
+        while (frames < maxFrames) {
+          val read = recorder.read(samples, 0, minOf(maxFrames - frames, samples.size.toLong()).toInt(), AudioRecord.READ_BLOCKING)
+          val finished = synchronized(recordingLock) {
+            if (ringtoneRequest != request) return null
+            finishRingtoneRequested
+          }
+          check(read > 0) { "Could not read from the microphone" }
+          pcm.clear()
+          for (index in 0 until read) pcm.putShort(samples[index])
+          wav.write(pcm.array(), 0, read * 2)
+          frames += read
+          if (finished) break
+        }
+        val size = frames * 2
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray()).putInt((36 + size).toInt()).put("WAVEfmt ".toByteArray()).putInt(16)
+        header.putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+        header.put("data".toByteArray()).putInt(size.toInt())
+        wav.seek(0)
+        wav.write(header.array())
+      }
+      saved = synchronized(recordingLock) { ringtoneRequest == request }
+      return if (saved) Uri.fromFile(file).toString() else null
+    } finally {
+      synchronized(recordingLock) {
+        runCatching { recorder.stop() }
+        runCatching { recorder.release() }
+        ringtoneRecorder = null
+        ringtoneRequest = null
+      }
+      if (!saved) temporary?.delete()
     }
   }
 
