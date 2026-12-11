@@ -82,10 +82,12 @@ function ViewOnceItem({ a }: { a: Attachment }) {
 /** The view-once part of a bubble: "Open" for the receiver, "Opened" / "Not opened yet" otherwise. */
 function ViewOnceBody({ m, mine, onOpen }: { m: Message; mine: boolean; onOpen: () => void }) {
   const kind = m.attachments.some((a) => a.mime.startsWith("video/")) ? "Video" : "Photo";
+  const label = `View-once ${m.attachments.length ? kind.toLowerCase() : "media"}`;
   if (m.attachments.length && !mine && !m.viewedAt) {
     return (
-      <button onClick={onOpen} className="mt-1 flex items-center gap-2 rounded-xl bg-black/5 px-3 py-2 text-[13.5px] font-medium hover:bg-black/10 dark:bg-white/10">
-        <CircleDot size={17} className="text-[var(--accent)]" /> {kind} · view once — click to open
+      <button type="button" onClick={onOpen} aria-label={`Open ${label.toLowerCase()}`} className="mt-1 flex items-center gap-2.5 rounded-xl bg-black/5 px-3 py-2 text-left hover:bg-black/10 dark:bg-white/10">
+        <CircleDot size={19} className="shrink-0 text-[var(--accent)]" />
+        <span><span className="block text-[13.5px] font-semibold">{label}</span><span className="block text-[12px] text-[var(--muted)]">Click to open</span></span>
       </button>
     );
   }
@@ -93,9 +95,9 @@ function ViewOnceBody({ m, mine, onOpen }: { m: Message; mine: boolean; onOpen: 
     : m.viewedAt ? `Opened ${time(m.viewedAt)}` : mine ? "Not opened yet" : "Opened";
   return (
     <div className="mt-1">
-      {m.attachments.length > 0 && <div className="mb-1 text-[11.5px] font-semibold text-amber-600 dark:text-amber-300">View once · kept for admins (audit)</div>}
-      {m.attachments.map((a) => <AttachmentChip key={a.id} a={a} />)}
-      <div className="flex items-center gap-2 rounded-xl bg-black/5 px-3 py-2 text-[13px] text-[var(--muted)] dark:bg-white/10"><CircleDot size={16} /> View-once {kind.toLowerCase()} · {opened}</div>
+      {!m.local && m.attachments.length > 0 && <div className="mb-1 text-[11.5px] font-semibold text-amber-600 dark:text-amber-300">View once · kept for admins (audit)</div>}
+      {!m.local && m.attachments.map((a) => <AttachmentChip key={a.id} a={a} />)}
+      <div className="flex items-center gap-2 rounded-xl bg-black/5 px-3 py-2 text-[13px] text-[var(--muted)] dark:bg-white/10"><CircleDot size={16} className="shrink-0" /> {label} · {opened}</div>
     </div>
   );
 }
@@ -232,12 +234,13 @@ function BubbleMenu({ m, tools, mine, up, onSelect, onClose, onDelete }: { m: Me
   );
 }
 
-export function MessageList({ messages: all, side, onRetry, wallpaper = true, viewer = "team", openAction = "message.open", tools, onCallClick }: {
+export function MessageList({ messages: all, side, onRetry, wallpaper = true, viewer = "team", showAuthor = true, openAction = "message.open", tools, onCallClick }: {
   messages: Message[];
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
   wallpaper?: boolean;
   viewer?: "team" | "reseller";
+  showAuthor?: boolean;
   /** action that opens a view-once message ("pm.open" in personal chats) */
   openAction?: string;
   /** reply / forward / star / pin / select (personal chats and groups) */
@@ -418,7 +421,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
                 )}
                 {usable && menuFor === m.id && <BubbleMenu m={m} tools={tools!} mine={mine} up={i >= messages.length - 3 && i > 2} onSelect={() => toggle(m.id)} onClose={() => setMenuFor(null)} onDelete={() => setDeleting([m])} />}
                 {m.forwarded && !m.deleted && <div className="mb-0.5 flex items-center gap-1 text-[11.5px] italic text-[var(--muted)]"><Forward size={12} /> Forwarded</div>}
-                {tail && <div className={`mb-0.5 text-[12px] font-semibold ${mine ? "text-[var(--accent-strong)]" : isReseller ? "text-sky-600 dark:text-sky-300" : "text-[var(--accent-strong)]"}`}>{m.authorName}</div>}
+                {showAuthor && tail && <div className={`mb-0.5 text-[12px] font-semibold ${mine ? "text-[var(--accent-strong)]" : isReseller ? "text-sky-600 dark:text-sky-300" : "text-[var(--accent-strong)]"}`}>{m.authorName}</div>}
                 {m.deleted && !keptForAudit(m) ? <Deleted mine={mine} /> : <>
                   {m.deleted && <AuditCopy />}
                   {m.replyTo && <Quote m={byId.get(m.replyTo)} meId={tools?.meId} onClick={() => jump(m.replyTo!)} />}

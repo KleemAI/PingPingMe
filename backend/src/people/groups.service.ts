@@ -378,7 +378,7 @@ export class GroupsService implements OnModuleInit {
     const text = e2e ? "" : optStr(p.text, MAX_MESSAGE) ?? "";
     if (!e2e && !text && !attachments.length) throw badRequest("Type a message or attach a file");
     const now = Date.now();
-    const viewOnce = !forwarded && viewOnceFlag(p.viewOnce, attachments);
+    const viewOnce = !forwarded && viewOnceFlag(p.viewOnce, attachments, !!e2e);
     await tx.em.insert(GroupMessageEntity, {
       id: newId("gm"), groupId: g.id, authorId: tx.user.id, text, attachments, system: false, createdAt: now,
       expiresAt: expiryFor(g, now), viewOnce, views: {}, e2e, replyTo, forwarded,
@@ -388,7 +388,7 @@ export class GroupsService implements OnModuleInit {
     me.readAt = now;
     await tx.em.save(me);
     tx.onlyGroup(g.id);
-    this.push.notifyGroup(tx, g.id, { title: g.name, body: `${tx.user.name}: ${e2e ? lockedPreview(attachments.length) : preview(text, attachments, viewOnce)}`, data: { type: "group", id: g.id } });
+    this.push.notifyGroup(tx, g.id, { title: g.name, body: `${tx.user.name}: ${e2e && !viewOnce ? lockedPreview(attachments.length) : preview(text, attachments, viewOnce)}`, data: { type: "group", id: g.id } });
     return g.id;
   }
 

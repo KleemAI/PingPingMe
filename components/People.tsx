@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Ban, Check, Crown, Download, FolderOpen, Heart, Images, Info, Loader2, Lock, LogOut, Megaphone, MessagesSquare, MoreVertical, Pencil, Search, Settings, Trash2, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/lib/client/store";
-import type { Attachment, Community, GroupChat, GroupMember, GroupMembersPage, Message, PeoplePayload, Person, PersonalChat } from "@/lib/types";
+import type { Attachment, Community, GroupChat, GroupMember, GroupMembersPage, Message, Person, PersonalChat } from "@/lib/types";
 import { listTime } from "@/lib/format";
 import { plain } from "@/lib/chatFormat";
 import { Avatar, Button, Empty, Modal, inputCls, useClickAway } from "./ui";
@@ -76,7 +76,7 @@ export function msgText(m: { id: string; text: string; e2e?: Parameters<typeof o
 export function callPreview(m: { call?: CallLog; authorId: string; deleted?: boolean } | undefined, meId: string | undefined, group: boolean) {
   return m?.call && !m.deleted ? callLogText(m.call, m.authorId === meId, group) : null;
 }
-const versionOf = (s: unknown) => (s as { db?: { version?: number }; version?: number } | null)?.db?.version ?? (s as { version?: number } | null)?.version ?? 0;
+const EMPTY_STARRED = new Set<string>();
 /** Groups can have up to 200,000 members (like Telegram); above E2E_GROUP_LIMIT they are "large" and not encrypted. */
 export const MAX_GROUP = 200_000;
 const ADD_BATCH = 1_000; // the server takes at most 1,000 people per create / add request
@@ -86,35 +86,14 @@ export const memberCountOf = (g: GroupChat) => g.memberCount ?? g.members.length
 export const isLargeGroup = (g: GroupChat) => !!g.large || memberCountOf(g) > E2E_GROUP_LIMIT;
 export const LARGE_GROUP_TEXT = "Large group · messages are not end-to-end encrypted";
 
-/** Your personal chats and groups, refreshed whenever anything changes (live updates bump the state version). */
-/** The last /people answer for the signed-in person, so a chat opened again shows at once (not empty while it reloads). */
-let peopleCache: { who: string; d: Partial<PeoplePayload> } | null = null;
-
 export function usePersonalChats() {
-  const { state } = useStore();
-  const who = (state as { me?: { id: string } } | null)?.me?.id ?? "";
-  const cached = peopleCache && peopleCache.who === who ? peopleCache.d : null;
-  const [chats, setChats] = useState<PersonalChat[] | null>(cached?.chats ?? null);
-  const [groups, setGroups] = useState<GroupChat[]>(cached?.groups ?? []);
-  const [communities, setCommunities] = useState<Community[]>(cached?.communities ?? []);
-  const [blocked, setBlocked] = useState<Person[]>(cached?.blocked ?? []); // people you blocked
-  const [starred, setStarred] = useState<Set<string>>(() => new Set((cached?.starred ?? []).map((s) => s.messageId))); // messages you starred
-  const version = versionOf(state);
-  const load = useCallback(async () => {
-    try {
-      const r = await fetch("/api/people", { cache: "no-store" });
-      if (r.ok) {
-        const d = await r.json() as Partial<PeoplePayload>;
-        peopleCache = { who, d };
-        setChats(d.chats ?? []); setGroups(d.groups ?? []); setCommunities(d.communities ?? []); setBlocked(d.blocked ?? []);
-        setStarred(new Set((d.starred ?? []).map((s) => s.messageId)));
-      }
-      else if (r.status === 404) setChats([]); // demo server without the backend
-    } catch { /* offline: keep what we have */ }
-  }, [who]);
-  useEffect(() => { load(); }, [load, version]);
+  const { peopleFeed } = useStore();
+  const snapshot = useSyncExternalStore(peopleFeed.subscribe, peopleFeed.snapshot, peopleFeed.snapshot);
+  const reload = useCallback(() => peopleFeed.load(), [peopleFeed]);
+  const chats = snapshot?.chats ?? null;
+  const groups = snapshot?.groups ?? [];
   const unread = (chats ?? []).reduce((n, c) => n + c.unread, 0) + groups.reduce((n, g) => n + g.unread, 0);
-  return { chats, groups, communities, blocked, starred, reload: load, unread };
+  return { chats, groups, communities: snapshot?.communities ?? [], blocked: snapshot?.blocked ?? [], starred: snapshot?.starred ?? EMPTY_STARRED, reload, unread };
 }
 
 /** Where a message can be forwarded: a personal chat or a group. */
@@ -702,7 +681,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
               {chatOptions.picker}
             </header>
             {/* the chat list (and so this chat's messages) is still on the way; the header and message box already work */}
-            {!chats && !shown.length ? <BubblesSkeleton /> : <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? pmTools : undefined}
+            {!chats && !shown.length ? <BubblesSkeleton /> : <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open" tools={chat ? pmTools : undefined}
               onCallClick={calls.available ? (m) => {
                 if (!m.call || !pmPerson) return;
                 if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }

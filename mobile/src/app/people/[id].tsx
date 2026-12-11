@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
+import { ChatMenuAction, ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
 import { Pressable, View } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { Stack, useLocalSearchParams } from "expo-router";
@@ -10,7 +10,7 @@ import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { usePersonalChats } from "@/lib/people";
 import type { Message, Person } from "@/lib/types";
-import { Avatar, Button, Sheet, T } from "@/components/ui";
+import { Avatar, Sheet, T } from "@/components/ui";
 import { confirm } from "@/components/Confirm";
 import { HeaderSkeleton, ThreadSkeleton } from "@/components/Skeleton";
 import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEdits } from "@/components/Thread";
@@ -117,7 +117,7 @@ export default function PersonalChatScreen() {
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {!chat && chatId && chats === null && !out.length
           ? <ThreadSkeleton /> /* loading, not "no messages" */
-          : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="pm.open" tools={chat ? tools : undefined}
+          : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open" tools={chat ? tools : undefined}
               onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio") : undefined} />}
         {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         {person && (
@@ -166,10 +166,12 @@ export default function PersonalChatScreen() {
       </ScreenKeyboardAvoidingView>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={person?.name ?? ""}>
-        <ChatOptionButtons chat={chat ? { kind: "pm", id: chat.id } : null} />
+        {chat && <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg }}>
+          <ChatOptionButtons chat={{ kind: "pm", id: chat.id }} />
+        </View>}
         {blocked
-          ? <Button variant="outline" icon="checkmark-circle-outline" title={`Unblock ${person?.name ?? ""}`} onPress={unblock} />
-          : <Button variant="danger" icon="ban-outline" title={`Block ${person?.name ?? ""}`} onPress={block} />}
+          ? <ChatMenuAction icon="checkmark-circle-outline" title={`Unblock ${person?.name ?? ""}`} onPress={unblock} />
+          : <ChatMenuAction danger icon="ban-outline" title={`Block ${person?.name ?? ""}`} onPress={block} />}
       </Sheet>
     </SafeAreaView>
   );

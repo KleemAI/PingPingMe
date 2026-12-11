@@ -11,6 +11,7 @@ import type { E2EEnvelope } from "./contract";
  */
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
+export const E2E_MIME = "application/x-bm-encrypted";
 /**
  * Devices one envelope may be sealed for. Groups are encrypted only up to E2E_GROUP_LIMIT (1,000) members
  * (people/groups.service.ts); apps ask GET /e2e/keys for at most MAX_E2E_DEVICES / people devices per person (`per`), so a

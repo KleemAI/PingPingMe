@@ -3,6 +3,7 @@ import { In } from "typeorm";
 import type { Subscription } from "rxjs";
 import type { Attachment, User } from "../common/contract";
 import { badRequest } from "../common/errors";
+import { E2E_MIME } from "../common/e2e";
 import { PushTokenEntity, SettingsEntity, UserEntity } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { AuthService } from "../auth/auth.service";
@@ -35,7 +36,11 @@ export type Push = { title: string; body: string; data: Record<string, string>; 
 /** Short text for a notification: the message (folded to one line) or what was attached. */
 export function preview(text: string, attachments: Attachment[] = [], viewOnce = false) {
   const kind = (a?: Attachment) => !a ? "" : a.mime.startsWith("image/") ? "📷 Photo" : a.mime.startsWith("video/") ? "🎥 Video" : a.mime.startsWith("audio/") ? "🎤 Voice message" : "📎 File";
-  if (viewOnce) return `${kind(attachments[0]) || "📷 Photo"} · view once`;
+  if (viewOnce) {
+    const mime = attachments[0]?.mime;
+    if (mime === E2E_MIME) return "View-once media";
+    return mime?.startsWith("video/") ? "View-once video" : "View-once photo";
+  }
   const t = text.replace(/⁣/g, "").replace(/\s+/g, " ").trim();
   if (t) return t.length > 150 ? `${t.slice(0, 147)}…` : t;
   return kind(attachments[0]) || "New message";

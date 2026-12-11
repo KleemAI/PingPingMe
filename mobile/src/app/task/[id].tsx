@@ -6,9 +6,8 @@ import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { REPEAT_LABEL, UNITS, repeatText, type Repeat, type RepeatUnit } from "@/lib/recurrence";
 import { localDate, timeText, tz } from "@/lib/tasks";
-import { Button, Card, Input, SearchBar, Select, Sheet, T } from "@/components/ui";
+import { Avatar, Button, Card, Input, SearchBar, Select, Sheet, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
-import type { TaskPerson } from "@/lib/types";
 import { DateTimeField } from "@/components/DateTimeField";
 import { htmlToText, noteDraft, plainToHtml } from "@/lib/noteDraft";
 import { confirm, notice } from "@/components/Confirm";
@@ -71,6 +70,9 @@ export default function TaskEdit() {
   if (!state || gone) return null;
   const me = state.me.id;
   const people = state.taskPeople ?? [];
+  const query = who.trim().toLowerCase();
+  const visiblePeople = picking ? [{ id: me, name: "Me" }, ...people]
+    .filter((person) => person.name.toLowerCase().includes(query)).slice(0, 200) : [];
   const forMe = !existing ? to.includes(me) : true;
   const others = to.filter((x) => x !== me);
   const nameOf = (uid: string) => (uid === me ? "Me" : people.find((p) => p.id === uid)?.name ?? "Someone");
@@ -281,21 +283,26 @@ export default function TaskEdit() {
 
       <Sheet open={picking} onClose={() => setPicking(false)} title="Assign to"
         headerContent={<View style={{ gap: 10 }}>
-          <SearchBar value={who} onChange={setWho} placeholder="Search people" />
-          <T muted size={12.5}>You can assign this task to one or more people.</T>
+          <SearchBar value={who} onChange={setWho} placeholder="Search people" autoCorrect={false} clearable
+            style={{ marginHorizontal: 0, marginTop: 0 }} />
+          <T muted size={12.5}>Select one or more people.</T>
         </View>}
         footerContent={<Button title={`Done (${to.length})`} onPress={() => setPicking(false)} />}>
-        <View>
-            {[{ id: me, name: "Me", kind: "team" } as TaskPerson, ...people]
-              .filter((p) => !who.trim() || p.name.toLowerCase().includes(who.trim().toLowerCase()))
-              .slice(0, 200)
-              .map((p) => (
-                <Pressable key={p.id} onPress={() => toggleTo(p.id)} accessibilityRole="checkbox" accessibilityState={{ checked: to.includes(p.id) }}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}>
-                  <Ionicons name={to.includes(p.id) ? "checkbox" : "square-outline"} size={22} color={c.accentStrong} />
-                  <T style={{ flex: 1 }}>{p.name}</T>
-                </Pressable>
-              ))}
+        <View style={{ gap: 5 }}>
+          {visiblePeople.map((person) => {
+            const checked = to.includes(person.id);
+            return (
+              <Pressable key={person.id} onPress={() => toggleTo(person.id)} accessibilityRole="checkbox"
+                accessibilityLabel={person.name} accessibilityState={{ checked }}
+                style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 10,
+                  paddingVertical: 6, borderRadius: 12, backgroundColor: checked ? c.accentSoft : pressed ? c.card2 : c.card })}>
+                <Avatar name={person.name} size={30} icon={person.id === me ? "person-outline" : undefined} />
+                <T size={14.5} weight={checked ? "700" : "500"} style={{ flex: 1 }}>{person.name}</T>
+                <Ionicons name={checked ? "checkbox" : "square-outline"} size={21} color={checked ? c.accentStrong : c.muted} />
+              </Pressable>
+            );
+          })}
+          {!!query && visiblePeople.length === 0 && <T muted size={13} style={{ paddingVertical: 14 }}>No people found.</T>}
         </View>
       </Sheet>
 

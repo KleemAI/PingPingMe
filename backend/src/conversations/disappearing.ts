@@ -1,4 +1,5 @@
 import type { Attachment } from "../common/contract";
+import { E2E_MIME } from "../common/e2e";
 import { badRequest, conflict, forbidden, notFound } from "../common/errors";
 import { newId, str, type Payload } from "../common/util";
 import { isTeam } from "../auth/decorators";
@@ -23,10 +24,13 @@ export const expiryFor = (conv: Pick<ConversationEntity, "disappearSeconds">, no
   conv.disappearSeconds > 0 ? now + conv.disappearSeconds * 1000 : null;
 
 /** Checks a view-once request: only for photos and videos. Returns the flag to store (and drops the photos' previews). */
-export function viewOnceFlag(flag: unknown, attachments: Attachment[]) {
+export function viewOnceFlag(flag: unknown, attachments: Attachment[], encrypted = false) {
   if (!flag) return false;
   if (!attachments.length) throw badRequest("Add a photo or video to send it as view once");
-  if (attachments.some((a) => !/^(image|video)\//.test(a.mime))) throw badRequest("View once works for photos and videos only");
+  // In encrypted chats the original MIME type is inside the encrypted message.
+  if (attachments.some((a) => !/^(image|video)\//.test(a.mime) && !(encrypted && a.mime === E2E_MIME))) {
+    throw badRequest("View once works for photos and videos only");
+  }
   noPreview(attachments);
   return true;
 }

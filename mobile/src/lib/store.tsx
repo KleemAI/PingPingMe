@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
@@ -12,6 +12,7 @@ import { emitCallEvent } from "./calls/events";
 import { flushLogout, queueLogout } from "./pushToken";
 import { quietly, track } from "./busy";
 import { clearOutbox } from "./outbox";
+import { createPeopleFeed } from "./peopleFeed";
 
 /** Things the app does by itself while a chat is open (mark it read): no loader for these. */
 const automatic = (type: string, p: Record<string, unknown>) =>
@@ -67,6 +68,7 @@ type Ctx = {
   server: string;
   token: string | null;
   state: ServerState | null;
+  peopleFeed: ReturnType<typeof createPeopleFeed>;
   now: number;
   toasts: Toast[];
   /** Step 1 of sign-in: does this email have an account? (true → ask password, false → sign-up form) */
@@ -94,6 +96,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [server, setServer] = useState(DEFAULT_SERVER);
   const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<ServerState | null>(null);
+  const peopleFeed = useMemo(() => createPeopleFeed(server, token), [server, token]);
   const [now, setNow] = useState(Date.now());
   const [toasts, setToasts] = useState<Toast[]>([]);
   const version = useRef(0);
@@ -167,8 +170,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const origin = serverRef.current.replace(/:3000$/, ":4000");
     if (origin) {
       socket = io(origin, { auth: { token }, transports: ["websocket"], reconnectionDelayMax: 10_000 });
-      socket.on("ready", () => { live = true; refresh(); emitCallEvent({ type: "ready" }); });
-      socket.on("changed", () => { if (active) refresh(); });
+      socket.on("ready", ({ version }: { version: number }) => {
+        live = true;
+        if (active) void peopleFeed.load(version);
+        refresh();
+        emitCallEvent({ type: "ready" });
+      });
+      socket.on("changed", ({ version }: { version: number }) => {
+        if (!active) return;
+        void peopleFeed.load(version);
+        refresh();
+      });
       socket.on("p2p_order", (o: OrderAlert) => emitOrderAlert(o));
       // calls: ringing, answered / declined elsewhere, ended (the call manager in components/calls handles them)
       socket.on("call:incoming", (d: { call: CallView }) => emitCallEvent({ type: "incoming", call: d?.call }));
@@ -188,10 +200,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       setNow(Date.now());
       tick++;
-      if (!live || tick % 5 === 0) refresh();
+      if (!live || tick % 5 === 0) {
+        void peopleFeed.load(version.current);
+        refresh();
+      }
     }, 4000);
     return () => { sub.remove(); clearInterval(id); setTypingSocket(null); socket?.close(); };
-  }, [token, refresh, toast, clearSession]);
+  }, [token, peopleFeed, refresh, toast, clearSession]);
 
   /** POST to a public auth route on the given server; turns network / server problems into readable errors. */
   const authPost = useCallback(async (base: string, path: string, body: object) => {
@@ -364,7 +379,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   return (
-    <StoreCtx.Provider value={{ ready, server, token, state, now, toasts, checkEmail, login, signup, verifyEmail, resendCode, api: call, logout, refresh, act, toast, upload, openFile }}>
+    <StoreCtx.Provider value={{ ready, server, token, state, peopleFeed, now, toasts, checkEmail, login, signup, verifyEmail, resendCode, api: call, logout, refresh, act, toast, upload, openFile }}>
       {children}
     </StoreCtx.Provider>
   );

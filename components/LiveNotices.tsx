@@ -34,7 +34,7 @@ function ding() {
 /**
  * Live notices in the open web app — what the phone gets as a push: a personal message, being added to a group,
  * and every step of your P2P orders (paid, released, cancelled, appeal, chat…). Small cards at the top right; with the
- * tab in the background a system notification instead. Nothing is shown for the chat or order you are looking at.
+ * tab in the background a system notification instead. Order alerts are hidden while viewing that order.
  * (A brand-new P2P order has its own full-screen alert: NewOrderAlert.) Rendered once inside StoreProvider.
  */
 export function LiveNotices() {
@@ -62,7 +62,6 @@ export function LiveNotices() {
       if (looking && here === `/p2p/order/${id}`) return; // already on that order: it updates live
       item = { n, href: `/p2p/order/${id}`, kind: "p2p" };
     } else if (t === "pm" || t === "group") {
-      if (looking && here.startsWith(people)) return; // the chat list shows it (unread count)
       item = { n, href: people, kind: t };
     } else return; // other kinds already have their own place on the web (inbox badges, calls, reminders)
 

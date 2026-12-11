@@ -190,9 +190,10 @@ export class PeopleService {
     const text = e2e ? "" : optStr(p.text, MAX_MESSAGE) ?? "";
     if (!e2e && !text && !attachments.length) throw badRequest("Type a message or attach a file");
     const now = Date.now();
+    const viewOnce = !forwarded && viewOnceFlag(p.viewOnce, attachments, !!e2e);
     await tx.em.insert(PersonalMessageEntity, {
       id: newId("pm"), chatId: chat.id, authorId: me.id, text, attachments, createdAt: now,
-      expiresAt: expiryFor({ disappearSeconds: timerFor(chat, me.id, hidden) }, now), viewOnce: !forwarded && viewOnceFlag(p.viewOnce, attachments), e2e, hiddenForRecipient: hidden,
+      expiresAt: expiryFor({ disappearSeconds: timerFor(chat, me.id, hidden) }, now), viewOnce, e2e, hiddenForRecipient: hidden,
       replyTo, forwarded,
     });
     chat.lastMessageAt = now;
@@ -200,7 +201,7 @@ export class PeopleService {
     await tx.em.save(chat);
     if (hidden) { tx.onlyUsers(me.id); return chat.id; } // no push, no live ping for them
     tx.onlyUsers(me.id, other.id);
-    this.push.notify(tx, [other.id], { title: me.name, body: e2e ? lockedPreview(attachments.length) : preview(text, attachments, !!p.viewOnce && attachments.length > 0), data: { type: "pm", id: chat.id } });
+    this.push.notify(tx, [other.id], { title: me.name, body: e2e && !viewOnce ? lockedPreview(attachments.length) : preview(text, attachments, viewOnce), data: { type: "pm", id: chat.id } });
     return chat.id;
   }
 

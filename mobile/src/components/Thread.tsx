@@ -122,12 +122,16 @@ function ViewOnceLocked({ a }: { a: Attachment }) {
 function ViewOnceBody({ m, mine, onOpen, press }: { m: Message; mine: boolean; onOpen: () => void; press?: MediaPress }) {
   const { c } = useTheme();
   const kind = m.attachments.some((a) => a.mime.startsWith("video/")) ? "Video" : "Photo";
+  const label = `View-once ${m.attachments.length ? kind.toLowerCase() : "media"}`;
   const box = { flexDirection: "row" as const, alignItems: "center" as const, gap: 8, backgroundColor: "rgba(0,0,0,0.06)", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 9, marginTop: 4 };
   if (m.attachments.length && !mine && !m.viewedAt) {
     return (
-      <Pressable onPress={onOpen} style={box} accessibilityLabel={`Open view-once ${kind.toLowerCase()}`}>
+      <Pressable onPress={onOpen} style={box} accessibilityRole="button" accessibilityLabel={`Open ${label.toLowerCase()}`}>
         <Ionicons name="radio-button-on" size={18} color={c.accent} />
-        <T weight="600">{kind} · view once — tap to open</T>
+        <View style={{ flexShrink: 1 }}>
+          <T weight="600">{label}</T>
+          <T size={12} muted>Tap to open</T>
+        </View>
       </Pressable>
     );
   }
@@ -135,9 +139,9 @@ function ViewOnceBody({ m, mine, onOpen, press }: { m: Message; mine: boolean; o
     : m.viewedAt ? `Opened ${time(m.viewedAt)}` : mine ? "Not opened yet" : "Opened";
   return (
     <View>
-      {m.attachments.length > 0 && <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#d97706", marginTop: 4 }}>View once · kept for admins (audit)</Text>}
-      {m.attachments.map((a) => <AttachmentChip key={a.id} a={a} {...press} />)}
-      <View style={box}><Ionicons name="radio-button-on-outline" size={17} color={c.muted} /><T muted>View-once {kind.toLowerCase()} · {opened}</T></View>
+      {!m.local && m.attachments.length > 0 && <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#d97706", marginTop: 4 }}>View once · kept for admins (audit)</Text>}
+      {!m.local && m.attachments.map((a) => <AttachmentChip key={a.id} a={a} {...press} />)}
+      <View style={box}><Ionicons name="radio-button-on-outline" size={17} color={c.muted} /><T muted>{label} · {opened}</T></View>
     </View>
   );
 }
@@ -229,12 +233,13 @@ export function snippet(m: Pick<Message, "text" | "attachments" | "viewOnce" | "
 }
 
 /** Customer, reseller and internal messages each get a distinct look. */
-export function MessageList({ messages: all, side, onRetry, viewer = "team", wallpaper = true, openAction = "message.open", tools, onCallPress }: {
+export function MessageList({ messages: all, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress }: {
   messages: Message[];
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
   viewer?: "team" | "reseller";
   wallpaper?: boolean;
+  showAuthor?: boolean;
   /** action that opens a view-once message ("pm.open" in personal chats) */
   openAction?: string;
   /** reply / forward / star / pin / select (personal chats and groups) */
@@ -493,7 +498,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
                     <Ionicons name="arrow-redo" size={12} color={c.muted} /><Text style={{ fontSize: 11.5, fontStyle: "italic", color: c.muted }}>Forwarded</Text>
                   </View>
                 )}
-                {first && <Text style={{ fontSize: 12, fontWeight: "700", color: resellerIn ? c.reseller : c.accentStrong, marginBottom: 1 }}>{m.authorName}</Text>}
+                {showAuthor && first && <Text style={{ fontSize: 12, fontWeight: "700", color: resellerIn ? c.reseller : c.accentStrong, marginBottom: 1 }}>{m.authorName}</Text>}
                 {gone ? <Deleted mine={mine} /> : m.deleted ? <AuditCopy /> : null}
                 {!!m.replyTo && !gone && (
                   <Pressable onPress={() => (quoted ? jump(quoted.id) : undefined)} onLongPress={usable ? () => toggle(m.id) : undefined} delayLongPress={350} disabled={!!sel.length}

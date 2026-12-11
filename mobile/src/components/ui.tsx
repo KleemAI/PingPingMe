@@ -160,17 +160,17 @@ export function Sheet({ open, onClose, title, headerContent, footerContent, chil
   );
 }
 
-export function Chips<V extends string>({ items, value, onChange }: { items: { id: V; label: string; count?: number }[]; value: V; onChange: (v: V) => void }) {
+export function Chips<V extends string>({ items, value, onChange, compact = false }: { items: { id: V; label: string; count?: number }[]; value: V; onChange: (v: V) => void; compact?: boolean }) {
   const { c } = useTheme();
   const g = useGlass();
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 10 }} style={{ flexGrow: 0, flexShrink: 0 }}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: compact ? 6 : 8, paddingHorizontal: compact ? 14 : 16, paddingVertical: compact ? 6 : 10 }} style={{ flexGrow: 0, flexShrink: 0 }}>
       {items.map((it) => {
         const on = it.id === value;
         return (
-          <Pressable key={it.id} onPress={() => onChange(it.id)} style={{ flexDirection: "row", gap: 5, alignItems: "center", backgroundColor: on ? g.chipOn : g.field, borderWidth: 1, borderColor: on ? g.chipOn : g.fieldBorder, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 7, boxShadow: on ? g.pillGlow : undefined }}>
-            <Text style={{ color: on ? g.chipOnText : g.text, fontWeight: on ? "700" : "500", fontSize: 14 }}>{it.label}</Text>
-            {it.count !== undefined && <Text style={{ color: on ? g.chipOnText : g.muted, fontSize: 11.5, opacity: 0.75 }}>{it.count}</Text>}
+          <Pressable key={it.id} onPress={() => onChange(it.id)} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={compact ? { top: 4, bottom: 4 } : undefined} style={{ flexDirection: "row", gap: 5, alignItems: "center", backgroundColor: compact ? (on ? c.accentSoft : c.card) : (on ? g.chipOn : g.field), borderWidth: 1, borderColor: compact ? (on ? c.accent : c.border) : (on ? g.chipOn : g.fieldBorder), borderRadius: 999, paddingHorizontal: compact ? 11 : 16, paddingVertical: compact ? 6 : 7, boxShadow: on && !compact ? g.pillGlow : undefined }}>
+            <Text style={{ color: on ? (compact ? c.accentStrong : g.chipOnText) : g.text, fontWeight: on ? "700" : "500", fontSize: compact ? 13 : 14 }}>{it.label}</Text>
+            {it.count !== undefined && <Text style={{ color: on ? (compact ? c.accentStrong : g.chipOnText) : g.muted, fontSize: 11.5, opacity: 0.75 }}>{it.count}</Text>}
           </Pressable>
         );
       })}
@@ -204,13 +204,20 @@ export function Empty({ icon, title, text }: { icon: IconName; title: string; te
   );
 }
 
-export function SearchBar({ value, onChange, placeholder, autoFocus, autoCorrect }: { value: string; onChange: (v: string) => void; placeholder: string; autoFocus?: boolean; autoCorrect?: boolean }) {
+export function SearchBar({ value, onChange, placeholder, autoFocus, autoCorrect, style, clearable }: {
+  value: string; onChange: (v: string) => void; placeholder: string; autoFocus?: boolean;
+  autoCorrect?: boolean; style?: StyleProp<ViewStyle>; clearable?: boolean;
+}) {
   const { c } = useTheme();
   const g = useGlass();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: g.field, borderWidth: 1, borderColor: g.fieldBorder, borderRadius: 14, marginHorizontal: 16, marginTop: 10, paddingHorizontal: 14, height: 46 }}>
+    <View style={[{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: g.field, borderWidth: 1, borderColor: g.fieldBorder, borderRadius: 14, marginHorizontal: 16, marginTop: 10, paddingHorizontal: 14, minHeight: 46 }, style]}>
       <Ionicons name="search" size={19} color={g.muted} />
-      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={c.muted} autoFocus={autoFocus} autoCorrect={autoCorrect} style={{ flex: 1, color: c.text, fontSize: 15 }} />
+      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} accessibilityLabel={placeholder} placeholderTextColor={c.muted} autoFocus={autoFocus} autoCorrect={autoCorrect} style={{ flex: 1, minWidth: 0, color: c.text, fontSize: 15 }} />
+      {clearable && !!value && <Pressable onPress={() => onChange("")} accessibilityRole="button" accessibilityLabel="Clear search"
+        style={{ width: 44, minHeight: 44, alignItems: "center", justifyContent: "center", marginRight: -8 }}>
+        <Ionicons name="close-circle" size={18} color={c.muted} />
+      </Pressable>}
     </View>
   );
 }

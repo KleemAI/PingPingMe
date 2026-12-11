@@ -1,0 +1,55 @@
+import type { PeoplePayload } from "../types";
+
+type PeopleSnapshot = Omit<PeoplePayload, "starred"> & { starred: Set<string> };
+
+/** One chat snapshot and one request queue for this browser store. */
+export function createPeopleFeed() {
+  let snapshot: PeopleSnapshot | null = null;
+  let pending: Promise<void> | undefined;
+  let requestedVersion = -1;
+  let loadedVersion = -1;
+  let dirty = false;
+  const listeners = new Set<() => void>();
+
+  async function drain() {
+    while (dirty) {
+      dirty = false;
+      const version = requestedVersion;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const response = await fetch("/api/people", { cache: "no-store", signal: controller.signal });
+        if (!response.ok && response.status !== 404) continue;
+        // The built-in demo backend has no personal chat endpoint.
+        const data: Partial<PeoplePayload> = response.ok ? await response.json() : {};
+        snapshot = {
+          chats: data.chats ?? [], groups: data.groups ?? [], communities: data.communities ?? [], blocked: data.blocked ?? [],
+          starred: new Set((data.starred ?? []).map((item) => item.messageId)),
+        };
+        loadedVersion = version;
+        listeners.forEach((listener) => listener());
+      } catch { /* Offline: keep the last available chat data. */ }
+      finally { clearTimeout(timeout); }
+    }
+    pending = undefined;
+  }
+
+  function load(version?: number) {
+    if (version !== undefined) {
+      if (version <= loadedVersion || (pending && version <= requestedVersion)) return pending ?? Promise.resolve();
+      requestedVersion = Math.max(requestedVersion, version);
+    }
+    dirty = true;
+    pending ??= Promise.resolve().then(drain);
+    return pending;
+  }
+
+  return {
+    load,
+    snapshot: () => snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}

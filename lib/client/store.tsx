@@ -8,6 +8,7 @@ import { preparePhoto } from "./media";
 import { emitOrder, type NewOrder } from "./orderAlerts";
 import { quietly, track } from "./busy";
 import { clearOutbox } from "./outbox";
+import { createPeopleFeed } from "./peopleFeed";
 
 /** Things the app does by itself while a chat is open (mark it read): no loader for these. */
 const automatic = (type: string, p: Record<string, unknown>) =>
@@ -41,6 +42,7 @@ export type ActOpts = { quiet?: boolean; silent?: boolean };
 
 type Ctx = {
   state: AppState | null;
+  peopleFeed: ReturnType<typeof createPeopleFeed>;
   /** opts.quiet: no loader (BusyBar) · opts.silent: no error toast (the caller shows the failure itself, e.g. a "Not sent" bubble) */
   act: (type: string, payload?: Record<string, unknown>, okText?: string, opts?: ActOpts) => Promise<unknown>;
   refresh: () => Promise<void>;
@@ -65,6 +67,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
   // a string key keeps the callbacks below stable even when an array literal is passed
   const allowedKey = Array.isArray(expect) ? expect.join(",") : expect;
   const [state, setState] = useState<AppState | null>(null);
+  const [peopleFeed] = useState(createPeopleFeed);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const version = useRef(0);
@@ -89,15 +92,17 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     }
     if (!res.ok) return;
     const data = await res.json();
-    if (data.unchanged) return;
+    if (data.unchanged) { void peopleFeed.load(data.version); return; }
+    if (data.version < version.current) return;
     version.current = data.version;
     const s = data.state as AppState;
     if (!allowedKey.split(",").includes(s.scope)) {
       router.replace(HOME[s.scope]);
       return;
     }
+    void peopleFeed.load(data.version);
     setState(s);
-  }, [allowedKey, router]);
+  }, [allowedKey, peopleFeed, router]);
 
   // Live updates. With the NestJS backend, Socket.IO pushes "changed" after every write
   // (signed in with the session cookie); a slow poll stays on as a safety net.
@@ -108,8 +113,16 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     let live = false;
     if (REALTIME_URL) {
       socket = io(realtimeOrigin(), { withCredentials: true, transports: ["websocket", "polling"] });
-      socket.on("ready", () => { live = true; refresh(); emitCallEvent({ type: "ready" }); });
-      socket.on("changed", () => refresh());
+      socket.on("ready", ({ version }: { version: number }) => {
+        live = true;
+        void peopleFeed.load(version);
+        refresh();
+        emitCallEvent({ type: "ready" });
+      });
+      socket.on("changed", ({ version }: { version: number }) => {
+        void peopleFeed.load(version);
+        refresh();
+      });
       socket.on("p2p_order", (o: NewOrder) => emitOrder(o)); // someone ordered on my P2P ad → ring
       socket.on("notice", (n: Notice) => emitNotice(n)); // what my phone gets as a push (a message, a P2P order step…)
       // voice / video calls: the call manager (components/calls/CallProvider) rings, updates and closes calls
@@ -131,7 +144,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       if (!live || tick % 5 === 0) refresh();
     }, 3000);
     return () => { clearInterval(id); setTypingSocket(null); socket?.close(); };
-  }, [refresh, router]);
+  }, [peopleFeed, refresh, router]);
 
   const act = useCallback(
     // the loader (BusyBar) stays on until the screen shows the result, not just until the server answers
@@ -175,7 +188,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
   }), [toast]);
 
   return (
-    <StoreCtx.Provider value={{ state, act, refresh, toast, upload, now }}>
+    <StoreCtx.Provider value={{ state, peopleFeed, act, refresh, toast, upload, now }}>
       <CallProvider>{children}</CallProvider>
       <NewOrderAlert />
       <LiveNotices />

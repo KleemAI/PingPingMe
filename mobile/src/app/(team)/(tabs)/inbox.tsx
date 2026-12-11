@@ -8,13 +8,14 @@ import { useTeam } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import type { ContactType, Conversation, GroupChat, PersonalChat } from "@/lib/types";
 import { CONV_STATUS, PRIORITY, isUnanswered, listTime } from "@/lib/format";
-import { Avatar, Chips, Empty, Input, Button, Pill, SearchBar, Sheet, StatusPill, T } from "@/components/ui";
+import { Avatar, Badge, Chips, Empty, Input, Button, Pill, SearchBar, Sheet, StatusPill, T } from "@/components/ui";
 import { Ticks } from "@/components/Thread";
 import { plain } from "@/lib/chatFormat";
 import { fuzzyScore } from "@/lib/fuzzy";
 import { matchesChatUsername } from "@/lib/username";
 import { HitRowView, SEARCH_FILTERS, SearchEmpty, hitRows, useGlobalSearch, type SearchType } from "@/components/GlobalSearch";
 import { msgText, useE2E } from "@/lib/e2e";
+import { typingText, useTypingAll } from "@/lib/typing";
 import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { ChatActions, FolderTabs, RowMarks, SelectedTick, useChatPrefs, useFolderTab, type MenuChat } from "@/components/ChatFolders";
 import { confirm } from "@/components/Confirm";
@@ -71,6 +72,7 @@ export default function Inbox() {
   const fresh = useMemo(() => newChatCandidates(db, kind, term), [db, kind, term]);
   // group chats live in the Customer inbox too (customers and the team together)
   const { chats: personal, groups, reload } = usePersonalChats();
+  const typingByChat = useTypingAll();
   // offline / a failed request: stop waiting for them after a while and show what we have
   const [gaveUp, setGaveUp] = useState(false);
   useEffect(() => { const t = setTimeout(() => setGaveUp(true), 8000); return () => clearTimeout(t); }, []);
@@ -154,34 +156,49 @@ export default function Inbox() {
     id, label: { open: "Open", mine: "Mine", unassigned: "Unassigned", unread: "Unread", unanswered: "Unanswered", waiting_customer: "Waiting on customer", waiting_reseller: "Waiting on reseller", resolved: "Resolved", failed: "Failed sends", all: "All", blocked: "Blocked" }[id],
     count: ["open", "mine", "unassigned", "unread", "unanswered", "failed", "blocked"].includes(id) ? base.filter((cv) => match(cv, id)).length : undefined,
   }));
+  const newChatActions = [
+    { label: "New group", icon: "people-outline", href: "/people/new-group" },
+    { label: "New community", icon: "megaphone-outline", href: "/people/new-community" },
+  ] as const;
+  const rowSurface = { backgroundColor: c.card, borderColor: c.border };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
-      <View style={{ flexDirection: "row", marginHorizontal: 14, marginTop: 10, backgroundColor: c.card2, borderRadius: 10, padding: 3 }}>
-        {(["customer", "business"] as ContactType[]).map((k) => (
-          <Pressable key={k} onPress={() => setKind(k)} style={{ flex: 1, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, paddingVertical: 8, borderRadius: 8, backgroundColor: kind === k ? c.card : "transparent" }}>
-            <Ionicons name={k === "customer" ? "person-outline" : "business-outline"} size={15} color={kind === k ? c.accentStrong : c.muted} />
-            <T weight={kind === k ? "600" : "400"} size={14} color={kind === k ? c.accentStrong : c.muted}>{k === "customer" ? "Customers" : "Business"}</T>
-            {kindCount(k) > 0 && <View style={{ backgroundColor: c.accent, borderRadius: 9, minWidth: 18, paddingHorizontal: 4, alignItems: "center" }}><T size={11} color="#fff" weight="700">{kindCount(k)}</T></View>}
-          </Pressable>
-        ))}
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <View style={[styles.inboxTabs, { borderColor: c.border, backgroundColor: c.card2 }]}>
+        {(["customer", "business"] as const).map((k) => {
+          const active = kind === k;
+          const color = active ? c.accentStrong : c.muted;
+          return (
+            <Pressable key={k} onPress={() => setKind(k)} accessibilityRole="tab" accessibilityState={{ selected: active }}
+              style={({ pressed }) => [styles.inboxTab, { backgroundColor: pressed || active ? c.card : "transparent" }]}>
+              <Ionicons name={k === "customer" ? "person-outline" : "business-outline"} size={16} color={color} />
+              <T weight={active ? "700" : "500"} size={13.5} color={color} numberOfLines={1} style={{ flexShrink: 1 }}>{k === "customer" ? "Customers" : "Business"}</T>
+              <Badge n={kindCount(k)} />
+            </Pressable>
+          );
+        })}
       </View>
-      <SearchBar value={q} onChange={setQ} placeholder={kind === "business" ? "Search company, contact, message" : "Search @username or message"} autoCorrect={false} />
-      {kind === "customer" && (
-        <Pressable onPress={() => router.push("/people/new-group")} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 14, marginTop: 8, paddingVertical: 4, opacity: pressed ? 0.6 : 1 })}>
-          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.accent, alignItems: "center", justifyContent: "center" }}><Ionicons name="people" size={17} color="#fff" /></View>
-          <T weight="600" color={c.accentStrong}>New group</T>
+      <View style={styles.searchRow}>
+        <SearchBar value={q} onChange={setQ} placeholder={kind === "business" ? "Search business chats" : "Search @username or message"} autoCorrect={false} clearable style={styles.searchField} />
+        <Pressable onPress={() => setSim(true)} accessibilityRole="button" accessibilityLabel="Simulate incoming message"
+          style={({ pressed }) => [styles.incomingButton, rowSurface, pressed && { backgroundColor: c.card2 }]}>
+          <Ionicons name="download-outline" size={21} color={c.accentStrong} />
         </Pressable>
-      )}
-      {kind === "customer" && (
-        <Pressable onPress={() => router.push("/people/new-community")} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 14, marginTop: 6, paddingVertical: 4, opacity: pressed ? 0.6 : 1 })}>
-          <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: c.accent, alignItems: "center", justifyContent: "center" }}><Ionicons name="megaphone" size={16} color="#fff" /></View>
-          <T weight="600" color={c.accentStrong}>New community</T>
-        </Pressable>
+      </View>
+      {kind === "customer" && !term.text && (
+        <View style={styles.creationRow}>
+          {newChatActions.map(({ label, icon, href }) => (
+            <Pressable key={href} onPress={() => router.push(href)} accessibilityRole="button"
+              style={({ pressed }) => [styles.creationButton, rowSurface, pressed && { backgroundColor: c.card2 }]}>
+              <Ionicons name={icon} size={17} color={c.accentStrong} />
+              <T size={13} weight="600" color={c.accentStrong} style={{ flexShrink: 1 }}>{label}</T>
+            </Pressable>
+          ))}
+        </View>
       )}
       {searchingNow ? <Chips items={SEARCH_FILTERS} value={stype} onChange={setStype} /> : <>
         <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />
-        <Chips items={chips} value={filter} onChange={setFilter} />
+        <Chips items={chips} value={filter} onChange={setFilter} compact />
       </>}
       {/* personal chats and groups (another request) are still on the way: rows, not a list that's missing its newest
           chats and then reshuffles when they arrive */}
@@ -192,6 +209,9 @@ export default function Inbox() {
       <FlatList
         data={rows}
         keyExtractor={(x) => x.id}
+        extraData={typingByChat}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.listContent}
         ListEmptyComponent={fresh.length || extra.length ? undefined : kind === "business" && term.digits.length >= 8
           ? <View style={{ padding: 24, gap: 10, alignItems: "center" }}>
               <T muted>Nobody with this number yet.</T>
@@ -223,19 +243,20 @@ export default function Inbox() {
           if (item.pc) {
             const pc = item.pc;
             const last = pc.messages.at(-1);
+            const typing = pc.blocked ? null : typingText(typingByChat[`pm:${pc.id}`] ?? [], false);
             return (
               <Pressable onPress={() => router.push({ pathname: "/people/[id]", params: { id: pc.id } })} onLongPress={() => setMenu(menuOf(item))} delayLongPress={350}
-                style={({ pressed }) => ({ flexDirection: "row", gap: 12, paddingLeft: 14, backgroundColor: pressed || selected(item) ? c.card2 : c.card })}>
-                <View style={{ paddingVertical: 10 }}><Avatar name={pc.with.name} size={50} />{selected(item) && <SelectedTick />}</View>
-                <View style={{ flex: 1, paddingVertical: 10, paddingRight: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, gap: 2 }}>
+                style={({ pressed }) => [styles.chatRow, rowSurface, (pressed || selected(item)) && { backgroundColor: c.card2 }]}>
+                <View><Avatar name={pc.with.name} size={44} />{selected(item) && <SelectedTick />}</View>
+                <View style={styles.chatContent}>
                   <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-                    <T size={16} numberOfLines={1} style={{ flex: 1 }}>{pc.with.name}</T>
+                    <T size={15.5} weight={pc.unread ? "700" : "600"} numberOfLines={1} style={{ flex: 1 }}>{pc.with.name}</T>
                     <T size={12} color={pc.unread || isMarkedUnread(ix, refOf(item)) ? c.accent : c.muted} weight={pc.unread ? "600" : "400"}>{listTime(pc.lastMessageAt)}</T>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : "📎 Attachment"}` : ""}</T>
+                    {typing ? <T size={14} weight="600" color={c.accentStrong} numberOfLines={1} style={{ flex: 1 }}>{typing}</T> : <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : "📎 Attachment"}` : ""}</T>}
                     <RowMarks ix={ix} chat={refOf(item)} unread={pc.unread} />
-                    {pc.unread > 0 && <View style={{ backgroundColor: c.accent, borderRadius: 10, minWidth: 20, height: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }}><T size={11} color="#fff" weight="700">{pc.unread}</T></View>}
+                    <Badge n={pc.unread} />
                   </View>
                   <T size={11.5} muted>{pc.with.role === "team" ? "Personal · our team" : "Personal"}</T>
                 </View>
@@ -245,19 +266,20 @@ export default function Inbox() {
           if (item.g) {
             const g = item.g;
             const last = g.messages.at(-1);
+            const typing = typingText(typingByChat[`group:${g.id}`] ?? [], true);
             return (
               <Pressable onPress={() => router.push({ pathname: "/people/group/[id]", params: { id: g.id } })} onLongPress={() => setMenu(menuOf(item))} delayLongPress={350}
-                style={({ pressed }) => ({ flexDirection: "row", gap: 12, paddingLeft: 14, backgroundColor: pressed || selected(item) ? c.card2 : c.card })}>
-                <View style={{ paddingVertical: 10 }}><Avatar name={g.name} size={50} icon={g.announcement ? "megaphone" : "people"} />{selected(item) && <SelectedTick />}</View>
-                <View style={{ flex: 1, paddingVertical: 10, paddingRight: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, gap: 2 }}>
+                style={({ pressed }) => [styles.chatRow, rowSurface, (pressed || selected(item)) && { backgroundColor: c.card2 }]}>
+                <View><Avatar name={g.name} size={44} icon={g.announcement ? "megaphone" : "people"} />{selected(item) && <SelectedTick />}</View>
+                <View style={styles.chatContent}>
                   <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-                    <T size={16} numberOfLines={1} style={{ flex: 1 }}>{g.name}</T>
+                    <T size={15.5} weight={g.unread ? "700" : "600"} numberOfLines={1} style={{ flex: 1 }}>{g.name}</T>
                     <T size={12} color={g.unread || isMarkedUnread(ix, refOf(item)) ? c.accent : c.muted} weight={g.unread ? "600" : "400"}>{listTime(g.lastMessageAt)}</T>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{!last ? membersLabel(g) : last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : "📎 Attachment"}`}</T>
+                    {typing ? <T size={14} weight="600" color={c.accentStrong} numberOfLines={1} style={{ flex: 1 }}>{typing}</T> : <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{!last ? membersLabel(g) : last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : "📎 Attachment"}`}</T>}
                     <RowMarks ix={ix} chat={refOf(item)} unread={g.unread} />
-                    {g.unread > 0 && <View style={{ backgroundColor: c.accent, borderRadius: 10, minWidth: 20, height: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }}><T size={11} color="#fff" weight="700">{g.unread}</T></View>}
+                    <Badge n={g.unread} />
                   </View>
                   <T size={11.5} muted>Group · {membersLabel(g)}</T>
                 </View>
@@ -272,11 +294,11 @@ export default function Inbox() {
           const blocked = !!ct.blockedAt;
           return (
             <Pressable onPress={() => router.push(`/chat/${cv.id}`)} onLongPress={() => setMenu(menuOf(item))} delayLongPress={350}
-              style={({ pressed }) => ({ flexDirection: "row", gap: 12, paddingLeft: 14, backgroundColor: pressed || selected(item) ? c.card2 : c.card })}>
-              <View style={{ paddingVertical: 10 }}><Avatar name={co?.name ?? ct.name} size={50} />{selected(item) && <SelectedTick />}</View>
-              <View style={{ flex: 1, paddingVertical: 10, paddingRight: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, gap: 2 }}>
+              style={({ pressed }) => [styles.chatRow, rowSurface, (pressed || selected(item)) && { backgroundColor: c.card2 }]}>
+              <View><Avatar name={co?.name ?? ct.name} size={44} />{selected(item) && <SelectedTick />}</View>
+              <View style={styles.chatContent}>
                 <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-                  <T size={16} numberOfLines={1} style={{ flex: 1 }}>{co ? co.name : ct.name}</T>
+                  <T size={15.5} weight={cv.unread ? "700" : "600"} numberOfLines={1} style={{ flex: 1 }}>{co ? co.name : ct.name}</T>
                   <T size={12} color={cv.unread || isMarkedUnread(ix, refOf(item)) ? c.accent : c.muted} weight={cv.unread ? "600" : "400"}>{listTime(cv.lastMessageAt)}</T>
                 </View>
                 {co && <T size={12.5} muted numberOfLines={1}>{ct.name}{ct.designation ? ` · ${ct.designation}` : ""}</T>}
@@ -284,7 +306,7 @@ export default function Inbox() {
                   {failed(cv) ? <Ionicons name="alert-circle" size={14} color={c.danger} /> : last?.direction === "out" && last.audience === "customer" ? <Ticks m={last} size={15} /> : null}
                   <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{last?.deleted ? "🚫 This message was deleted" : last?.audience === "internal" ? `📝 ${plain(last.text)}` : last ? plain(last.text) : ""}</T>
                   <RowMarks ix={ix} chat={refOf(item)} unread={cv.unread} />
-                  {cv.unread > 0 && <View style={{ backgroundColor: c.accent, borderRadius: 10, minWidth: 20, height: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }}><T size={11} color="#fff" weight="700">{cv.unread}</T></View>}
+                  <Badge n={cv.unread} />
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 }}>
                   {blocked ? <Pill tone="gray" icon="ban-outline" label="Blocked" /> : <StatusPill meta={CONV_STATUS[cv.status]} />}
@@ -300,15 +322,25 @@ export default function Inbox() {
         }}
       />
       )}
-      <Pressable onPress={() => setSim(true)} style={{ position: "absolute", right: 18, bottom: 18, width: 56, height: 56, borderRadius: 16, backgroundColor: c.accent, alignItems: "center", justifyContent: "center", elevation: 4, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } }}>
-        <Ionicons name="download-outline" size={24} color="#fff" />
-      </Pressable>
       <SimulateSheet open={sim} onClose={() => setSim(false)} />
       <ChatActions chat={menu} ix={ix} folder={tab} onClose={() => setMenu(null)} />
       <NewContactSheet open={adding} onClose={() => setAdding(false)} kind={kind} phone={q.trim()} onCreated={(id) => { setQ(""); router.push(`/chat/${id}`); }} />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  inboxTabs: { flexDirection: "row", marginHorizontal: 14, marginTop: 8, padding: 3, gap: 3, borderWidth: StyleSheet.hairlineWidth, borderRadius: 15 },
+  inboxTab: { flex: 1, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 6, borderRadius: 12 },
+  searchRow: { flexDirection: "row", alignItems: "center", marginHorizontal: 14, marginTop: 8, gap: 8 },
+  searchField: { flex: 1, marginHorizontal: 0, marginTop: 0, minHeight: 46 },
+  incomingButton: { width: 46, height: 46, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, alignItems: "center", justifyContent: "center" },
+  creationRow: { flexDirection: "row", marginHorizontal: 14, marginTop: 8, marginBottom: 2, gap: 8 },
+  creationButton: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 44, paddingHorizontal: 8, paddingVertical: 6, gap: 6, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
+  listContent: { paddingHorizontal: 14, paddingTop: 2, paddingBottom: 12, gap: 6 },
+  chatRow: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 11, paddingVertical: 10, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  chatContent: { flex: 1, minWidth: 0, gap: 2 },
+});
 
 /** New contact typed into the search (by phone number) → its chat opens. */
 function NewContactSheet({ open, onClose, kind, phone, onCreated }: { open: boolean; onClose: () => void; kind: ContactType; phone: string; onCreated: (id: string) => void }) {

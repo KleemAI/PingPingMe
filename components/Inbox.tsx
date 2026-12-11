@@ -8,6 +8,7 @@ import { ForwardDialog, GroupView, NewGroup, PersonalChatView, callPreview, memb
 import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { useE2E } from "@/lib/client/e2e";
+import { typingText, useTypingAll } from "@/lib/client/typing";
 import { NewCommunity } from "./Community";
 import { SearchChips, SearchResults, useGlobalSearch, type SearchHit, type SearchType } from "./GlobalSearch";
 import { fuzzyScore } from "@/lib/fuzzy";
@@ -105,6 +106,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const active = convs.find((c) => c.id === activeId) ?? null;
   // group chats live in the Customer inbox too (customers and the team together)
   const { chats: personal, groups, communities, starred, blocked: blockedPeople, reload: reloadGroups } = usePersonalChats();
+  const typingByChat = useTypingAll();
   const { me: myDevice } = useE2E(me.id, []); // to show the last line of encrypted group messages
   const [newGroup, setNewGroup] = useState(false);
   const [newCommunity, setNewCommunity] = useState(false);
@@ -268,6 +270,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
             if (row.kind === "pm") {
               const pc = row.pc;
               const last = pc.messages.at(-1);
+              const typing = pc.blocked ? null : typingText(typingByChat[`pm:${pc.id}`] ?? [], false);
               return (
                 <li key={pc.id} className="group relative">
                   <button onClick={() => selectPm(pc.with.id)} onContextMenu={onMenu(row)} className={`flex w-full items-center gap-3 px-3 text-left transition ${pc.id === activePm?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
@@ -278,7 +281,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                         <span className={`shrink-0 text-[11.5px] ${pc.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(pc.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
-                        <span className="truncate">{callPreview(last, me.id, false) ?? (last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}` : "")}</span>
+                        {typing ? <span className="truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="truncate">{callPreview(last, me.id, false) ?? (last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}` : "")}</span>}
                         <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={pc.unread} />
                         {pc.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{pc.unread}</span>}
                       </div>
@@ -292,6 +295,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
             if (row.kind === "group") {
               const g = row.g;
               const last = g.messages.at(-1);
+              const typing = typingText(typingByChat[`group:${g.id}`] ?? [], true);
               return (
                 <li key={g.id} className="group relative">
                   <button onClick={() => selectGroup(g.id)} onContextMenu={onMenu(row)} className={`flex w-full items-center gap-3 px-3 text-left transition ${g.id === activeGroup?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
@@ -302,7 +306,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                         <span className={`shrink-0 text-[11.5px] ${g.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(g.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
-                        <span className="truncate">{!last ? `${memberCountOf(g).toLocaleString("en-US")} members` : callPreview(last, me.id, true) ?? (last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}`)}</span>
+                        {typing ? <span className="truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="truncate">{!last ? `${memberCountOf(g).toLocaleString("en-US")} members` : callPreview(last, me.id, true) ?? (last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}`)}</span>}
                         <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={g.unread} />
                         {g.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{g.unread}</span>}
                       </div>

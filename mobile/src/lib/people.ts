@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useStore } from "./store";
-import type { Community, GroupChat, GroupMember, GroupMembersPage, Person, PersonalChat } from "./types";
+import type { GroupChat, GroupMember, GroupMembersPage, Person } from "./types";
 
 /** Debounced username lookup shared by the chat list, forward sheet and member picker. */
 export function usePeopleSearch(q: string) {
@@ -28,6 +28,7 @@ export function usePeopleSearch(q: string) {
 }
 
 const versionOf = (s: unknown) => (s as { db?: { version?: number }; version?: number } | null)?.db?.version ?? (s as { version?: number } | null)?.version ?? 0;
+const EMPTY_STARRED = new Set<string>();
 
 /** Personal chats and groups are for customers and our team (resellers don't take part). */
 export const canUsePeople = (role?: string) => role === "customer" || role === "admin" || role === "agent" || role === "reseller";
@@ -40,36 +41,18 @@ export const LARGE_GROUP_TEXT = "Large group · messages are not end-to-end encr
 /** Member count with digit grouping, e.g. "200,000 members". */
 export const membersLabel = (g: Pick<GroupChat, "memberCount" | "members">) => `${(g.memberCount ?? g.members.length).toLocaleString("en-US")} members`;
 
-/** The last /people answer for the signed-in person, so a chat opened again shows at once (not empty while it reloads). */
-let peopleCache: { who: string; d: { chats?: PersonalChat[]; groups?: GroupChat[]; communities?: Community[]; blocked?: Person[]; starred?: { messageId: string }[] } } | null = null;
-
-/** Your personal chats and groups, re-read whenever anything changes (live updates bump the state version). */
+/** Share chat data across screens, with the state version also covering the offline polling fallback. */
 export function usePersonalChats() {
-  const { api, state, token } = useStore();
-  const role = (state as { me?: { role?: string } } | null)?.me?.role;
-  const who = `${(state as { me?: { id?: string } } | null)?.me?.id ?? ""}:${token ?? ""}`;
-  const cached = peopleCache && peopleCache.who === who ? peopleCache.d : null;
-  const [chats, setChats] = useState<PersonalChat[] | null>(cached?.chats ?? null);
-  const [groups, setGroups] = useState<GroupChat[]>(cached?.groups ?? []);
-  const [communities, setCommunities] = useState<Community[]>(cached?.communities ?? []);
-  const [blocked, setBlocked] = useState<Person[]>(cached?.blocked ?? []); // people you blocked (only your own list)
-  const [starred, setStarred] = useState<Set<string>>(() => new Set((cached?.starred ?? []).map((x) => x.messageId))); // messages you starred
+  const { peopleFeed, state, token } = useStore();
+  const enabled = canUsePeople(state?.me.role);
+  const snapshot = useSyncExternalStore(peopleFeed.subscribe, peopleFeed.snapshot, peopleFeed.snapshot);
   const version = versionOf(state);
-  const load = useCallback(async () => {
-    if (!token || !canUsePeople(role)) { setChats([]); setGroups([]); setCommunities([]); setBlocked([]); return; }
-    try {
-      const r = await api("/api/v1/people");
-      if (r.ok) {
-        const d = await r.json();
-        peopleCache = { who, d };
-        setChats(d.chats); setGroups(d.groups ?? []); setCommunities(d.communities ?? []); setBlocked(d.blocked ?? []);
-        setStarred(new Set(((d.starred ?? []) as { messageId: string }[]).map((x) => x.messageId)));
-      }
-    } catch { /* offline: keep what we have */ }
-  }, [api, token, role, who]);
-  useEffect(() => { load(); }, [load, version]);
+  useEffect(() => { if (enabled) void peopleFeed.load(version); }, [peopleFeed, enabled, version]);
+  const reload = useCallback(() => peopleFeed.load(), [peopleFeed]);
+  const chats = snapshot?.chats ?? (token ? null : []);
+  const groups = snapshot?.groups ?? [];
   const unread = (chats ?? []).reduce((n, c) => n + c.unread, 0) + groups.reduce((n, g) => n + g.unread, 0);
-  return { chats, groups, communities, blocked, starred, reload: load, unread, enabled: canUsePeople(role) };
+  return { chats, groups, communities: snapshot?.communities ?? [], blocked: snapshot?.blocked ?? [], starred: snapshot?.starred ?? EMPTY_STARRED, reload, unread, enabled };
 }
 
 /** Search / page a group's members on the server (large groups list only a page). q = name or phone; "" = everyone. */

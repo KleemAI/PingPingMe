@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { In, type EntityManager } from "typeorm";
 import type { Attachment, User } from "../common/contract";
+import { E2E_MIME } from "../common/e2e";
 import { AppError, badRequest, forbidden, notFound } from "../common/errors";
 import { VIEW_ONCE_WINDOW } from "../conversations/disappearing";
 import { newId } from "../common/util";
@@ -32,7 +33,6 @@ function readPhotoInfo(mime: string, p: { preview?: unknown; w?: unknown; h?: un
 
 const gb = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
 
-export const E2E_MIME = "application/x-bm-encrypted";
 export const ALLOWED_MIME = [
   "image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf", "text/plain", "text/csv",
   // videos and voice notes (browsers record webm / mp4, phones record m4a / aac / 3gp)

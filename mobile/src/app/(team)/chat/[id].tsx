@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
+import { ChatMenuAction, ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
 import { Pressable, View, useWindowDimensions } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -8,7 +8,7 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useTeam } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { CONV_STATUS, relative } from "@/lib/format";
-import { Avatar, Button, Empty, Sheet, T } from "@/components/ui";
+import { Avatar, Empty, Sheet, T } from "@/components/ui";
 import { confirm } from "@/components/Confirm";
 import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEdits } from "@/components/Thread";
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
@@ -140,14 +140,16 @@ export default function Chat() {
       </ScreenKeyboardAvoidingView>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={co ? `${co.name} · ${ct.name}` : ct.name}>
-        <Button variant="outline" icon="information-circle-outline" title="Contact details" onPress={openInfo} />
-        <ChatOptionButtons chat={{ kind: "conv", id: conv.id }} />
+        <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg }}>
+          <ChatMenuAction icon="information-circle-outline" title="Contact details" onPress={openInfo} />
+          <ChatOptionButtons chat={{ kind: "conv", id: conv.id }} />
+        </View>
         {blocked
           ? <>
               <T muted size={12.5}>Blocked{blockedBy ? ` by ${blockedBy.name}` : ""} · {relative(ct.blockedAt!)}. Messages they sent while blocked stay hidden.</T>
-              <Button variant="outline" icon="checkmark-circle-outline" title={`Unblock ${ct.name}`} onPress={unblock} />
+              <ChatMenuAction icon="checkmark-circle-outline" title={`Unblock ${ct.name}`} onPress={unblock} />
             </>
-          : <Button variant="danger" icon="ban-outline" title={`Block ${ct.name}`} onPress={block} />}
+          : <ChatMenuAction danger icon="ban-outline" title={`Block ${ct.name}`} onPress={block} />}
       </Sheet>
     </View>
   );

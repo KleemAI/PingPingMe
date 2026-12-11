@@ -165,8 +165,8 @@ export function ChatOptionButtons({ chat, onOpenChat, onViewChats, onViewMembers
   };
   if (!onOpenChat) return (
     <>
-      <Button variant="outline" icon={pinned ? "pin" : "pin-outline"} title={pinTitle} onPress={togglePin} />
-      <Button variant="outline" icon="folder-open-outline" title={folderTitle} onPress={() => setPicking(true)} />
+      <ChatMenuAction icon={pinned ? "pin" : "pin-outline"} title={pinTitle} busy={savingPin} onPress={togglePin} />
+      <ChatMenuAction icon="folder-open-outline" title={folderTitle} onPress={() => setPicking(true)} />
     </>
   );
   const warning = tone("amber");
@@ -206,6 +206,24 @@ export function ChatOptionButtons({ chat, onOpenChat, onViewChats, onViewMembers
         {picking && <FolderPicker ix={ix} chat={chat} onDone={() => setPicking(false)} />}
       </Sheet>
     </>
+  );
+}
+
+export function ChatMenuAction({ title, icon, danger, busy, onPress }: {
+  title: string; icon: IconName; danger?: boolean; busy?: boolean; onPress: () => unknown;
+}) {
+  const { c, tone } = useTheme();
+  const color = danger ? c.danger : c.accentStrong;
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ busy: !!busy, disabled: !!busy }} disabled={busy} onPress={onPress}
+      style={({ pressed }) => ({ minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 12,
+        paddingVertical: 8, paddingHorizontal: 10, backgroundColor: pressed ? c.card2 : "transparent" })}>
+      <View style={{ width: 36, height: 36, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: danger ? tone("red").bg : c.accentSoft }}>
+        {busy ? <ActivityIndicator size="small" color={color} /> : <Ionicons name={icon} size={19} color={color} />}
+      </View>
+      <T size={15} weight="600" color={danger ? color : c.text} style={{ flex: 1 }}>{title}</T>
+      {!danger && <Ionicons name="chevron-forward" size={16} color={c.muted} />}
+    </Pressable>
   );
 }
 
