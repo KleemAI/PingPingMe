@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, BadgeCheck, ClipboardList, LogOut, Menu, MessageCircle, MessagesSquare, Moon, ShieldAlert, ShoppingBag, Sun, X } from "lucide-react";
+import { ArrowLeftRight, BadgeCheck, Briefcase, ClipboardList, LogOut, Menu, MessageCircle, MessagesSquare, Moon, ScanLine, ShieldAlert, ShoppingBag, Sun, X } from "lucide-react";
 import { logout, useStore } from "@/lib/client/store";
 import { DevicesButton } from "./LinkedDevices";
 import { usePersonalChats } from "./People";
@@ -15,7 +15,7 @@ import { TodoAlerts, TodoButton } from "./Todo";
 import { StorageMeter } from "./Storage";
 import { AppShellSkeleton } from "./Skeleton";
 
-/** Customer area: left side menu (drawer on phones) with Products, Chat, My requests and the P2P market. */
+/** Customer area with a side menu that becomes a drawer on phones. */
 export default function CustomerShell({ children }: { children: React.ReactNode }) {
   const { state } = useStore();
   const { unread: pmUnread } = usePersonalChats();
@@ -25,7 +25,7 @@ export default function CustomerShell({ children }: { children: React.ReactNode 
   useEffect(() => setDrawer(false), [path]);
 
   if (!state || state.scope !== "customer") {
-    return <AppShellSkeleton navItems={5} topBar="mobile" />;
+    return <AppShellSkeleton navItems={7} topBar="mobile" />;
   }
   const cs = state as CustomerState;
   const openRequests = cs.requests.filter((r) => !["completed", "cancelled"].includes(r.status)).length;
@@ -34,6 +34,8 @@ export default function CustomerShell({ children }: { children: React.ReactNode 
     { href: "/c/chat", label: "Chat with us", icon: MessageCircle, badge: 0 },
     { href: "/c/people", label: "Chats", icon: MessagesSquare, badge: pmUnread },
     { href: "/c/requests", label: "My requests", icon: ClipboardList, badge: openRequests },
+    { href: "/office", label: "Office", icon: Briefcase, badge: 0 },
+    { href: "/scanner", label: "Scanner", icon: ScanLine, badge: 0 },
     { href: "/p2p", label: "P2P market", icon: ArrowLeftRight, badge: 0 },
   ];
   const active = (h: string) => path === h || path.startsWith(h + "/");

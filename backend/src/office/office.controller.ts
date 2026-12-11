@@ -2,14 +2,14 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Res } from "
 import type { Response } from "express";
 import type { User } from "../common/contract";
 import type { Payload } from "../common/util";
-import { CurrentUser, TeamOnly } from "../auth/decorators";
+import { AllowCustomer, CurrentUser, Roles } from "../auth/decorators";
 import { OfficeService } from "./office.service";
 
 /**
- * Office: your own documents and spreadsheets (team). The editors themselves are pages served at /office-editor/… (see main.ts);
+ * Office: your own documents and spreadsheets. The editors themselves are pages served at /office-editor/… (see main.ts);
  * the app loads a file here, hands its content to the editor page, and saves what the page sends back.
  */
-@Controller("office") @TeamOnly()
+@Controller("office") @AllowCustomer() @Roles("admin", "agent", "customer")
 export class OfficeController {
   constructor(private readonly office: OfficeService) {}
 

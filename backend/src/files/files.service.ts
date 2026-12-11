@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { In } from "typeorm";
+import { In, type EntityManager } from "typeorm";
 import type { Attachment, User } from "../common/contract";
 import { AppError, badRequest, forbidden, notFound } from "../common/errors";
 import { VIEW_ONCE_WINDOW } from "../conversations/disappearing";
@@ -112,8 +112,20 @@ export class FilesService {
     return { used: Number(row?.used ?? 0), files: Number(row?.files ?? 0), quota };
   }
 
+  private async officeUploads(em: EntityManager, ids: string[]) {
+    const rows: { id: string }[] = await em.query(
+      `SELECT f.id FROM files f WHERE f.id = ANY($1::text[]) AND EXISTS (
+         SELECT 1 FROM office_docs d WHERE d.owner_id = f.uploaded_by AND (
+           (d.kind = 'doc' AND position('data-file="' || f.id || '"' in d.content) > 0)
+           OR (d.kind IN ('pdf', 'slides') AND position('"' || f.id || '"' in d.content) > 0)
+         )
+       )`, [ids],
+    );
+    return new Set(rows.map(({ id }) => id));
+  }
+
   /**
-   * Team: any file. Everyone: their own uploads, and the payment proof on a P2P order they are part of.
+   * Team: business files. Everyone: their own uploads, and the payment proof on a P2P order they are part of.
    * Reseller: also files attached to the reseller thread of a request they can see.
    * P2P automatic-delivery files are the exception: only the uploader, the ad owner / seller, and the buyer of a completed order.
    */
@@ -189,7 +201,7 @@ export class FilesService {
                  OR EXISTS (SELECT 1 FROM p2p_messages WHERE attachments @> $1::jsonb)) AS business`,
         [JSON.stringify([{ id: fileId }])],
       );
-      if (!w?.private || w.business) return true;
+      if (w?.business || (!w?.private && !(await this.officeUploads(em, [fileId])).has(fileId))) return true;
     }
     const own = await em.count(FileEntity, { where: { id: fileId, uploadedBy: user.id } });
     if (own) return true;
@@ -317,10 +329,12 @@ export class FilesService {
     if (!Array.isArray(ids) || !ids.length) return [];
     if (ids.length > 10) throw badRequest("At most 10 attachments");
     const rows = await tx.em.find(FileEntity, { where: { id: In(ids.map(String)) } });
+    const foreign = rows.filter((f) => f.uploadedBy !== tx.user.id).map((f) => f.id);
+    const privateOffice = isTeam(tx.user) && foreign.length ? await this.officeUploads(tx.em, foreign) : new Set<string>();
     return ids.map((fid) => {
       const f = rows.find((r) => r.id === fid);
       if (!f) throw notFound("Attachment");
-      if (!isTeam(tx.user) && f.uploadedBy !== tx.user.id) throw forbidden("Not your attachment");
+      if (f.uploadedBy !== tx.user.id && (!isTeam(tx.user) || privateOffice.has(f.id))) throw forbidden("Not your attachment");
       return { id: f.id, name: f.name, size: f.size, mime: f.mime, ...photoInfo(f) };
     });
   }

@@ -1,61 +1,116 @@
-import { Platform, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useCustomer } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
-import { AppearanceCard, Avatar, Button, Card, Row, T } from "@/components/ui";
+import { AppearanceCard, Avatar, Button, Card, Pill, Row, T, type IconName } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import { StorageCard } from "@/components/StorageCard";
 import { confirm } from "@/components/Confirm";
 
-/** Customer account: who you are, verification, how to reach us, appearance and sign out. */
+function AccountLink({ icon, title, subtitle, onPress }: { icon: IconName; title: string; subtitle?: string; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={subtitle} onPress={onPress} style={({ pressed }) => [styles.link, { borderColor: c.border, backgroundColor: pressed ? c.card2 : "transparent" }]}>
+      <View style={[styles.linkIcon, { backgroundColor: c.accentSoft }]}><Ionicons name={icon} color={c.accentStrong} size={18} /></View>
+      <View style={[styles.linkText, styles.linkBody]}>
+        <T weight="600">{title}</T>
+        {subtitle && <T muted size={13}>{subtitle}</T>}
+      </View>
+      <Ionicons name="chevron-forward" color={c.muted} size={16} />
+    </Pressable>
+  );
+}
+
+function DocumentShortcut({ icon, title, subtitle, stacked, onPress }: { icon: IconName; title: string; subtitle: string; stacked: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Card style={stacked ? undefined : styles.shortcutCard}>
+      <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={subtitle} onPress={onPress} style={({ pressed }) => [styles.shortcut, { backgroundColor: pressed ? c.card2 : "transparent" }]}>
+        <View style={styles.shortcutTop}>
+          <View style={[styles.shortcutIcon, { backgroundColor: c.accentSoft }]}><Ionicons name={icon} color={c.accentStrong} size={22} /></View>
+          <Ionicons name="arrow-forward-outline" color={c.muted} size={17} />
+        </View>
+        <View style={styles.linkText}>
+          <T size={16} weight="700">{title}</T>
+          <T muted size={13}>{subtitle}</T>
+        </View>
+      </Pressable>
+    </Card>
+  );
+}
+
 export default function Account() {
   const { c } = useTheme();
-  const { cs, server, logout } = useCustomer();
+  const { cs, server, logout, now } = useCustomer();
+  const { width, fontScale } = useWindowDimensions();
   const b = cs.business;
+  const me = cs.me;
+  const upcoming = (cs.broadcasts ?? []).filter(({ dueAt }) => dueAt > now).length;
+  const stackShortcuts = width < 340 || fontScale > 1.3;
   return (
     <ScrollPad>
-      <Card>
-        <View style={{ alignItems: "center", padding: 18, gap: 6 }}>
-          <Avatar name={cs.me.name} size={66} />
-          <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
-            <T size={19} weight="700">{cs.me.name}</T>
-            {cs.me.verified && <Ionicons name="checkmark-circle" size={19} color={c.accentStrong} />}
+      <Card style={{ borderColor: c.borderStrong }}>
+        <View style={[styles.profile, { backgroundColor: c.accentSoft }]}>
+          <Avatar name={me.name} size={60} />
+          <View style={styles.profileText}>
+            <T size={23} weight="700">{me.name}</T>
+            <T muted size={14}>{me.email}</T>
+            <Pill tone={me.verified ? "green" : "amber"} label={me.verified ? "Verified" : "Not verified"}
+              icon={me.verified ? "shield-checkmark" : "shield-outline"} />
           </View>
-          <T muted>{cs.me.email}</T>
         </View>
+        <T muted size={13} style={styles.verification}>{me.verified
+          ? "You can buy and sell on the P2P market."
+          : "You can buy on P2P now. Our team verifies your account before you can sell."}</T>
       </Card>
-      <Card title="Verification" icon="shield-checkmark-outline">
-        <T size={13.5} style={{ padding: 14 }}>{cs.me.verified
-          ? "You are verified — you can also sell on the P2P market."
-          : "You can ask for prices and buy straight away. To sell on the P2P market, our team verifies your account by hand first."}</T>
+      <View style={styles.documents}>
+        <View accessibilityRole="header"><T size={16} weight="700">Documents</T></View>
+        <View style={[styles.shortcuts, { flexDirection: stackShortcuts ? "column" : "row" }]}>
+          <DocumentShortcut icon="folder-open-outline" title="Office" subtitle="Open and edit your files" stacked={stackShortcuts} onPress={() => router.push("/office")} />
+          <DocumentShortcut icon="scan-outline" title="Scanner" subtitle="Scan and sign PDFs" stacked={stackShortcuts} onPress={() => router.push("/scanner")} />
+        </View>
+      </View>
+      <Card title="Activity">
+        <AccountLink icon="checkbox-outline" title="My To-Do" subtitle="Tasks and notes" onPress={() => router.push("/todo")} />
+        <AccountLink icon="alarm-outline" title="Reminders from us" subtitle={`${upcoming} upcoming`} onPress={() => router.push("/reminders")} />
+        <AccountLink icon="swap-horizontal-outline" title="P2P market" onPress={() => router.push("/p2p")} />
       </Card>
-      <Card title="P2P market" icon="swap-horizontal-outline">
-        <Row title="Open the P2P market" subtitle="Buy from other users — and sell once verified" onPress={() => router.push("/p2p")} />
+      <Card title="Account & privacy">
+        <AccountLink icon="phone-portrait-outline" title="Linked devices" subtitle="Manage signed-in phones and browsers" onPress={() => router.push("/devices")} />
+        <AccountLink icon="ban-outline" title="Blocked contacts" onPress={() => router.push("/people/blocked")} />
       </Card>
-      <Card title="Reminders" icon="alarm-outline">
-        <Row title="My To-Do" subtitle="Your own tasks, with date, time and repeat" onPress={() => router.push("/todo")} />
-        {Platform.OS !== "web" && <Row title="Call test (P0)" subtitle="Voice and video between two phones (LiveKit)" onPress={() => router.push("/call-test")} />}
-        <Row title="Reminders from us" subtitle={`${(cs.broadcasts ?? []).filter((b) => b.dueAt > Date.now()).length} upcoming · we notify you on this phone`} onPress={() => router.push("/reminders")} />
-      </Card>
+      <AppearanceCard />
+      <StorageCard />
       <Card title="Contact us" icon="call-outline">
+        <AccountLink icon="chatbubbles-outline" title="Chat with us" onPress={() => router.push("/shop/support")} />
         {!!b.phone && <Row title="Phone" subtitle={b.phone} />}
         {!!b.email && <Row title="Email" subtitle={b.email} />}
         {!!b.hours && <Row title="Hours" subtitle={b.hours} />}
-        <Row title="Chat with us" subtitle="Usually the quickest way" onPress={() => router.push("/shop/support")} />
       </Card>
-      <StorageCard />
-      <AppearanceCard />
-      <Card title="Linked devices" icon="phone-portrait-outline">
-        <Row title="Linked devices" subtitle="Phones and browsers signed in to your account" onPress={() => router.push("/devices")} />
+      <Card title="Connection" icon="cloud-outline">
+        <Row title="Server" subtitle={server || "same origin"} />
+        {Platform.OS !== "web" && <AccountLink icon="videocam-outline" title="Call test (P0)" subtitle="Voice and video test" onPress={() => router.push("/call-test")} />}
       </Card>
-      <Card title="Privacy" icon="ban-outline">
-        <Row title="Blocked contacts" subtitle="People you blocked in chats" onPress={() => router.push("/people/blocked")} />
-      </Card>
-      <Card title="Connection" icon="cloud-outline"><Row title="Server" subtitle={server || "same origin"} /></Card>
       <Button variant="outline" icon="log-out-outline" title="Sign out" onPress={() => {
         confirm({ title: "Sign out?", message: "You can sign in again any time.", ok: "Sign out", danger: true, icon: "log-out-outline" }).then((ok) => { if (ok) logout(); });
       }} />
     </ScrollPad>
   );
 }
+
+const styles = StyleSheet.create({
+  profile: { flexDirection: "row", alignItems: "center", padding: 16, gap: 14 },
+  profileText: { flex: 1, minWidth: 0, gap: 4 },
+  verification: { paddingHorizontal: 16, paddingVertical: 12, lineHeight: 19 },
+  documents: { gap: 9 },
+  shortcuts: { gap: 10 },
+  shortcutCard: { flex: 1, minWidth: 0 },
+  shortcut: { flex: 1, minHeight: 108, padding: 14, gap: 10, justifyContent: "space-between" },
+  shortcutTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  shortcutIcon: { width: 40, height: 40, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  link: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  linkIcon: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  linkText: { minWidth: 0, gap: 2 },
+  linkBody: { flex: 1 },
+});

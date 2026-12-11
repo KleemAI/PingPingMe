@@ -1,4 +1,4 @@
-// Office: your own documents and spreadsheets (team), saved on the server; the editor pages are served at /office-editor/….
+// Office: your own files, saved on the server; the editor pages are served at /office-editor/….
 // WARNING: resets the database to the demo data first. Start the API (demo seed) first, then: npm run test:e2e
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,9 +33,51 @@ test("the editor page is served without signing in (it never sees a token)", asy
   assert.equal((await fetch(`${BASE}/office-editor/sheet.js`, { method: "HEAD" })).status, 200);
 });
 
-test("team only: customers have no Office", async () => {
-  assert.equal((await rahul.send("GET", "/office")).status, 403);
-  assert.equal((await rahul.send("POST", "/office", { kind: "doc" })).status, 403);
+test("customers can save and replace their own scans; Office files stay private", async () => {
+  const reseller = await login("kiran@techhub.in");
+  assert.equal((await reseller.send("GET", "/office")).status, 403);
+  assert.equal((await fetch(`${API}/office`)).status, 401);
+
+  const upload = async (who, label) => {
+    const content = `%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n% ${label}\ntrailer << /Root 1 0 R >>\n%%EOF`;
+    const form = new FormData();
+    form.append("file", new Blob([content], { type: "application/pdf" }), `${label}.pdf`);
+    const response = await who.call("/files", { method: "POST", body: form });
+    assert.equal(response.status, 200);
+    return { id: (await response.json()).id, content };
+  };
+
+  const scan = await upload(rahul, "Customer scan");
+  const imported = await rahul.send("POST", "/office/import", { fileId: scan.id });
+  assert.equal(imported.status, 201);
+  const doc = imported.body;
+  assert.equal(doc.kind, "pdf");
+  assert.ok((await rahul.send("GET", "/office")).body.some((f) => f.id === doc.id));
+  assert.equal((await rahul.call(`/files/${scan.id}`)).status, 200);
+  assert.equal((await nisha.call(`/files/${scan.id}`)).status, 404, "the scan upload is private from the team");
+  assert.equal((await nisha.send("GET", `/office/${doc.id}`)).status, 404);
+  assert.equal((await nisha.call(`/office/${doc.id}/export`)).status, 404);
+  assert.ok(!(await nisha.send("GET", "/office")).body.some((f) => f.id === doc.id));
+
+  const teamDoc = (await nisha.send("POST", "/office", { kind: "doc" })).body;
+  assert.equal((await rahul.send("GET", `/office/${teamDoc.id}`)).status, 404);
+  assert.ok(!(await rahul.send("GET", "/office")).body.some((f) => f.id === teamDoc.id));
+  const foreign = await upload(nisha, "Team PDF");
+  assert.equal((await rahul.send("POST", "/office/import", { fileId: foreign.id })).status, 404);
+  assert.equal((await rahul.send("POST", `/office/${doc.id}/pdf`, { fileId: foreign.id })).status, 404);
+  assert.equal((await nisha.send("POST", `/office/${doc.id}/pdf`, { fileId: foreign.id })).status, 404);
+
+  const signed = await upload(rahul, "Customer edited scan");
+  const saved = await rahul.send("POST", `/office/${doc.id}/pdf`, { fileId: signed.id, base: doc.updatedAt });
+  assert.equal(saved.status, 200);
+  assert.equal((await rahul.call(`/office/${doc.id}/export`)).status, 200);
+  assert.equal(await (await rahul.call(`/files/${signed.id}`)).text(), signed.content);
+  assert.equal((await nisha.call(`/files/${signed.id}`)).status, 404);
+  assert.equal((await rahul.send("DELETE", `/office/${doc.id}`)).status, 200);
+
+  const teamPdf = (await nisha.send("POST", "/office/import", { fileId: foreign.id })).body;
+  await nisha.send("DELETE", `/office/${teamPdf.id}`);
+  await nisha.send("DELETE", `/office/${teamDoc.id}`);
 });
 
 test("create, save, rename, list (newest change first), delete", async () => {
