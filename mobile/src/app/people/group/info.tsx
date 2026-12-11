@@ -240,15 +240,13 @@ export default function GroupInfo() {
         )}
       </Sheet>
 
-      <Sheet open={adding} onClose={closePicker} title="Add members">
+      <Sheet open={adding} onClose={closePicker} title="Add members"
+        footerContent={adding && <Button icon="person-add" title={picked.length ? "Add " + picked.length : "Add members"} disabled={!picked.length || picked.length > ADD_BATCH}
+          onPress={() => run("group.addMembers", { userIds: picked.map((p) => p.id) }, "Added").then(closePicker)} />}>
         {adding && (
-          <>
-            <View style={{ height: 420 }}>
-              <PeoplePicker picked={picked} setPicked={setPicked} exclude={group.members.map((m) => m.id)} max={ADD_BATCH} />
-            </View>
-            <Button icon="person-add" title={picked.length ? "Add " + picked.length : "Add members"} disabled={!picked.length || picked.length > ADD_BATCH}
-              onPress={() => run("group.addMembers", { userIds: picked.map((p) => p.id) }, "Added").then(closePicker)} />
-          </>
+          <View style={{ height: 420 }}>
+            <PeoplePicker picked={picked} setPicked={setPicked} exclude={group.members.map((m) => m.id)} max={ADD_BATCH} />
+          </View>
         )}
       </Sheet>
 

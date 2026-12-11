@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useClearUnreadMark } from "@/components/ChatFolders";
-import { KeyboardAvoidingView, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -102,7 +103,7 @@ export default function GroupChatScreen() {
           </View>
         ),
       }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
+      <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         <GroupCallBanner groupId={group.id} />
         {group.canSend !== false && <DisappearingButton row value={group.disappearSeconds}
           onChange={(v) => act("group.disappearing", { groupId: group.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
@@ -153,7 +154,7 @@ export default function GroupChatScreen() {
             await act("scheduled.create", { kind: "group", targetId: group.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat));
           }}
         />
-      </KeyboardAvoidingView>
+      </ScreenKeyboardAvoidingView>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
     </View>
   );

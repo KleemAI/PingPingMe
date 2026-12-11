@@ -1,5 +1,6 @@
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, View } from "react-native";
+import { ActivityIndicator, Linking, Platform, Pressable, View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -153,7 +154,7 @@ export default function NoteEditor() {
           </View>
         ),
       }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
+      <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         {office && editable && <OfficeTip kind="doc" />}
         {finding && (
           <FindPanel count={found.count} at={found.at} lastReplaced={lastReplaced} canUndo={canUndo}
@@ -210,7 +211,7 @@ export default function NoteEditor() {
             )}
           </View>
         )}
-      </KeyboardAvoidingView>
+      </ScreenKeyboardAvoidingView>
     </View>
   );
 }

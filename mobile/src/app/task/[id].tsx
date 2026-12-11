@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, Platform, Pressable, ScrollView, Switch, View } from "react-native";
+import { Keyboard, Platform, Pressable, Switch, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
@@ -279,11 +279,13 @@ export default function TaskEdit() {
         setPickRingtone(false);
       }} />}
 
-      <Sheet open={picking} onClose={() => setPicking(false)} title="Assign to">
-        <SearchBar value={who} onChange={setWho} placeholder="Search people" />
-        <T muted size={12.5}>You can assign this task to one or more people.</T>
-        <View style={{ maxHeight: 360 }}>
-          <ScrollView keyboardShouldPersistTaps="handled">
+      <Sheet open={picking} onClose={() => setPicking(false)} title="Assign to"
+        headerContent={<View style={{ gap: 10 }}>
+          <SearchBar value={who} onChange={setWho} placeholder="Search people" />
+          <T muted size={12.5}>You can assign this task to one or more people.</T>
+        </View>}
+        footerContent={<Button title={`Done (${to.length})`} onPress={() => setPicking(false)} />}>
+        <View>
             {[{ id: me, name: "Me", kind: "team" } as TaskPerson, ...people]
               .filter((p) => !who.trim() || p.name.toLowerCase().includes(who.trim().toLowerCase()))
               .slice(0, 200)
@@ -294,9 +296,7 @@ export default function TaskEdit() {
                   <T style={{ flex: 1 }}>{p.name}</T>
                 </Pressable>
               ))}
-          </ScrollView>
         </View>
-        <Button title={`Done (${to.length})`} onPress={() => setPicking(false)} />
       </Sheet>
 
       <Sheet open={newList !== null} onClose={() => setNewList(null)} title="New List">

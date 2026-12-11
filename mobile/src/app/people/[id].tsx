@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
-import { KeyboardAvoidingView, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -111,7 +112,7 @@ export default function PersonalChatScreen() {
           </View>
         ) : null,
       }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
+      <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         {chat && !blocked && <DisappearingButton row value={chat.disappearSeconds}
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {!chat && chatId && chats === null && !out.length
@@ -162,7 +163,7 @@ export default function PersonalChatScreen() {
             }}
           />
         )}
-      </KeyboardAvoidingView>
+      </ScreenKeyboardAvoidingView>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={person?.name ?? ""}>
         <ChatOptionButtons chat={chat ? { kind: "pm", id: chat.id } : null} />

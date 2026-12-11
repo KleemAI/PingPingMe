@@ -7,6 +7,7 @@ import { callsAvailable } from "@/lib/calls/globals";
 import { inCallRoom } from "@/lib/calls/events";
 import { CallNotify } from "../../../modules/call-notify";
 import { Avatar } from "@/components/ui";
+import { ModalSafeArea } from "@/components/ModalSafeArea";
 import { Glows, useGlass } from "@/components/p2p/glass";
 import { useCalls } from "./CallProvider";
 
@@ -79,7 +80,7 @@ export function IncomingCall() {
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
-      <View style={{ flex: 1, backgroundColor: g.dark ? "rgba(5,6,8,0.96)" : "rgba(240,243,247,0.97)", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 90, paddingBottom: 70 }}>
+      <ModalSafeArea style={{ backgroundColor: g.dark ? "rgba(5,6,8,0.96)" : "rgba(240,243,247,0.97)", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 42, paddingBottom: 24 }}>
         <Glows />
         <View style={{ alignItems: "center", gap: 8 }}>
           <Text style={{ color: g.muted, fontSize: 15, fontWeight: "600", letterSpacing: 0.3 }}>{video ? "Incoming video call" : "Incoming voice call"}</Text>
@@ -110,7 +111,7 @@ export function IncomingCall() {
             {round(c.danger, "call", "Decline", decline, true)}
           </View>
         )}
-      </View>
+      </ModalSafeArea>
     </Modal>
   );
 }

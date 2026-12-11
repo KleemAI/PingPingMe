@@ -9,6 +9,7 @@ import { inr } from "@/lib/p2p";
 import { subscribeOrderAlerts, type OrderAlert } from "@/lib/orderAlerts";
 import { inCallRoom, subscribeCallRoom } from "@/lib/calls/events";
 import { Glows, useGlass } from "./p2p/glass";
+import { ModalSafeArea } from "./ModalSafeArea";
 
 const AUTO_CLOSE = 60_000;
 const timeText = (ms: number) => new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
@@ -80,7 +81,7 @@ export function NewOrderAlert() {
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
-      <View style={{ flex: 1, backgroundColor: g.dark ? "rgba(5,6,8,0.94)" : "rgba(240,243,247,0.96)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <ModalSafeArea style={{ backgroundColor: g.dark ? "rgba(5,6,8,0.94)" : "rgba(240,243,247,0.96)", alignItems: "center", justifyContent: "center", padding: 24 }}>
         <Glows />
         <View style={{ width: "100%", maxWidth: 420, borderRadius: 28, borderWidth: 1, borderColor: g.border, backgroundColor: g.card, backgroundImage: g.sheen, boxShadow: g.cardShadow, padding: 24, alignItems: "center", gap: 6 }}>
           <View style={{ width: 120, height: 120, alignItems: "center", justifyContent: "center", marginBottom: 8 }}>
@@ -111,7 +112,7 @@ export function NewOrderAlert() {
             <Text style={{ color: g.muted, fontSize: 15, fontWeight: "600" }}>Later</Text>
           </Pressable>
         </View>
-      </View>
+      </ModalSafeArea>
     </Modal>
   );
 }

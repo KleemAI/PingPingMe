@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
 import { MAX_SLIDES, moveSlide, newSlide, points, SLIDE_BODY_MAX, SLIDE_TITLE_MAX, THEMES, type Deck, type Slide, type SlideLayout } from "@/lib/slides";
 import { T } from "@/components/ui";
+import { ModalSafeArea } from "@/components/ModalSafeArea";
 
 /** One slide drawn at `width` (16:9). Everything scales with the width, so a thumbnail looks like the full slide. */
 export function SlideView({ slide, width, imageUrl }: { slide: Slide; width: number; imageUrl: (id: string) => string }) {
@@ -150,12 +151,15 @@ export function SlidesEditor({ deck, onChange, imageUrl, pickPhoto, busyPhoto, j
 export function SlidesPlayer({ deck, open, onClose, imageUrl }: { deck: Deck; open: boolean; onClose: () => void; imageUrl: (id: string) => string }) {
   const { width, height } = useWindowDimensions();
   const [n, setN] = useState(0);
-  const w = Math.min(width, (height * 16) / 9);
+  const [viewport, setViewport] = useState<{ width: number; height: number } | null>(null);
+  const w = Math.min(viewport?.width ?? width, ((viewport?.height ?? height) * 16) / 9);
   const i = Math.min(n, deck.slides.length - 1);
   return (
     <Modal visible={open} animationType="fade" onRequestClose={onClose} supportedOrientations={["portrait", "landscape"]} onShow={() => setN(0)}>
       <StatusBar hidden />
-      <View style={{ flex: 1, backgroundColor: "#000", alignItems: "center", justifyContent: "center" }}>
+      <ModalSafeArea style={{ backgroundColor: "#000" }}>
+      <View onLayout={({ nativeEvent: { layout } }) => setViewport({ width: layout.width, height: layout.height })}
+        style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
         <SlideView slide={deck.slides[i]} width={w} imageUrl={imageUrl} />
         <Pressable style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: "40%" }} onPress={() => setN(Math.max(0, i - 1))} accessibilityLabel="Previous slide" />
         <Pressable style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: "60%" }} onPress={() => (i < deck.slides.length - 1 ? setN(i + 1) : onClose())} accessibilityLabel="Next slide" />
@@ -166,6 +170,7 @@ export function SlidesPlayer({ deck, open, onClose, imageUrl }: { deck: Deck; op
           <T size={12.5} color="#fff">{i + 1} / {deck.slides.length}</T>
         </View>
       </View>
+      </ModalSafeArea>
     </Modal>
   );
 }

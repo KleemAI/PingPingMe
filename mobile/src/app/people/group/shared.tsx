@@ -6,6 +6,7 @@ import * as Sharing from "expo-sharing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFileSource } from "@/components/Media";
 import { ListSkeleton } from "@/components/Skeleton";
+import { ModalSafeArea } from "@/components/ModalSafeArea";
 import { Empty, T } from "@/components/ui";
 import { plain } from "@/lib/chatFormat";
 import { decryptedUri, filesOf, looks, openMessage, useDecryptedUri, useE2E } from "@/lib/e2e";
@@ -135,7 +136,7 @@ export default function GroupSharedScreen() {
       )}
       {photo && "file" in photo && (
         <Modal visible animationType="fade" onRequestClose={() => setPhotoKey(null)}>
-          <View style={{ flex: 1, backgroundColor: "#0b0d10", paddingTop: insets.top, paddingBottom: insets.bottom }}>
+          <ModalSafeArea style={{ backgroundColor: "#0b0d10" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16 }}>
               <T color="#fff" numberOfLines={1} style={{ flex: 1 }}>{photo.file.name}</T>
               <Pressable accessibilityRole="button" accessibilityLabel="Close photo" onPress={() => setPhotoKey(null)} style={styles.close}>
@@ -145,7 +146,7 @@ export default function GroupSharedScreen() {
             <View style={{ flex: 1 }}>
               <SharedImage key={photo.key} file={photo.file} full />
             </View>
-          </View>
+          </ModalSafeArea>
         </Modal>
       )}
     </View>

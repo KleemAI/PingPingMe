@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -49,7 +50,7 @@ export default function PortalRequest() {
       </View>
 
       {tab === "chat" ? (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 48}>
+        <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 48}>
           {mine && <DisappearingButton row value={r.resellerDisappearSeconds}
             onChange={(v) => act("portal.disappearing", { requestId: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
           <MessageList viewer="reseller" wallpaper={false} messages={shown} side={(m) => (m.direction === "in" ? "right" : "left")} />
@@ -60,7 +61,7 @@ export default function PortalRequest() {
               sendNow(outKey!, { text, attachments: att, viewOnce, audience: "reseller" }, msgs.map((m) => m.id),
                 () => act("portal.message", { requestId: r.id, text, attachments: att.map((a) => a.id), viewOnce }, undefined, { quiet: true, silent: true }));
             }} />
-        </KeyboardAvoidingView>
+        </ScreenKeyboardAvoidingView>
       ) : (
         <ScrollPad>
           <View style={{ gap: 6 }}>

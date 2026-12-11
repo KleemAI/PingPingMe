@@ -17,6 +17,7 @@ import { CallLogRow } from "./calls/CallButtons";
 import { callLogText } from "@/lib/calls/format";
 import { SchedulePicker, repeatBlocked } from "./Scheduled";
 import { useTypingSender, type TypingChat } from "@/lib/typing";
+import { ModalSafeArea } from "./ModalSafeArea";
 
 export function Ticks({ m, size = 15 }: { m: Message; size?: number }) {
   const { c } = useTheme();
@@ -94,8 +95,9 @@ function ViewOnceViewer({ items, onClose }: { items: Attachment[]; onClose: () =
   const { server, token } = useStore();
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <ModalSafeArea style={{ backgroundColor: "#000" }}>
       <View style={{ flex: 1, backgroundColor: "#000", alignItems: "center", justifyContent: "center", padding: 10 }}>
-        <Pressable onPress={onClose} hitSlop={12} style={{ position: "absolute", top: 44, right: 18, zIndex: 2, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 20, padding: 8 }} accessibilityLabel="Close">
+        <Pressable onPress={onClose} hitSlop={12} style={{ position: "absolute", top: 12, right: 18, zIndex: 2, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 20, padding: 8 }} accessibilityLabel="Close">
           <Ionicons name="close" size={22} color="#fff" />
         </Pressable>
         <Text style={{ color: "rgba(255,255,255,0.8)", marginBottom: 12 }}>View once — closing this ends it</Text>
@@ -104,6 +106,7 @@ function ViewOnceViewer({ items, onClose }: { items: Attachment[]; onClose: () =
             style={{ width: "100%", flex: 1 }} resizeMode="contain" />
         ))}
       </View>
+      </ModalSafeArea>
     </Modal>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { Redirect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -89,7 +90,7 @@ export default function Login() {
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: c.screen }}>
+    <ScreenKeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: c.screen }}>
       <Glows />
       <Pressable onPress={toggle} hitSlop={10} style={{ position: "absolute", zIndex: 10, top: insets.top + 12, right: 16, width: 40, height: 40, borderRadius: 20, backgroundColor: g.field, borderWidth: 1, borderColor: g.fieldBorder, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={20} color={c.text} />
@@ -175,6 +176,6 @@ export default function Login() {
           )}
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </ScreenKeyboardAvoidingView>
   );
 }

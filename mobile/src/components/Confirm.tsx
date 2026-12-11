@@ -3,6 +3,7 @@ import { Modal, Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
 import { T } from "./ui";
+import { ModalSafeArea } from "./ModalSafeArea";
 import { useGlass } from "./p2p/glass";
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -59,7 +60,8 @@ export function ConfirmHost() {
   const icon: IconName = open?.icon ?? (open?.danger ? "trash-outline" : open?.cancel === null ? "information-circle" : "help-circle-outline");
   return (
     <Modal visible={!!open} transparent animationType="fade" onRequestClose={() => done(false)} statusBarTranslucent>
-      <Pressable onPress={() => done(false)} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center", padding: 28 }}>
+      <ModalSafeArea style={{ backgroundColor: "rgba(0,0,0,0.6)" }}>
+      <Pressable onPress={() => done(false)} style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 28 }}>
         {open && (
           <Pressable onPress={() => {}} accessibilityViewIsModal
             style={{ width: "100%", maxWidth: 380, backgroundColor: c.card, backgroundImage: g.sheen, borderRadius: 26, borderWidth: 1, borderColor: g.border,
@@ -82,6 +84,7 @@ export function ConfirmHost() {
           </Pressable>
         )}
       </Pressable>
+      </ModalSafeArea>
     </Modal>
   );
 }

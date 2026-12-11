@@ -6,6 +6,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ModalSafeArea } from "./ModalSafeArea";
 import { useTheme, type Tone } from "@/lib/theme";
 import { colorFor, initials } from "@/lib/format";
 import { useStore } from "@/lib/store";
@@ -128,23 +129,32 @@ export function Select<V extends string>({ label, value, options, onChange, disa
   );
 }
 
-export function Sheet({ open, onClose, title, headerContent, children }: { open: boolean; onClose: () => void; title: string; headerContent?: React.ReactNode; children: React.ReactNode }) {
+export function Sheet({ open, onClose, title, headerContent, footerContent, children }: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  headerContent?: React.ReactNode;
+  footerContent?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   const { c } = useTheme();
   const g = useGlass();
-  const insets = useSafeAreaInsets();
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }} /* Android too: edge-to-edge windows no longer resize for the keyboard */>
-        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose} />
-        <View style={{ backgroundColor: c.card, backgroundImage: g.sheen, borderTopLeftRadius: 26, borderTopRightRadius: 26, borderWidth: 1, borderBottomWidth: 0, borderColor: g.border, maxHeight: "88%", paddingBottom: insets.bottom + 10, boxShadow: "0px -10px 30px rgba(0,0,0,0.35)" }}>
-          <View style={{ alignItems: "center", paddingTop: 8 }}><View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: c.borderStrong }} /></View>
-          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingVertical: 10 }}>
-            <T weight="700" size={17} style={{ flex: 1 }}>{title}</T>
-            <Pressable onPress={onClose} hitSlop={10}><Ionicons name="close" size={22} color={c.muted} /></Pressable>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }}>
+        <ModalSafeArea>
+          <Pressable style={{ flex: 1 }} onPress={onClose} />
+          <View style={{ backgroundColor: c.card, backgroundImage: g.sheen, borderTopLeftRadius: 26, borderTopRightRadius: 26, borderWidth: 1, borderBottomWidth: 0, borderColor: g.border, maxHeight: "88%", paddingBottom: 10, boxShadow: "0px -10px 30px rgba(0,0,0,0.35)" }}>
+            <View style={{ alignItems: "center", paddingTop: 8 }}><View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: c.borderStrong }} /></View>
+            <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingVertical: 10 }}>
+              <T weight="700" size={17} style={{ flex: 1 }}>{title}</T>
+              <Pressable onPress={onClose} hitSlop={10}><Ionicons name="close" size={22} color={c.muted} /></Pressable>
+            </View>
+            {headerContent && <View style={{ paddingHorizontal: 18, paddingBottom: 10 }}>{headerContent}</View>}
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12, gap: 12 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+            {footerContent && <View style={{ paddingHorizontal: 18 }}>{footerContent}</View>}
           </View>
-          {headerContent && <View style={{ paddingHorizontal: 18, paddingBottom: 10 }}>{headerContent}</View>}
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12, gap: 12 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
-        </View>
+        </ModalSafeArea>
       </KeyboardAvoidingView>
     </Modal>
   );

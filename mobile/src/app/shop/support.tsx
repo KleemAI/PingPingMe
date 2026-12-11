@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { KeyboardAvoidingView, View } from "react-native";
+import { View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { Stack } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCustomer } from "@/lib/store";
@@ -35,7 +36,7 @@ export default function SupportChat() {
           </View>
         ),
       }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
+      <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         <DisappearingButton row value={cs.disappearSeconds}
           onChange={(v) => act("chat.disappearing", { seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />
         {/* "in" = from the customer to us → their own messages on the right */}
@@ -52,7 +53,7 @@ export default function SupportChat() {
           }}
           onSchedule={(_m, text, attachments, sendAt, opts) => act("scheduled.create", { kind: "chat", text, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat))}
         />
-      </KeyboardAvoidingView>
+      </ScreenKeyboardAvoidingView>
     </View>
   );
 }

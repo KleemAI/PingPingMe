@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, SectionList, TextInput, View } from "react-native";
+import { ActivityIndicator, Keyboard, Linking, Platform, Pressable, ScrollView, SectionList, TextInput, View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
@@ -266,7 +267,7 @@ export default function Todo() {
   const visibleNotes = noteQuery ? notes.filter((note) => (note.enc ? "locked note" : `${note.title} ${note.note ?? ""}`).toLowerCase().includes(noteQuery)) : notes;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.screen }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={90}>
+    <ScreenKeyboardAvoidingView style={{ flex: 1, backgroundColor: c.screen }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={90}>
       <Stack.Screen options={{
         headerTitle: () => searching ? (
           <TextInput value={q} onChangeText={setQ} placeholder={tab === "Tasks" ? "Search tasks" : "Search notes"} accessibilityLabel={tab === "Tasks" ? "Search tasks" : "Search notes"}
@@ -425,7 +426,7 @@ export default function Todo() {
           <Button variant="ghost" title="ADD" disabled={!(newList ?? "").trim()} onPress={addList} />
         </View>
       </Sheet>
-    </KeyboardAvoidingView>
+    </ScreenKeyboardAvoidingView>
   );
 }
 

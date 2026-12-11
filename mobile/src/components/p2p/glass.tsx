@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, ScrollView, Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@/lib/theme";
@@ -150,6 +150,7 @@ export function useGlassTabs(badge?: string) {
   const insets = useSafeAreaInsets();
   return {
     tabBarActiveTintColor: g.text, tabBarInactiveTintColor: g.muted,
+    tabBarHideOnKeyboard: Platform.OS === "android",
     tabBarActiveBackgroundColor: g.barActive,
     tabBarStyle: {
       backgroundColor: g.bar, borderTopWidth: 0, borderWidth: 1, borderColor: g.border, borderRadius: 28,

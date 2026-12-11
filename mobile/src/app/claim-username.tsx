@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { Redirect, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -102,7 +103,7 @@ export default function ClaimUsername() {
     : <T size={12.5} muted>Letters, numbers, _ and . — 3 to 30 characters</T>;
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: c.screen }}>
+    <ScreenKeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: c.screen }}>
       <Glows />
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }} keyboardShouldPersistTaps="handled">
         <View style={{ alignItems: "center", marginBottom: 22, gap: 6 }}>
@@ -160,6 +161,6 @@ export default function ClaimUsername() {
           <Button title={busy ? "Saving…" : "Continue"} onPress={claim} disabled={!canGo} />
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </ScreenKeyboardAvoidingView>
   );
 }

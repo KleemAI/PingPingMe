@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
-import { KeyboardAvoidingView, Pressable, View, useWindowDimensions } from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -99,7 +100,7 @@ export default function Chat() {
           </View>
         ),
       }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
+      <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")}
           onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} tools={tools} />
         {!blocked && <ScheduledBar items={scheduled.items} textOf={(s) => s.text} onSave={plainSave(act)} />}
@@ -136,7 +137,7 @@ export default function Chat() {
           onSchedule={(mode, text, att, sendAt, opts) => act("scheduled.create", { kind: "conv", targetId: conv.id, audience: mode, text, attachments: att.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) },
             `${mode === "internal" ? "Note" : "Reply"} ${scheduledToast(sendAt, opts?.repeat).replace(/^Scheduled/, "scheduled")}`)}
         />
-      </KeyboardAvoidingView>
+      </ScreenKeyboardAvoidingView>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={co ? `${co.name} · ${ct.name}` : ct.name}>
         <Button variant="outline" icon="information-circle-outline" title="Contact details" onPress={openInfo} />

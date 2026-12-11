@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { KeyboardAvoidingView, Platform, View } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StoreProvider, useStore } from "@/lib/store";
 import { useReminderNotifications } from "@/lib/reminders";
 import { useTaskEvents } from "@/lib/taskEvents";
@@ -14,6 +14,18 @@ import { NewOrderAlert } from "@/components/NewOrderAlert";
 import { CallProvider } from "@/components/calls/CallProvider";
 import { IncomingCall } from "@/components/calls/IncomingCall";
 import { FullScreenCallGate } from "@/components/calls/FullScreenCallPermission";
+
+function NavigationViewport({ children }: { children: React.ReactNode }) {
+  if (Platform.OS !== "android") return children;
+  return (
+    <SafeAreaView style={{ flex: 1 }} edges={["left", "right", "bottom"]}>
+      {/* Descendants measure the usable viewport, so tabs and existing safe-area screens don't add the system bar again. */}
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <SafeAreaProvider>{children}</SafeAreaProvider>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
 
 function Root() {
   const { c, dark } = useTheme();
@@ -29,6 +41,7 @@ function Root() {
     <CallProvider>
     <View style={{ flex: 1, backgroundColor: c.screen }}>
       <StatusBar style={dark ? "light" : "dark"} />
+      <NavigationViewport>
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: c.header },
@@ -64,6 +77,7 @@ function Root() {
         <Stack.Screen name="office/[id]" options={{ title: "Spreadsheet" }} />
         <Stack.Screen name="scanner" options={{ title: "Scanner" }} />
       </Stack>
+      </NavigationViewport>
       <Toasts />
       <NewOrderAlert />
       <IncomingCall />

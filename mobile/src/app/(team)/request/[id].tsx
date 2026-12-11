@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { KeyboardAvoidingView, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -77,7 +78,7 @@ export default function RequestWorkspace() {
       </View>
 
       {tab === "reseller" && (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 56}>
+        <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 56}>
           {res && <DisappearingButton row value={r.resellerDisappearSeconds}
             onChange={(v) => act("request.disappearing", { id: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
           <MessageList messages={resShown} side={(m) => (m.direction === "out" ? "right" : "left")} wallpaper={false} />
@@ -93,11 +94,11 @@ export default function RequestWorkspace() {
               sendNow(toCust ? custKey! : resKey!, { text, attachments: att, viewOnce, audience }, (toCust ? custMsgs : resMsgs).map((m) => m.id),
                 () => act("request.send", { id: r.id, audience, text, attachments: att.map((a) => a.id), viewOnce }, undefined, { quiet: true, silent: true }));
             }} />
-        </KeyboardAvoidingView>
+        </ScreenKeyboardAvoidingView>
       )}
 
       {tab === "customer" && (conv ? (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 56}>
+        <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 56}>
           <MessageList messages={custShown} side={(m) => (m.direction === "out" ? "right" : "left")} onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} />
           <Composer savedReplies={db.savedReplies}
             modes={[{ id: "customer", kind: "customer", label: `Reply to ${ct.name.split(" ")[0]}`, hint: "reseller never sees this" }, { id: "internal", kind: "internal", label: "Internal note", hint: "team only" }]}
@@ -106,7 +107,7 @@ export default function RequestWorkspace() {
               sendNow(custKey!, { text, attachments: att, audience }, custMsgs.map((m) => m.id),
                 () => act("conv.send", { conversationId: conv.id, audience, text, attachments: att.map((a) => a.id) }, undefined, { quiet: true, silent: true }));
             }} />
-        </KeyboardAvoidingView>
+        </ScreenKeyboardAvoidingView>
       ) : <Empty icon="chatbubble-outline" title="No linked conversation" />)}
 
       {tab === "details" && (
