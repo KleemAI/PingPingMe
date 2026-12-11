@@ -92,11 +92,11 @@ async function hashOf(text: string) {
 }
 
 /** Fetch the spoken clip into `out`. Returns "" when saved, otherwise why not. */
-async function download(text: string, out: File, auth: VoiceAuth, timeoutMs = 60_000): Promise<string> {
+async function download(text: string, out: File, auth: VoiceAuth, options: { timeoutMs?: number; manual?: boolean } = {}): Promise<string> {
   if (!auth.token) return "not signed in";
-  if (Date.now() < pausedUntil) return "server's voice service was off a moment ago (tries again in a few minutes)";
+  if (!options.manual && Date.now() < pausedUntil) return "server's voice service was off a moment ago (tries again in a few minutes)";
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  const timer = setTimeout(() => ctl.abort(), options.timeoutMs ?? 60_000);
   try {
     const r = await fetch(`${auth.server.replace(/\/$/, "")}/api/v1/tts/clip`, {
       method: "POST", signal: ctl.signal,
@@ -113,6 +113,7 @@ async function download(text: string, out: File, auth: VoiceAuth, timeoutMs = 60
       try { out.delete(); } catch {}
       return "clip could not be saved on the phone";
     }
+    if (options.manual) pausedUntil = 0;
     return "";
   } catch (e) {
     return ctl.signal.aborted ? "server took too long" : `no connection to the server (${String((e as Error)?.message ?? e).slice(0, 60)})`;
@@ -134,7 +135,7 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, download
     if (text) {
       if (!(speech.exists && speech.size > 1000)) {
         const timeLeft = downloadUntil - Date.now();
-        const why = timeLeft > 0 ? await download(text, speech, auth, timeLeft) : "waiting: the server was slow, tries again shortly";
+        const why = timeLeft > 0 ? await download(text, speech, auth, { timeoutMs: timeLeft }) : "waiting: the server was slow, tries again shortly";
         if (why) { note(text, `✗ ${why}`); return { hash, voice: null }; }
       }
     }
@@ -290,7 +291,7 @@ export async function playTaskTitle(title: string, auth: VoiceAuth) {
   const temporary = saved.exists ? undefined : new File(Paths.cache, `todo-title-${Crypto.randomUUID()}.wav`);
   const file = temporary ?? saved;
   try {
-    if (temporary && await download(text, temporary, auth)) return false;
+    if (temporary && await download(text, temporary, auth, { manual: true })) return false;
     return await new Promise<boolean>((resolve) => {
       if (!playClip(file.uri, () => resolve(true))) resolve(false);
     });
