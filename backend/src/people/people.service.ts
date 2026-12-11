@@ -8,12 +8,12 @@ import { badRequest, conflict, forbidden, notFound } from "../common/errors";
 import { DISAPPEAR_CHOICES } from "../database/mappers";
 import { disappearLabel, expiryFor, viewOnceFlag } from "../conversations/disappearing";
 import { MAX_MESSAGE, newId, optStr, str, type Payload } from "../common/util";
-import { BlockEntity, ChatPrefEntity, GroupMemberEntity, GroupMessageEntity, HiddenMessageEntity, MessageEntity, PersonalChatEntity, PersonalMessageEntity, StarredMessageEntity, UserEntity } from "../database/entities";
+import { BlockEntity, ChatPrefEntity, GroupMemberEntity, GroupMessageEntity, HiddenMessageEntity, MessageEntity, PersonalChatEntity, PersonalMessageEntity, ResellerEntity, StarredMessageEntity, UserEntity } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { FilesService } from "../files/files.service";
 import { RateLimiter } from "../security/rate-limiter.service";
 
-/** Who can use personal chats: customers and the team. Resellers can't (no direct customer ↔ reseller contact). */
+/** Roles with access to group chats and communities. */
 const ROLES = ["customer", "admin", "agent"];
 /** pinned messages per chat (the oldest pin drops off past this) */
 export const MAX_PINS = 50;
@@ -23,8 +23,19 @@ export const windowOver = (createdAt: number) => Date.now() - createdAt > EDIT_W
 const MAX_STARRED = 2000;
 export const canChat = (u: { role: string }) => ROLES.includes(u.role);
 
+const personalPeerRoles = (u: { role: string }): string[] => {
+  if (u.role === "customer") return [...ROLES, "reseller"];
+  if (u.role === "reseller") return ["customer"];
+  return canChat(u) ? ROLES : [];
+};
+export const canUsePersonalChats = (u: { role: string }) => canChat(u) || u.role === "reseller";
+export const canContact = (from: { role: string }, to: { role: string }) => personalPeerRoles(from).includes(to.role);
+
+export const isActiveContact = async (em: EntityManager, user: UserEntity) =>
+  user.active && (user.role !== "reseller" || !!(user.resellerId && await em.existsBy(ResellerEntity, { id: user.resellerId, status: "active" })));
+
 const person = (u: { id: string; name: string; role: string; username?: string | null }): Person => ({
-  id: u.id, name: u.name, role: u.role === "customer" ? "customer" : "team",
+  id: u.id, name: u.name, role: u.role === "customer" || u.role === "reseller" ? u.role : "team",
   ...(u.username ? { username: u.username, hint: `@${u.username}` } : {}),
 });
 const pair = (a: string, b: string) => (a < b ? { userA: a, userB: b } : { userA: b, userB: a });
@@ -54,7 +65,7 @@ export class PeopleService {
 
   /** GET /people/search?q= — find people you can chat with by username. */
   async search(user: User, q: unknown) {
-    if (!canChat(user)) throw forbidden("Personal chats are for customers and our team");
+    if (!canUsePersonalChats(user)) throw forbidden("Personal chats are unavailable for your account");
     const query = chatUsernameQuery(q);
     if (!query) return { people: [] as Person[] };
     await this.limiter.take(`people-search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
@@ -62,9 +73,10 @@ export class PeopleService {
       `SELECT u.id, u.name, u.role, u.username
          FROM users u
         WHERE u.active AND u.id <> $1 AND u.role = ANY($2) AND strpos(u.username_key, $3) > 0
+          AND (u.role <> 'reseller' OR EXISTS (SELECT 1 FROM resellers r WHERE r.id = u.reseller_id AND r.status = 'active'))
         ORDER BY (u.username_key = $3) DESC, strpos(u.username_key, $3), u.username_key
         LIMIT 20`,
-      [user.id, ROLES, query],
+      [user.id, personalPeerRoles(user), query],
     );
     const top = rows.map(person);
     const mine = top.length ? new Set((await this.em.find(BlockEntity, { where: { blockerId: user.id, blockedId: In(top.map((x) => x.id)) } })).map((b) => b.blockedId)) : new Set<string>();
@@ -83,7 +95,7 @@ export class PeopleService {
 
   /** GET /people — your chats with their messages, newest chat first, and the people you blocked. */
   async list(user: User): Promise<{ chats: PersonalChat[]; blocked: Person[] }> {
-    if (!canChat(user)) return { chats: [], blocked: [] };
+    if (!canUsePersonalChats(user)) return { chats: [], blocked: [] };
     // everything that only needs your id at once (each round trip to the database can be ~250 ms)
     const [chats, blocked, blockedMe, hiddenRows, clearedRows] = await Promise.all([
       this.em.find(PersonalChatEntity, { where: [{ userA: user.id }, { userB: user.id }], order: { lastMessageAt: "DESC" } }),
@@ -148,14 +160,14 @@ export class PeopleService {
   /** pm.send { userId | chatId, text?, attachments?: fileId[] } — message someone (the chat is created on the first message). */
   async send(tx: Tx, p: Payload) {
     const me = tx.user;
-    if (!canChat(me)) throw forbidden("Personal chats are for customers and our team");
+    if (!canUsePersonalChats(me)) throw forbidden("Personal chats are unavailable for your account");
     let chat: PersonalChatEntity | null = null;
     if (p.chatId) {
       chat = await tx.em.findOne(PersonalChatEntity, { where: { id: str(p.chatId, "chatId", 40) } });
       if (!chat || (chat.userA !== me.id && chat.userB !== me.id)) throw notFound("Chat");
     } else {
       const to = await tx.em.findOne(UserEntity, { where: { id: str(p.userId, "userId", 40) } });
-      if (!to || !to.active || !canChat(to)) throw notFound("Person");
+      if (!to || !to.active || !canContact(me, to)) throw notFound("Person");
       if (to.id === me.id) throw badRequest("You can't message yourself");
       chat = await tx.em.findOne(PersonalChatEntity, { where: pair(me.id, to.id) });
       if (!chat) {
@@ -164,7 +176,8 @@ export class PeopleService {
       }
     }
     const other = await tx.em.findOne(UserEntity, { where: { id: chat.userA === me.id ? chat.userB : chat.userA } });
-    if (!other?.active) throw badRequest("This account is no longer active");
+    if (!other || !(await isActiveContact(tx.em, other))) throw badRequest("This account is no longer active");
+    if (!canContact(me, other)) throw notFound("Person");
     if (await blockedBy(tx.em, me.id, other.id)) throw badRequest(`Unblock ${other.name} to send a message`);
     // they blocked you: kept for you (single tick), never delivered to them — you aren't told
     const hidden = await blockedBy(tx.em, other.id, me.id);
@@ -216,12 +229,12 @@ export class PeopleService {
 
   /** msg.star { messageId, on } — star / unstar a personal, group or customer-chat message, only for you. */
   async star(tx: Tx, p: Payload) {
-    if (!canChat(tx.user)) throw forbidden("Personal chats are for customers and our team");
+    if (!canUsePersonalChats(tx.user)) throw forbidden("Personal chats are unavailable for your account");
     const id = str(p.messageId, "messageId", 40);
     let kind: "pm" | "group" | "conv", chatId: string;
     const pm = await tx.em.findOne(PersonalMessageEntity, { where: { id } });
     // customer inbox: the team only (a reply or an internal note the team can see)
-    const cm = !pm && tx.user.role !== "customer" ? await tx.em.findOne(MessageEntity, { where: { id } }) : null;
+    const cm = !pm && (tx.user.role === "admin" || tx.user.role === "agent") ? await tx.em.findOne(MessageEntity, { where: { id } }) : null;
     if (cm) {
       if (!cm.conversationId || cm.audience === "reseller" || cm.hiddenFromTeam) throw notFound("Message");
       if (cm.expiresAt && cm.expiresAt <= Date.now() && tx.user.role !== "admin") throw notFound("Message");
@@ -251,7 +264,7 @@ export class PeopleService {
    * (the inbox handles its internal notes).
    */
   async edit(tx: Tx, p: Payload) {
-    if (!canChat(tx.user)) throw forbidden("Personal chats are for customers and our team");
+    if (!canUsePersonalChats(tx.user)) throw forbidden("Personal chats are unavailable for your account");
     const found = await this.findMessage(tx, str(p.messageId, "messageId", 40));
     if (!found) return undefined;
     const { m } = found;
@@ -284,7 +297,7 @@ export class PeopleService {
    * Returns undefined for a message that isn't a personal / group one (the inbox handles its internal notes).
    */
   async remove(tx: Tx, p: Payload) {
-    if (!canChat(tx.user)) throw forbidden("Personal chats are for customers and our team");
+    if (!canUsePersonalChats(tx.user)) throw forbidden("Personal chats are unavailable for your account");
     const found = await this.findMessage(tx, str(p.messageId, "messageId", 40));
     if (!found) return undefined;
     const { m } = found;
@@ -341,14 +354,14 @@ export class PeopleService {
 
   /** file.forward { ids } — copies of files you can open, to attach to a forwarded message (encrypted files stay encrypted). */
   async forwardFiles(tx: Tx, p: Payload) {
-    if (!canChat(tx.user)) throw forbidden("Personal chats are for customers and our team");
+    if (!canUsePersonalChats(tx.user)) throw forbidden("Personal chats are unavailable for your account");
     await this.limiter.take(`forward:${tx.user.id}`, { limit: 60, windowMs: 60_000 }, "Too many forwards — try again in a minute");
     return this.files.forwardCopies(tx, p.ids);
   }
 
   /** Your starred messages, newest first (the apps find the message in the chat it belongs to). */
   async starred(user: User): Promise<StarredMessage[]> {
-    if (!canChat(user)) return [];
+    if (!canUsePersonalChats(user)) return [];
     const rows = await this.em.find(StarredMessageEntity, { where: { userId: user.id }, order: { starredAt: "DESC" }, take: MAX_STARRED });
     return rows.map((r) => ({ messageId: r.messageId, kind: r.kind as StarredMessage["kind"], chatId: r.chatId, starredAt: r.starredAt }));
   }
@@ -416,11 +429,11 @@ export class PeopleService {
 
   /** pm.block { userId } — they can't message you any more (what they send stays with them, undelivered). They aren't told. */
   async block(tx: Tx, p: Payload) {
-    if (!canChat(tx.user)) throw forbidden("Personal chats are for customers and our team");
+    if (!canUsePersonalChats(tx.user)) throw forbidden("Personal chats are unavailable for your account");
     const id = str(p.userId, "userId", 40);
     if (id === tx.user.id) throw badRequest("You can't block yourself");
     const u = await tx.em.findOne(UserEntity, { where: { id } });
-    if (!u || !canChat(u)) throw notFound("Person");
+    if (!u || !canContact(tx.user, u)) throw notFound("Person");
     if (!(await blockedBy(tx.em, tx.user.id, u.id))) {
       // keep my read receipt as it was, so their older blue ticks don't change
       const chat = await tx.em.findOne(PersonalChatEntity, { where: pair(tx.user.id, u.id) });

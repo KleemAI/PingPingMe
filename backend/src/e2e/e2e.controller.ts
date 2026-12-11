@@ -5,7 +5,7 @@ import { AllowCustomer, CurrentSession, CurrentUser } from "../auth/decorators";
 import { badRequest, forbidden } from "../common/errors";
 import { SessionEntity, UserEntity } from "../database/entities";
 import { UnitOfWork } from "../database/unit-of-work.service";
-import { canChat } from "../people/people.service";
+import { canContact, canUsePersonalChats } from "../people/people.service";
 import { RateLimiter } from "../security/rate-limiter.service";
 
 const KEY = /^[A-Za-z0-9+/]{43}=$/; // 32-byte X25519 public key, base64
@@ -23,7 +23,7 @@ export class E2EController {
   /** POST /e2e/device { publicKey } — this device's key (kept on its session). → { deviceId } */
   @Post("device") @HttpCode(200)
   async device(@CurrentUser() user: User, @CurrentSession() sid: string, @Body() body: { publicKey?: string }) {
-    if (!canChat(user)) throw forbidden("Encrypted chats are for customers and our team");
+    if (!canUsePersonalChats(user)) throw forbidden("Encrypted chats are unavailable for your account");
     if (!sid) throw badRequest("Sign in again on this device");
     const key = String(body?.publicKey ?? "");
     if (!KEY.test(key)) throw badRequest("Bad key");
@@ -48,12 +48,12 @@ export class E2EController {
    */
   @Get("keys")
   async keys(@CurrentUser() user: User, @Query("users") users?: string, @Query("per") per?: string) {
-    if (!canChat(user)) throw forbidden("Encrypted chats are for customers and our team");
+    if (!canUsePersonalChats(user)) throw forbidden("Encrypted chats are unavailable for your account");
     const ids = [...new Set(String(users ?? "").split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{1,40}$/.test(x)))].slice(0, KEYS_PER_CALL);
     if (!ids.length) return { keys: {} };
     const em = this.uow.manager;
     const people = await em.find(UserEntity, { where: { id: In(ids) }, select: { id: true, role: true, active: true } });
-    const allowed = people.filter((p) => p.active && ["customer", "admin", "agent"].includes(p.role)).map((p) => p.id);
+    const allowed = people.filter((p) => p.active && (p.id === user.id || canContact(user, p))).map((p) => p.id);
     if (!allowed.length) return { keys: {} };
     const sessions = await em.find(SessionEntity, {
       where: { userId: In(allowed), revokedAt: IsNull(), expiresAt: MoreThan(Date.now()) },

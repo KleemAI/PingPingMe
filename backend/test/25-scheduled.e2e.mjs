@@ -57,7 +57,8 @@ test("checks: a time in the future (10 s – 1 year), something to send, a chat 
   assert.equal((await rahul.act("scheduled.create", { kind: "group", targetId: "g_nope", text: "x", sendAt: at })).status, 404, "not in the group");
   assert.equal((await rahul.act("scheduled.create", { kind: "conv", targetId: "cv1", text: "x", sendAt: at })).status, 403, "inbox is for the team");
   const kiran = await login("kiran@techhub.in");
-  assert.equal((await kiran.act("scheduled.create", { kind: "pm", targetId: rixitId, text: "x", sendAt: at })).status, 403, "resellers can't");
+  const resellerMessage = ok(await kiran.act("scheduled.create", { kind: "pm", targetId: rixitId, text: "x", sendAt: at }));
+  ok(await kiran.act("scheduled.cancel", { id: resellerMessage }));
   assert.deepEqual(await mine(rahul), []);
 });
 

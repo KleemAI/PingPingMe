@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Package, LogOut, Moon, Sun, Store, ArrowLeftRight, ShoppingBag } from "lucide-react";
+import { ClipboardList, MessagesSquare, Package, LogOut, Moon, Sun, Store, ArrowLeftRight, ShoppingBag } from "lucide-react";
 import { logout, useReseller } from "@/lib/client/store";
 import { DevicesButton } from "./LinkedDevices";
 import { useDark } from "./TeamShell";
@@ -19,7 +19,8 @@ export default function PortalShell({ children }: { children: React.ReactNode })
   const needs = rs.requests.filter((r) => r.resellerId === rs.reseller.id && (r.resellerResponse === "pending" || r.resellerResponse === "clarification")).length;
   const activeOrders = rs.orders.filter((o) => ["confirmed", "in_progress"].includes(o.status)).length;
   const nav = [
-    { href: "/portal", label: "My requests", icon: ClipboardList, badge: needs, on: path === "/portal" || (path.startsWith("/portal/") && !path.startsWith("/portal/orders") && !path.startsWith("/portal/products")) },
+    { href: "/portal/people", label: "Chats", icon: MessagesSquare, badge: 0, on: path.startsWith("/portal/people") },
+    { href: "/portal", label: "My requests", icon: ClipboardList, badge: needs, on: path === "/portal" || (path.startsWith("/portal/") && !path.startsWith("/portal/orders") && !path.startsWith("/portal/products") && !path.startsWith("/portal/people")) },
     { href: "/portal/orders", label: "Orders", icon: Package, badge: activeOrders, on: path.startsWith("/portal/orders") },
     { href: "/portal/products", label: "My products", icon: ShoppingBag, badge: 0, on: path.startsWith("/portal/products") },
     { href: "/p2p", label: "P2P market", icon: ArrowLeftRight, badge: 0, on: false },
@@ -52,9 +53,9 @@ export default function PortalShell({ children }: { children: React.ReactNode })
             <button onClick={logout} title="Sign out" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><LogOut size={17} /></button>
           </div>
         </div>
-        <nav className="flex border-t border-[var(--border)] sm:hidden">
+        <nav className="flex overflow-x-auto border-t border-[var(--border)] sm:hidden">
           {nav.map((n) => (
-            <Link key={n.href} href={n.href} className={`flex flex-1 items-center justify-center gap-1.5 py-2.5 text-[13px] ${n.on ? "border-b-2 border-[var(--accent)] font-semibold text-[var(--text)]" : "border-b-2 border-transparent text-[var(--muted)]"}`}>
+            <Link key={n.href} href={n.href} className={`flex min-w-max flex-1 items-center justify-center gap-1.5 px-2 py-2.5 text-[13px] ${n.on ? "border-b-2 border-[var(--accent)] font-semibold text-[var(--text)]" : "border-b-2 border-transparent text-[var(--muted)]"}`}>
               <n.icon size={15} /> {n.label} {!!n.badge && <span className="rounded-full bg-[var(--accent)] px-1.5 text-[10px] font-semibold text-white">{n.badge}</span>}
             </Link>
           ))}

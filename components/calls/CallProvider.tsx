@@ -48,7 +48,7 @@ type Ctx = {
 };
 
 const noop = async () => {};
-/** Outside a CallProvider (e.g. the reseller portal) everything is off. */
+/** Outside a CallProvider everything is off. */
 const OFF: Ctx = {
   available: false, phase: "idle", incoming: null, current: null, ended: null, groupCalls: [], minimized: false, setMinimized: () => {},
   startCall: noop, accept: noop, decline: noop, joinGroup: noop, leave: noop, end: noop, rejoin: async () => false, settle: async () => true, movedAway: () => {}, elsewhere: null, refreshActive: () => {},
@@ -58,8 +58,8 @@ const CallCtx = createContext<Ctx>(OFF);
 
 /** My row in a call. */
 export const myPart = (call: CallView, meId?: string) => call.participants.find((p) => p.userId === meId);
-/** Personal chats and calls: customers and our team (admins, agents) — never resellers (the backend answers 403). */
-export const canUseCalls = (role?: string) => role === "customer" || role === "admin" || role === "agent";
+/** Roles that can make or receive personal calls. */
+export const canUseCalls = (role?: string) => role === "customer" || role === "admin" || role === "agent" || role === "reseller";
 /** How long the call screen shows how a call ended before it closes. */
 const ENDED_MS = 1800;
 /** A call I just declined: a GET /calls/active answered before the decline landed must not ring it again. */

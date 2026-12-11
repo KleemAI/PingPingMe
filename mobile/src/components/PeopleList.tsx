@@ -112,14 +112,14 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           />
         </>
       ) : (<>
-      <View style={{ flexDirection: "row" }}>
+      {me?.role !== "reseller" && <View style={{ flexDirection: "row" }}>
         {([["people", "New group", "/people/new-group"], ["megaphone", "New community", "/people/new-community"]] as const).map(([icon, label, href]) => (
           <Pressable key={href} onPress={() => router.push(href)} style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: pressed ? c.card2 : c.card })}>
             <View style={{ width: 42, height: 42, borderRadius: icon === "megaphone" ? 12 : 21, backgroundColor: c.accent, alignItems: "center", justifyContent: "center" }}><Ionicons name={icon} size={20} color="#fff" /></View>
             <T size={15} weight="600">{label}</T>
           </Pressable>
         ))}
-      </View>
+      </View>}
       <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />
       {!chats && !pinned ? <ListSkeleton style={{ marginTop: 6 }} /> : (
         <FlatList

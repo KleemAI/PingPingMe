@@ -11,7 +11,7 @@ import { FilesService } from "../files/files.service";
 import { LIMITS } from "../security/limits";
 import { RateLimiter } from "../security/rate-limiter.service";
 import { noPreview } from "../conversations/disappearing";
-import { blockedBy, canChat } from "./people.service";
+import { blockedBy, canChat, canContact, isActiveContact } from "./people.service";
 import { DEFAULT_TZ, nextOccurrence, timeOfDayIn, validTz } from "./repeat";
 
 export const SCHEDULED_KINDS = ["pm", "group", "conv", "chat"] as const;
@@ -72,7 +72,6 @@ export class ScheduledService {
 
   /** GET /scheduled?kind=&target= — your messages waiting to be sent (and the ones that failed), soonest first. */
   async list(user: User, kind?: unknown, target?: unknown): Promise<ScheduledMessage[]> {
-    if (user.role === "reseller") return [];
     const where: Record<string, unknown> = { authorId: user.id, state: In(OPEN) };
     if (kind !== undefined && kind !== "") where.kind = oneOf(kind, SCHEDULED_KINDS, "kind");
     if (target !== undefined && target !== "") where.targetId = String(target).slice(0, 40);
@@ -211,13 +210,13 @@ export class ScheduledService {
   private async checkTarget(tx: Tx, kind: ScheduledKind, targetId: string) {
     const me = tx.user;
     if (kind === "pm" || kind === "group") {
-      if (!canChat(me)) throw forbidden("Personal chats are for customers and our team");
       if (kind === "group") {
+        if (!canChat(me)) throw forbidden("Group chats are unavailable for your account");
         if (!(await tx.em.count(GroupMemberEntity, { where: { groupId: targetId, userId: me.id } }))) throw notFound("Group");
         return;
       }
       const to = await tx.em.findOne(UserEntity, { where: { id: targetId } });
-      if (!to || !to.active || !canChat(to)) throw notFound("Person");
+      if (!to || !canContact(me, to) || !(await isActiveContact(tx.em, to))) throw notFound("Person");
       if (to.id === me.id) throw badRequest("You can't message yourself");
       if (await blockedBy(tx.em, me.id, to.id)) throw badRequest(`Unblock ${to.name} to send a message`);
       return;

@@ -18,7 +18,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /** Name = letters only (any language) with single spaces between words. */
 const NAME_RE = /^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)*$/u;
 const PASSWORD_MIN = 8;
-const HOME: Record<string, string> = { reseller: "/portal", customer: "/c/products" };
+const HOME: Record<string, string> = { reseller: "/portal/people", customer: "/c/people" };
 
 type Step = "email" | "password" | "signup" | "code" | "username";
 type Body = { error?: string; role?: string; user?: { name: string; username?: string; usernameClaimed?: boolean }; exists?: boolean; needsVerification?: boolean; code?: string; email?: string; retryIn?: number; devCode?: string };
@@ -62,7 +62,7 @@ export default function Login() {
       return [false, 0, { error: "Can't reach the server" }];
     }
   };
-  const goHome = (role?: string) => { window.location.href = HOME[role ?? ""] ?? "/"; };
+  const goHome = (role?: string) => { window.location.href = HOME[role ?? ""] ?? "/inbox/customer"; };
   // signed in: a new account first claims its username (keep the random one or pick their own)
   const [claim, setClaim] = useState<{ role?: string; name: string; username: string } | null>(null);
   const go = (role?: string, d?: Body) => {

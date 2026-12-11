@@ -1,7 +1,7 @@
 // Calls v1: ringing over Socket.IO, accept / decline / end, call logs in the chat, blocks, groups (docs/calls-plan.md).
 // Needs the API and the LiveKit dev server (livekit\start-livekit.bat; the API creates the rooms). Does not reset the
-// database: it uses the demo team (Nisha, Arjun, Sneha), the demo reseller Kiran (also the outsider), the demo customer
-// Rahul as a call target only (his password may have been changed), one new customer, and a group it creates itself.
+// database: it uses the demo team (Nisha, Arjun, Sneha), the demo reseller Kiran (also the outsider),
+// two test customers, and a group it creates itself.
 // Each caller → callee pair rings unanswered at most once per run (the limit is 3 per 10 minutes). The ring-timeout case waits for the server's real CALL_RING_SECONDS (45 s by default; set the same
 // CALL_RING_SECONDS here if the API uses another value, or CALLS_SKIP_SLOW=1 to skip it).
 import { test, after } from "node:test";
@@ -24,7 +24,7 @@ const person = async (token) => {
     return { status: r.status, body: await r.json().catch(() => null) };
   };
   const me = (await call("GET", "/auth/me")).body;
-  return { token, id: me.id, name: me.name, call, act: (type, payload) => call("POST", "/actions", { type, payload }) };
+  return { token, id: me.id, name: me.name, username: me.username, call, act: (type, payload) => call("POST", "/actions", { type, payload }) };
 };
 /** A socket that keeps every call:* event it gets. */
 const listen = (p) => new Promise((resolve, reject) => {
@@ -81,27 +81,77 @@ test("signed-in only; bad input is refused", async () => {
   assert.equal((await arjun.call("POST", "/calls", { target: { type: "personal", userId: arjun.id }, media: "audio" })).status, 400, "not yourself");
 });
 
-test("resellers can't call, and nobody can call a reseller", async () => {
+test("resellers and team members cannot call each other directly", async () => {
   const r = await kiran.call("POST", "/calls", { target: { type: "personal", userId: arjun.id }, media: "audio" });
   assert.equal(r.status, 403);
-  assert.equal(r.body.error, "Calls aren't available");
+  assert.equal(r.body.error, "This person is unavailable for calls");
   const r2 = await arjun.call("POST", "/calls", { target: { type: "personal", userId: kiran.id }, media: "audio" });
   assert.equal(r2.status, 403);
-  assert.equal(r2.body.error, "You can only call people you chat with");
+  assert.equal(r2.body.error, "This person is unavailable for calls");
 });
 
-test("customer to customer only with an existing chat", async (t) => {
-  const email = `caller.${Date.now()}@example.in`;
-  const r = await fetch(`${API}/auth/signup`, { method: "POST", headers: J, body: JSON.stringify({ name: "Call Tester", email, password: "secret123" }) });
-  if (r.status !== 201) return t.skip(`couldn't sign up a second customer (HTTP ${r.status}, sign-up limit per IP)`);
-  const b = await r.json();
-  if (!b.accessToken) return t.skip("sign-up needs an email code here");
-  const stranger = await person(b.accessToken);
-  const rahulId = (await login("rahul@example.in")).id;
-  assert.ok(rahulId, "demo customer Rahul");
-  const res = await stranger.call("POST", "/calls", { target: { type: "personal", userId: rahulId }, media: "audio" });
-  assert.equal(res.status, 403);
-  assert.equal(res.body.error, "You can only call people you chat with");
+test("customers can call each other before sending a message", async (t) => {
+  const customers = [];
+  const stamp = Date.now();
+  for (const label of ["caller", "callee"]) {
+    const email = `${label}.${stamp}@example.in`;
+    const r = await fetch(`${API}/auth/signup`, { method: "POST", headers: J, body: JSON.stringify({ name: "Call Tester", email, password: "secret123" }) });
+    if (r.status !== 201) return t.skip(`couldn't sign up test customer (HTTP ${r.status})`);
+    const b = await r.json();
+    if (!b.accessToken) return t.skip("sign-up needs an email code here");
+    customers.push(await person(b.accessToken));
+  }
+  const [caller, callee] = customers;
+  assert.deepEqual(ok(await caller.call("GET", "/people")).chats, [], "no chat before the call");
+  const recipient = await listen(callee);
+  const { call } = ok(await startCall(caller, { type: "personal", userId: callee.id }));
+  assert.equal(call.state, "ringing");
+  assert.equal(call.personalChatId, undefined);
+  await recipient.waitFor("call:incoming", call.id);
+  ok(await caller.call("POST", `/calls/${call.id}/end`));
+  for (const customer of customers) {
+    const chats = ok(await customer.call("GET", "/people")).chats;
+    assert.ok(chats.some((chat) => chat.messages.some((m) => m.call?.callId === call.id)), "the first call creates a history entry");
+  }
+});
+
+
+test("customer finds Admin and Reseller by username, calls before chatting, and exchanges messages", async () => {
+  const signup = await fetch(API + "/auth/signup", {
+    method: "POST", headers: J,
+    body: JSON.stringify({ name: "Customer Reseller Test", email: "direct." + Date.now() + "@example.in", password: "secret123" }),
+  });
+  assert.equal(signup.status, 201);
+  const customer = await person((await signup.json()).accessToken);
+  for (const peer of [nisha, kiran]) {
+    const query = encodeURIComponent("@" + peer.username);
+    const people = ok(await customer.call("GET", "/people/search?q=" + query)).people;
+    assert.ok(people.some((person) => person.id === peer.id));
+    const hits = ok(await customer.call("GET", "/search?type=personal&q=" + query)).hits;
+    assert.ok(hits.some((hit) => hit.target.userId === peer.id));
+  }
+  const byEmail = ok(await customer.call("GET", "/people/search?q=kiran%40techhub.in")).people;
+  assert.equal(byEmail.length, 0);
+  assert.deepEqual(ok(await customer.call("GET", "/people")).chats, []);
+  const adminCall = ok(await startCall(customer, { type: "personal", userId: nisha.id }));
+  assert.equal(adminCall.call.personalChatId, undefined);
+  await sN.waitFor("call:incoming", adminCall.call.id);
+  ok(await customer.call("POST", "/calls/" + adminCall.call.id + "/end"));
+  ok(await customer.act("pm.send", { userId: nisha.id, text: "Customer to Admin test" }));
+  assert.ok(ok(await nisha.call("GET", "/people")).chats.find((x) => x.with.id === customer.id)?.messages.some((m) => m.text === "Customer to Admin test"));
+  const incoming = await listen(kiran);
+  const { call } = ok(await startCall(customer, { type: "personal", userId: kiran.id }, "video"));
+  assert.equal(call.personalChatId, undefined);
+  await incoming.waitFor("call:incoming", call.id);
+  assert.ok(ok(await kiran.call("GET", "/calls/active")).incoming.some((x) => x.id === call.id));
+  assert.equal(ok(await kiran.call("POST", "/calls/" + call.id + "/accept")).call.state, "active");
+  ok(await customer.call("POST", "/calls/" + call.id + "/end"));
+  const message = "Direct chat test " + Date.now();
+  ok(await customer.act("pm.send", { userId: kiran.id, text: message }));
+  const chat = ok(await kiran.call("GET", "/people")).chats.find((x) => x.with.id === customer.id);
+  assert.ok(chat?.messages.some((m) => m.text === message));
+  ok(await kiran.act("pm.send", { chatId: chat.id, text: "Reply to " + message }));
+  assert.ok(ok(await customer.call("GET", "/people")).chats.find((x) => x.id === chat.id)?.messages.some((m) => m.text === "Reply to " + message));
 });
 
 let callId;

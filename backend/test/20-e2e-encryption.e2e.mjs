@@ -68,10 +68,11 @@ test("setup: four people sign up; each device publishes its key", async () => {
   assert.equal(me.deviceId, da.id);
   assert.equal(me.publicKey, da.publicKey);
   assert.equal((await a.post("/e2e/device", { publicKey: "not-a-key" })).status, 400);
-  assert.equal((await kiran.post("/e2e/device", { publicKey: da.publicKey })).status, 403, "resellers don't take part");
+  const dk = await device(kiran);
   const { keys } = await a.get(`/e2e/keys?users=${b.id},${c.id},${kiran.id}`);
   assert.deepEqual(keys[b.id], [{ id: db.id, key: db.publicKey }]);
-  assert.equal(keys[kiran.id], undefined, "no keys for resellers");
+  assert.deepEqual(keys[kiran.id], [{ id: dk.id, key: dk.publicKey }]);
+  assert.equal((await admin.get(`/e2e/keys?users=${kiran.id}`)).keys[kiran.id], undefined);
 });
 
 test("an encrypted personal message: the other person reads it, the server keeps no text", async () => {

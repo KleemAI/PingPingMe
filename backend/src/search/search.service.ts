@@ -6,7 +6,7 @@ import { isTeam } from "../auth/decorators";
 import { CommunityEntity, ContactEntity, CompanyEntity, ConversationEntity, GroupChatEntity, GroupMemberEntity, P2POrderEntity, PersonalChatEntity, SettingsEntity, UserEntity } from "../database/entities";
 import { UnitOfWork } from "../database/unit-of-work.service";
 import { RateLimiter } from "../security/rate-limiter.service";
-import { canChat, PeopleService } from "../people/people.service";
+import { canChat, canUsePersonalChats, PeopleService } from "../people/people.service";
 import { ensureContact } from "../customer/customer-link";
 import { chatUsernameQuery, chatUsernameScore } from "../users/username";
 
@@ -47,9 +47,10 @@ export class SearchService {
     await this.limiter.take(`search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
     const want = (t: SearchType) => type === "all" || type === t;
     const chatty = canChat(user);
+    const personal = canUsePersonalChats(user);
     const parts = await Promise.all([
       want("business") ? this.business(user, q) : [],
-      want("personal") && chatty ? this.personal(user, q) : [],
+      want("personal") && personal ? this.personal(user, q) : [],
       want("group") && chatty ? this.groups(user, q) : [],
       want("community") && chatty ? this.communities(user, q) : [],
       want("p2p") ? this.p2p(user, q) : [],
@@ -57,11 +58,11 @@ export class SearchService {
     const hits = parts.flat();
     const username = chatUsernameQuery(q);
     // people you could start a chat with
-    if (chatty && (type === "all" || type === "personal")) {
+    if (personal && (type === "all" || type === "personal")) {
       const known = new Set(hits.filter((h) => h.type === "personal").map((h) => h.target.userId));
       for (const p of (await this.people.search(user, q)).people) {
         if (known.has(p.id)) continue;
-        hits.push({ type: "person", id: p.id, title: p.name, subtitle: `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, score: chatUsernameScore(username, p.username), target: { kind: "person", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" } });
+        hits.push({ type: "person", id: p.id, title: p.name, subtitle: `${p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, score: chatUsernameScore(username, p.username), target: { kind: "person", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" } });
       }
     }
     // On an explicit @handle lookup, open the person's chat before related orders or inbox threads.

@@ -55,8 +55,10 @@ test("search only matches usernames and excludes yourself and resellers", async 
   assert.equal((await searchPeople(rahul, nishaUsername))[0]?.id, nishaId);
   const kiran = await login("kiran@techhub.in");
   const { id: kiranId, username: kiranUsername } = await kiran.get("/auth/me");
-  assert.ok(!(await searchPeople(rahul, kiranUsername)).some((p) => p.id === kiranId));
-  assert.equal((await kiran.call("/people/search?q=market.falcon")).status, 403);
+  assert.ok((await searchPeople(rahul, kiranUsername)).some((p) => p.id === kiranId && p.role === "reseller"));
+  assert.ok(!(await searchPeople(nisha, kiranUsername)).some((p) => p.id === kiranId));
+  assert.ok((await searchPeople(kiran, "market.falcon")).some((p) => p.id === rixitId));
+  assert.ok(!(await searchPeople(kiran, nishaUsername)).some((p) => p.id === nishaId));
 });
 
 test("message someone found by search; they see it unread, read it, reply in the same chat", async () => {

@@ -560,8 +560,8 @@ export type AppState = TeamState | ResellerState | CustomerState;
 /** A signed-in device of the current account (Settings → Linked devices). At most 50 at a time. */
 export type LinkedDevice = { id: string; name: string; kind: "web" | "mobile" | "api"; ip: string; createdAt: number; lastSeenAt: number; current: boolean };
 
-/** Personal chats (customers and the team): someone you can chat with. `hint` = masked phone / email, to tell people apart. */
-export type Person = { id: string; name: string; role: "customer" | "team"; username?: string; hint?: string; blocked?: boolean /* search: you blocked them */ };
+/** Someone available for personal chat. `hint` displays their @username. */
+export type Person = { id: string; name: string; role: "customer" | "team" | "reseller"; username?: string; hint?: string; blocked?: boolean /* search: you blocked them */ };
 /** An end-to-end encrypted message (personal chats and groups) — see backend/src/common/e2e.ts. */
 export type E2EEnvelope = { v: 1; from: string; fromKey: string; nonce: string; ct: string; keys: Record<string, string> };
 export type PersonalMessage = {

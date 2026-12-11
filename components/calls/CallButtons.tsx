@@ -16,7 +16,7 @@ function useMediaOk() {
 
 /**
  * Video + voice icons for a chat header. `blockedText` = why calling isn't possible right now (e.g. you blocked them).
- * Hidden where this account / server has no calls (resellers, the built-in demo server).
+ * Hidden when calls are unavailable.
  */
 export function CallHeaderButtons({ target, blockedText }: { target: CallTarget; blockedText?: string }) {
   const { available, startCall } = useCalls();

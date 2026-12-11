@@ -163,7 +163,7 @@ export function ForwardDialog({ msgs, meId, onClose }: { msgs: Message[]; meId: 
   const shown = targets.filter((x) => !t || (x.group ? fuzzyScore(t, x.name) >= 0.55 || groups.find((g) => g.id === x.key)?.members.some((m) => matchesChatUsername(t, m.username)) : matchesChatUsername(t, x.username)));
   const others: ForwardTarget[] = t ? (found ?? [])
     .filter((p) => !p.blocked && p.id !== meId && !(chats ?? []).some((c) => c.with.id === p.id))
-    .map((p) => ({ key: `u:${p.id}`, name: p.name, group: false, send: { userId: p.id }, people: [p.id], large: false, action: "pm.send", at: 0, sub: `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}` })) : [];
+    .map((p) => ({ key: `u:${p.id}`, name: p.name, group: false, send: { userId: p.id }, people: [p.id], large: false, action: "pm.send", at: 0, sub: `${p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}` })) : [];
   const ok = msgs.filter((m) => !unreadable(m) && !m.viewOnce);
   const isPicked = (x: ForwardTarget) => picked.some((p) => p.key === x.key);
   const toggle = (x: ForwardTarget) => setPicked((p) => (p.some((y) => y.key === x.key) ? p.filter((y) => y.key !== x.key) : p.length >= MAX_FORWARD_CHATS ? (toast(`You can forward to up to ${MAX_FORWARD_CHATS} chats`, "error"), p) : [...p, x]));
@@ -421,8 +421,10 @@ export default function People() {
 
           </div>
           <div className="flex gap-1">
-            <Button size="sm" variant="outline" onClick={() => setNewGroup(true)} title="New group"><Users size={14} /> Group</Button>
-            <Button size="sm" variant="outline" onClick={() => setNewCommunity(true)} title="New community"><Megaphone size={14} /> Community</Button>
+            {me?.role !== "reseller" && <>
+              <Button size="sm" variant="outline" onClick={() => setNewGroup(true)} title="New group"><Users size={14} /> Group</Button>
+              <Button size="sm" variant="outline" onClick={() => setNewCommunity(true)} title="New community"><Megaphone size={14} /> Community</Button>
+            </>}
             <Button size="sm" variant="outline" onClick={() => setShowBlocked(true)} title="Blocked contacts" aria-label="Blocked contacts"><Ban size={14} />{blocked.length > 0 && ` ${blocked.length}`}</Button>
           </div>
         </div>
@@ -465,7 +467,7 @@ export default function People() {
           {newPeople.length > 0 && (
             <>
               <li className="px-4 pt-3 pb-1 text-[12px] font-semibold uppercase tracking-wide text-[var(--accent-strong)]">Start a new chat</li>
-              {newPeople.map((p) => row(p.id, p.name, `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`,
+              {newPeople.map((p) => row(p.id, p.name, `${p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`,
                 p.blocked || blocked.some((b) => b.id === p.id)
                   ? <span className="shrink-0 text-[12px] font-medium text-[var(--muted)]">Blocked</span>
                   : <span className="shrink-0 text-[12px] font-medium text-[var(--accent)]">Message</span>,
@@ -508,7 +510,7 @@ function BlockedContacts({ blocked, onUnblock, onClose }: { blocked: Person[]; o
                 <Avatar name={p.name} size={34} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[14px]">{p.name}</div>
-                  <div className="truncate text-[12px] text-[var(--muted)]">{p.role === "team" ? "Our team" : "Customer"}{p.hint ? ` · ${p.hint}` : ""}</div>
+                  <div className="truncate text-[12px] text-[var(--muted)]">{p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}{p.hint ? ` · ${p.hint}` : ""}</div>
                 </div>
                 <Button size="sm" variant="outline" disabled={busy === p.id} onClick={async () => { setBusy(p.id); try { await onUnblock(p); } finally { setBusy(null); } }}>
                   {busy === p.id ? <Loader2 size={14} className="animate-spin" /> : "Unblock"}
@@ -547,19 +549,19 @@ function PeoplePicker({ picked, setPicked, exclude = [], max = ADD_BATCH }: { pi
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username" className="w-full bg-transparent text-sm outline-none" autoFocus />
       </label>
       <ul className="scroll-thin mt-2 max-h-56 overflow-y-auto">
-        {(found ?? []).filter((p) => !exclude.includes(p.id)).map((p) => {
+        {(found ?? []).filter((p) => p.role !== "reseller" && !exclude.includes(p.id)).map((p) => {
           const on = picked.some((x) => x.id === p.id);
           return (
             <li key={p.id}>
               <button onClick={() => toggle(p)} className="flex w-full items-center gap-3 rounded-[14px] px-2 py-1.5 text-left hover:bg-[var(--hover)]">
                 <Avatar name={p.name} size={34} />
-                <div className="min-w-0 flex-1"><div className="truncate text-[14px]">{p.name}</div><div className="truncate text-[12px] text-[var(--muted)]">{p.role === "team" ? "Our team" : "Customer"}{p.hint ? ` · ${p.hint}` : ""}</div></div>
+                <div className="min-w-0 flex-1"><div className="truncate text-[14px]">{p.name}</div><div className="truncate text-[12px] text-[var(--muted)]">{p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}{p.hint ? ` · ${p.hint}` : ""}</div></div>
                 <span className={`flex h-5 w-5 items-center justify-center rounded-full border ${on ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-strong)]"}`}>{on && <Check size={13} />}</span>
               </button>
             </li>
           );
         })}
-        {q.trim() && found && !found.filter((p) => !exclude.includes(p.id)).length && !searching && <li className="px-2 py-3 text-[13px] text-[var(--muted)]">Nobody found.</li>}
+        {q.trim() && found && !found.filter((p) => p.role !== "reseller" && !exclude.includes(p.id)).length && !searching && <li className="px-2 py-3 text-[13px] text-[var(--muted)]">Nobody found.</li>}
       </ul>
     </div>
   );
@@ -650,7 +652,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
   });
 
   const header = open?.kind === "pm"
-    ? { name: open.person.name, sub: `${open.person.role === "team" ? "Our team" : "Customer"}${open.person.hint ? ` · ${open.person.hint}` : ""}` }
+    ? { name: open.person.name, sub: `${open.person.role === "team" ? "Our team" : open.person.role === "reseller" ? "Reseller" : "Customer"}${open.person.hint ? ` · ${open.person.hint}` : ""}` }
     : null;
   // you blocked the person in the open personal chat
   const pmPerson = open?.kind === "pm" ? open.person : null;

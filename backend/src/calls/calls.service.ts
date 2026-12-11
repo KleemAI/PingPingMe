@@ -12,7 +12,7 @@ import {
 } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { memberCounts } from "../people/groups.service";
-import { blockedBy, canChat, whoBlocked } from "../people/people.service";
+import { blockedBy, canChat, canContact, canUsePersonalChats, isActiveContact, whoBlocked } from "../people/people.service";
 import { PushService } from "../push/push.service";
 import { AlertBus } from "../realtime/alerts.service";
 import { LIMITS } from "../security/limits";
@@ -27,7 +27,7 @@ const GRACE_MS = 30_000;
 const ABSENT_CHECKS = 2;
 /** Room size for a personal call in LiveKit: the two people, plus room for a reconnecting device's old connection. */
 const PERSONAL_ROOM = 4;
-const NOT_CHAT = "You can only call people you chat with";
+const CALL_UNAVAILABLE = "This person is unavailable for calls";
 
 type Part = CallParticipantEntity;
 /** One POST /calls: the id its room was made for, whether a ringing call took that room, and the target-limit key taken. */
@@ -89,10 +89,11 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
 
   /** POST /calls { target, media } — ring someone (or a group). The caller joins the room at once and hears ringback. */
   async start(user: User, sid: string, body: Payload, host: string): Promise<{ call: CallView; join?: CallJoin }> {
-    if (!canChat(user)) throw forbidden("Calls aren't available");
+    if (!canUsePersonalChats(user)) throw forbidden("Calls aren't available");
     const media = oneOf(body?.media, ["audio", "video"] as const, "media");
     const target = body?.target as Payload | undefined;
     if (target?.type !== "personal" && target?.type !== "group") throw badRequest("Pick who to call");
+    if (target.type === "group" && !canChat(user)) throw forbidden("Group calls aren't available");
     if (!env.callsEnabled) throw callsUnavailable();
     await this.limiter.take(`call-start:${user.id}`, LIMITS.callStart, "Too many calls");
     const toId = target.type === "personal" ? str(target.userId, "userId", 40) : str(target.groupId, "groupId", 40);
@@ -174,16 +175,16 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
 
   /** GET /calls/active — calls ringing for you right now, and calls going on in your groups (the "Join call" banner). */
   async active(user: User): Promise<{ incoming: CallView[]; groups: CallView[] }> {
-    if (!canChat(user)) return { incoming: [], groups: [] };
+    if (!canUsePersonalChats(user)) return { incoming: [], groups: [] };
     const em = this.uow.manager;
     const ringing: { id: string }[] = await em.query(
       `SELECT c.id FROM chat_call_participants p JOIN chat_calls c ON c.id = p.call_id
         WHERE p.user_id = $1 AND p.state = 'ringing' AND p.rung AND c.state <> 'ended'
-          AND (c.kind = 'personal' OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = c.group_id AND m.user_id = $1))
-        ORDER BY c.created_at`, [user.id]);
-    const inGroups: { id: string }[] = await em.query(
+          AND (c.kind = 'personal' OR ($2 AND EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = c.group_id AND m.user_id = $1)))
+        ORDER BY c.created_at`, [user.id, canChat(user)]);
+    const inGroups: { id: string }[] = canChat(user) ? await em.query(
       `SELECT c.id FROM chat_calls c JOIN group_members m ON m.group_id = c.group_id AND m.user_id = $1
-        WHERE c.kind = 'group' AND c.state <> 'ended' ORDER BY c.created_at`, [user.id]);
+        WHERE c.kind = 'group' AND c.state <> 'ended' ORDER BY c.created_at`, [user.id]) : [];
     const load = async (ids: string[]) => {
       const calls = ids.length ? await em.find(CallEntity, { where: { id: In(ids) }, order: { createdAt: "ASC" } }) : [];
       return Promise.all(calls.map((c) => this.viewFor(em, c, user.id)));
@@ -197,12 +198,9 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     const me = tx.user;
     if (toId === me.id) throw badRequest("You can't call yourself");
     const to = await tx.em.findOne(UserEntity, { where: { id: toId } });
-    if (!to || !to.active || !canChat(to)) throw forbidden(NOT_CHAT);
+    if (!to || !canContact(me, to) || !(await isActiveContact(tx.em, to))) throw forbidden(CALL_UNAVAILABLE);
     if (await blockedBy(tx.em, me.id, to.id)) throw badRequest("Unblock to call");
     const chat = await tx.em.findOne(PersonalChatEntity, { where: pair(me.id, to.id) });
-    // customers reach each other only through a chat that already exists (no cold calls to strangers)
-    if (!chat && me.role === "customer" && to.role === "customer") throw forbidden(NOT_CHAT);
-
     // already a call between the two of you (both pressed call at once, or a second tap): use that one, never two
     const [existing]: { id: string }[] = await tx.em.query(
       `SELECT c.id FROM chat_calls c
@@ -446,7 +444,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     const silent = !other.rung;
     let chat = await tx.em.findOne(PersonalChatEntity, { where: pair(call.createdBy, other.userId) });
     if (!chat) {
-      // first contact was a call (team members can call anyone they could message): the chat starts with its log
+      // When the call was their first contact, the chat starts with the call log.
       chat = tx.em.create(PersonalChatEntity, { id: newId("pc"), ...pair(call.createdBy, other.userId), createdAt: now, lastMessageAt: now, readA: null, readB: null });
       await tx.em.save(chat);
     }
@@ -578,7 +576,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
    */
   private async visible(em: EntityManager, user: User, id: string) {
     const call = await em.findOne(CallEntity, { where: { id: str(id, "id", 40) } });
-    if (!call || !canChat(user)) throw notFound("Call");
+    if (!call || !(call.kind === "personal" ? canUsePersonalChats(user) : canChat(user))) throw notFound("Call");
     const ok = call.kind === "personal"
       ? !!(await em.findOne(CallParticipantEntity, { where: { callId: call.id, userId: user.id } }))?.rung
       : await this.isMember(em, call.groupId!, user.id);

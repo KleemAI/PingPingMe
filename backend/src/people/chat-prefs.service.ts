@@ -5,7 +5,7 @@ import { newId, oneOf, str, type Payload } from "../common/util";
 import { isTeam } from "../auth/decorators";
 import { ChatFolderEntity, ChatPrefEntity, ConversationEntity, GroupMemberEntity, PersonalChatEntity } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
-import { canChat } from "./people.service";
+import { canChat, canUsePersonalChats } from "./people.service";
 
 export const CHAT_KINDS = ["pm", "group", "conv"] as const;
 /** pinned chats per person  */
@@ -28,7 +28,7 @@ export class ChatPrefsService {
 
   /** Sent with the app state (GET /state) to customers and the team. */
   async forUser(user: User): Promise<{ chatPrefs?: ChatPrefs }> {
-    if (!canChat(user)) return {};
+    if (!canUsePersonalChats(user)) return {};
     const em = this.uow.manager;
     const [folders, rows] = await Promise.all([
       em.find(ChatFolderEntity, { where: { userId: user.id }, order: { position: "ASC", createdAt: "ASC" } }),
@@ -52,13 +52,13 @@ export class ChatPrefsService {
       const c = await tx.em.findOne(PersonalChatEntity, { where: { id }, select: { id: true, userA: true, userB: true } });
       return !!c && (c.userA === me.id || c.userB === me.id);
     }
-    if (kind === "group") return (await tx.em.count(GroupMemberEntity, { where: { groupId: id, userId: me.id } })) > 0;
+    if (kind === "group") return canChat(me) && (await tx.em.count(GroupMemberEntity, { where: { groupId: id, userId: me.id } })) > 0;
     return isTeam(me) && (await tx.em.count(ConversationEntity, { where: { id } })) > 0;
   }
 
   /** The row of a chat you own (created if new). */
   private async row(tx: Tx, p: Payload) {
-    if (!canChat(tx.user)) throw forbidden("Chat lists are for customers and our team");
+    if (!canUsePersonalChats(tx.user)) throw forbidden("Chat lists are unavailable for your account");
     const kind = oneOf(p.kind, CHAT_KINDS, "chat kind");
     const id = str(p.id, "Chat id", 40);
     if (!(await this.owns(tx, kind, id))) throw notFound("Chat");
@@ -138,7 +138,7 @@ export class ChatPrefsService {
 
   /** folder.save { id?, name } — make a folder (at most MAX_FOLDERS) or rename one. Returns its id. */
   async saveFolder(tx: Tx, p: Payload) {
-    if (!canChat(tx.user)) throw forbidden("Chat lists are for customers and our team");
+    if (!canUsePersonalChats(tx.user)) throw forbidden("Chat lists are unavailable for your account");
     const name = this.folderName(p.name);
     const mine = await tx.em.find(ChatFolderEntity, { where: { userId: tx.user.id } });
     if (mine.some((f) => f.id !== p.id && f.name.toLowerCase() === name.toLowerCase())) throw conflict("You already have a folder with this name");

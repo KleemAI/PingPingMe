@@ -19,7 +19,7 @@ export function PeoplePicker({ picked, setPicked, exclude = [], max }: { picked:
     if (max && picked.length >= max) return toast(`Add up to ${max.toLocaleString("en-US")} people at a time`, "error"); // the server's cap per request
     setPicked([...picked, p]);
   };
-  const list = (found ?? []).filter((p) => !exclude.includes(p.id));
+  const list = (found ?? []).filter((p) => p.role !== "reseller" && !exclude.includes(p.id));
   return (
     <View style={{ flex: 1 }}>
       {picked.length > 0 && (

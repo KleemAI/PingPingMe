@@ -62,7 +62,7 @@ export function ForwardSheet({ msgs, meId, onClose }: { msgs: Message[] | null; 
   const shown = targets.filter((x) => !t || (x.group ? x.name.toLowerCase().includes(t) || groups.find((g) => g.id === x.key)?.members.some((m) => matchesChatUsername(t, m.username)) : matchesChatUsername(t, x.username)));
   const others: Target[] = t ? (found ?? [])
     .filter((p) => !p.blocked && p.id !== meId && !(chats ?? []).some((ch) => ch.with.id === p.id))
-    .map((p) => ({ key: `u:${p.id}`, name: p.name, group: false, send: { userId: p.id }, people: [p.id], large: false, action: "pm.send", at: 0, sub: `${p.role === "team" ? "Our team" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}` })) : [];
+    .map((p) => ({ key: `u:${p.id}`, name: p.name, group: false, send: { userId: p.id }, people: [p.id], large: false, action: "pm.send", at: 0, sub: `${p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}` })) : [];
   const ok = (msgs ?? []).filter((m) => !unreadable(m) && !m.viewOnce);
   const close = () => { setPicked([]); setQ(""); onClose(); };
   const toggle = (x: Target) => setPicked((p) => {

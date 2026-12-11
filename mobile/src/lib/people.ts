@@ -30,7 +30,7 @@ export function usePeopleSearch(q: string) {
 const versionOf = (s: unknown) => (s as { db?: { version?: number }; version?: number } | null)?.db?.version ?? (s as { version?: number } | null)?.version ?? 0;
 
 /** Personal chats and groups are for customers and our team (resellers don't take part). */
-export const canUsePeople = (role?: string) => role === "customer" || role === "admin" || role === "agent";
+export const canUsePeople = (role?: string) => role === "customer" || role === "admin" || role === "agent" || role === "reseller";
 /** Like Telegram: groups of up to 200,000. Above E2E_GROUP_LIMIT a group is "large" and not end-to-end encrypted. */
 export const MAX_GROUP = 200_000;
 export const E2E_GROUP_LIMIT = 1_000;

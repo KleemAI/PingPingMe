@@ -3,6 +3,7 @@ import { ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders"
 import { KeyboardAvoidingView, Pressable, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
@@ -36,7 +37,7 @@ export default function PersonalChatScreen() {
   const { startCall } = useCalls();
   const [chatId, setChatId] = useState(params.id !== "new" ? params.id : undefined);
   const chat = chats?.find((c) => c.id === chatId || (!chatId && c.with.id === params.userId)) ?? null;
-  const person: Person | null = chat?.with ?? (params.userId ? { id: params.userId, name: params.name ?? "", role: params.role === "team" ? "team" : "customer", hint: params.hint || undefined } : null);
+  const person: Person | null = chat?.with ?? (params.userId ? { id: params.userId, name: params.name ?? "", role: params.role === "team" || params.role === "reseller" ? params.role : "customer", hint: params.hint || undefined } : null);
 
   // you blocked this person: they can't message you, and you can't message them until you unblock
   const blocked = !!chat?.blocked || (!!person && blockedList.some((b) => b.id === person.id));
@@ -90,7 +91,7 @@ export default function PersonalChatScreen() {
   });
 
   return (
-    <View style={{ flex: 1 }}>
+    <SafeAreaView edges={["bottom"]} style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen options={{
         headerTitle: () => person ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, maxWidth: 260 }}>
@@ -99,7 +100,7 @@ export default function PersonalChatScreen() {
               <T weight="600" numberOfLines={1}>{person.name}</T>
               {typing
                 ? <T size={12} weight="600" color={c.accent} numberOfLines={1}>{typing}</T>
-                : <T size={12} muted numberOfLines={1}>{e2e.enabled ? "🔒 Encrypted · " : ""}{person.role === "team" ? "Our team" : "Customer"}{person.hint ? ` · ${person.hint}` : ""}</T>}
+                : <T size={12} muted numberOfLines={1}>{e2e.enabled ? "🔒 Encrypted · " : ""}{person.role === "team" ? "Our team" : person.role === "reseller" ? "Reseller" : "Customer"}{person.hint ? ` · ${person.hint}` : ""}</T>}
             </View>
           </View>
         ) : chats === null ? <HeaderSkeleton /> : null,
@@ -169,6 +170,6 @@ export default function PersonalChatScreen() {
           ? <Button variant="outline" icon="checkmark-circle-outline" title={`Unblock ${person?.name ?? ""}`} onPress={unblock} />
           : <Button variant="danger" icon="ban-outline" title={`Block ${person?.name ?? ""}`} onPress={block} />}
       </Sheet>
-    </View>
+    </SafeAreaView>
   );
 }
