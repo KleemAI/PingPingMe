@@ -94,7 +94,7 @@ export class TasksService {
       em.find(TaskEntity, { where: { assignedBy: user.id, ownerId: Not(user.id) }, order: { updatedAt: "DESC" }, take: 200 }),
       em.find(UserEntity, {
         select: { id: true, name: true, role: true },
-        where: isTeam(user) ? { active: true, id: Not(user.id) } : { active: true, id: Not(user.id), role: In(TEAM_ROLES) },
+        where: { active: true, id: Not(user.id) },
         order: { name: "ASC" }, take: 1000,
       }),
       em.findOne(TodoVaultEntity, { where: { userId: user.id } }),
@@ -207,7 +207,7 @@ export class TasksService {
 
   /**
    * task.save { …, assignees: [userId…] } — give the to-do to one or more people (you can include yourself).
-   * Each gets their own copy that waits for them to accept it. Team → anyone; resellers and customers → our team only.
+   * Each active assignee gets their own copy that waits for them to accept it.
    */
   private async give(tx: Tx, p: Payload, fields: Record<string, unknown>, now: number) {
     if (fields.audience === "everyone") throw badRequest("Pick people or everyone, not both");
@@ -216,7 +216,6 @@ export class TasksService {
     const others = ids.filter((id) => id !== tx.user.id);
     const users = others.length ? await tx.em.find(UserEntity, { where: { id: In(others), active: true } }) : [];
     if (users.length !== others.length) throw notFound("Person");
-    if (!isTeam(tx.user) && users.some((u) => !TEAM_ROLES.includes(u.role))) throw forbidden("You can give a to-do to our team only");
     // someone who blocked you in chats can't get your to-dos (neutral: they aren't named as blocking)
     const blockers = await whoBlocked(tx.em, tx.user.id, users.map((u) => u.id));
     const refused = users.find((u) => blockers.has(u.id));

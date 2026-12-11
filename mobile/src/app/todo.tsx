@@ -7,11 +7,8 @@ import { useTheme } from "@/lib/theme";
 import type { Task, TodoNote } from "@/lib/types";
 import { notificationsAllowed } from "@/lib/reminders";
 import { onVoiceSetting, playTaskTitle, voiceEnabled } from "@/lib/reminderVoice";
-import { getTodoRingtone, setTodoRingtone, TODO_RINGTONES } from "@/lib/todoRingtone";
 import { byDue, dueText, isOverdue, localDate, repeatLabel, SECTION_TITLE, sectionOf, type Section } from "@/lib/tasks";
-import { Button, Card, Input, Sheet, T } from "@/components/ui";
-import { VoiceSwitch } from "@/components/VoiceCheck";
-import { TodoRingtonePicker } from "@/components/TodoRingtonePicker";
+import { Button, Input, Sheet, T } from "@/components/ui";
 import { confirm } from "@/components/Confirm";
 import { TodoPasswordSettings, TodoUnlock } from "@/components/TodoUnlock";
 import { useTodoLock, type OpenTask } from "@/lib/useTodoLock";
@@ -31,8 +28,6 @@ export default function Todo() {
   const [newList, setNewList] = useState<string | null>(null);
   const [filter, setFilter] = useState<ListFilter>("all");
   const [pickList, setPickList] = useState(false);
-  const [pickRingtone, setPickRingtone] = useState(false);
-  const [ringtone, setRingtone] = useState(getTodoRingtone);
   const [searching, setSearching] = useState(false);
   const [q, setQ] = useState("");
   const [showDone, setShowDone] = useState(false);
@@ -346,18 +341,6 @@ export default function Todo() {
           )}
         </ScrollView>
       ) : (<>
-      {Platform.OS !== "web" && (
-        <Card style={{ marginHorizontal: 12, marginTop: 7, padding: 12 }}>
-          <VoiceSwitch withRingtone />
-          <Pressable onPress={() => setPickRingtone(true)} accessibilityRole="button" accessibilityLabel={`To-Do ringtone: ${TODO_RINGTONES[ringtone].label}`}
-            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8, minHeight: 44, borderTopWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
-            <Ionicons name="musical-note-outline" size={18} color={c.accentStrong} />
-            <T weight="600" style={{ flex: 1 }}>Ringtone</T>
-            <T muted size={13}>{TODO_RINGTONES[ringtone].label}</T>
-            <Ionicons name="chevron-forward" size={16} color={c.muted} />
-          </Pressable>
-        </Card>
-      )}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: 12, marginTop: 7, marginBottom: 3 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`List: ${filterName}. Change list`} onPress={() => setPickList(true)}
           style={({ pressed }) => ({ flex: 1, minHeight: 44, borderWidth: 1, borderColor: c.border, borderRadius: 12, backgroundColor: pressed ? c.card2 : c.card, flexDirection: "row", alignItems: "center", paddingHorizontal: 9, gap: 6 })}>
@@ -417,13 +400,6 @@ export default function Todo() {
 
       </>)}
 
-      <TodoRingtonePicker open={pickRingtone} onClose={() => setPickRingtone(false)} value={ringtone} onChange={(id) => {
-        if (!id) return;
-        try {
-          setTodoRingtone(id);
-          setRingtone(id);
-        } catch { toast("Couldn’t save the ringtone. Try again shortly.", "error"); }
-      }} />
       <Sheet open={pickList} onClose={() => setPickList(false)} title="Lists">
         {([["all", "All Lists", "albums-outline"], ["today", "Today", "today-outline"], ["default", "Default", "list-outline"], ["given", "Given by me", "send-outline"]] as const)
           .concat(lists.map((l) => [l.id, l.name, "folder-outline"] as const) as never)

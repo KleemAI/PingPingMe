@@ -53,7 +53,7 @@ export async function snooze(n: Notifications.Notification) {
 
 async function scheduleSnooze(request: Notifications.NotificationRequest, d: Data, of: string, at: number, speak: boolean) {
   const c = request.content;
-  if (!speak && !d.ringtoneOnly) {
+  if (!speak && d.kind !== "task" && d.kind !== "day" && !d.ringtoneOnly) {
     delete d.voiceUri;
     delete d.iosSound;
     d.channelId = "reminders";

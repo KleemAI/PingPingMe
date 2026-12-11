@@ -425,7 +425,7 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
         {task?.assignedBy && <p className="text-[12.5px] text-[var(--muted)]">Given to you by {task.assignedByName}.</p>}
 
         {!task && (
-          <Field label="Assign to" hint={others.length ? "They must accept it first. You'll be told when they accept, decline or finish it." : people.length ? (state.scope === "team" ? "Type a name to give it to anyone." : "You can give a to-do to our team.") : undefined}>
+          <Field label="Assign to" hint={others.length ? "They must accept it first. You'll be told when they accept, decline or finish it." : undefined}>
             <div className="flex flex-wrap items-center gap-1.5 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] p-1.5">
               {to.map((uid) => (
                 <button type="button" key={uid} onClick={() => toggleTo(uid)} className="flex items-center gap-1 rounded-full bg-[var(--accent-soft)] py-1 pl-2.5 pr-1.5 text-[13px] font-semibold text-[var(--accent-strong)]">
@@ -434,7 +434,7 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
               ))}
               <div className="relative min-w-[140px] flex-1">
                 <UserPlus size={14} className="absolute left-1.5 top-2 text-[var(--muted)]" />
-                <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="Add people…" className="w-full bg-transparent py-1 pl-6 text-sm outline-none" />
+                <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="Search by name…" className="w-full bg-transparent py-1 pl-6 text-sm outline-none" />
                 {matches.length > 0 && (
                   <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--panel-solid)] shadow-lg">
                     {matches.map((p) => (

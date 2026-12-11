@@ -108,11 +108,9 @@ test("team shares a task with everyone: all see it (also as a reminder); only th
 });
 
 test("give a to-do to others: they accept or decline, the giver sees it", async () => {
-  const [sa, sAgent, sCust, sRes] = [await state(admin), await state(agent), await state(cust), await state(reseller)];
-  const [me, agentId, custId, resId] = [sa.me.id, sAgent.me.id, sCust.me.id, sRes.me.id];
+  const [sa, sAgent, sCust] = await Promise.all([state(admin), state(agent), state(cust)]);
+  const [me, agentId, custId] = [sa.me.id, sAgent.me.id, sCust.me.id];
   assert.ok(sa.taskPeople.some((p) => p.id === custId && p.kind === "customer"), "team can pick customers");
-  assert.ok(!sCust.taskPeople.some((p) => p.kind !== "team"), "customers see only our team");
-  assert.equal((await act(cust, "task.save", { title: "x", assignees: [resId] })).status, 403, "customer → reseller not allowed");
   assert.equal((await act(admin, "task.save", { title: "x", assignees: ["u_nope"] })).status, 404);
 
   const ids = await ok(admin, "task.save", { title: "Call the courier", dueDate: day(1), dueTime: "11:00", tzOffset: IST, assignees: [me, agentId, custId] });
@@ -142,4 +140,27 @@ test("give a to-do to others: they accept or decline, the giver sees it", async 
   assert.equal((await state(agent)).tasks.find((t) => t.id === cid).status, "pending");
   await ok(cust, "task.delete", { id: cid });
   assert.ok(!(await state(agent)).tasks.some((t) => t.id === cid));
+});
+
+test("customers and resellers can assign to any active account", async () => {
+  const [sender, recipient, partner] = await Promise.all([state(cust), state(other), state(reseller)]);
+  assert.ok(sender.taskPeople.some((p) => p.id === recipient.me.id && p.kind === "customer"));
+  assert.ok(sender.taskPeople.some((p) => p.id === partner.me.id && p.kind === "reseller"));
+  assert.ok(partner.taskPeople.some((p) => p.id === sender.me.id && p.kind === "customer"));
+  assert.ok(!sender.taskPeople.some((p) => p.id === sender.me.id));
+
+  const assigned = await ok(cust, "task.save", { title: "Check the order", assignees: [recipient.me.id, partner.me.id] });
+  assert.equal(assigned.length, 2);
+  const [updatedRecipient, updatedPartner] = await Promise.all([state(other), state(reseller)]);
+  const customerTask = updatedRecipient.tasks.find((t) => assigned.includes(t.id));
+  const resellerTask = updatedPartner.tasks.find((t) => assigned.includes(t.id));
+  for (const task of [customerTask, resellerTask]) {
+    assert.equal(task?.status, "pending");
+    assert.equal(task.assignedBy, sender.me.id);
+  }
+  await ok(other, "task.respond", { id: customerTask.id, accept: true });
+  assert.equal((await state(cust)).assignedTasks.find((t) => t.id === customerTask.id)?.status, "accepted");
+
+  const [fromReseller] = await ok(reseller, "task.save", { title: "Confirm the delivery window", assignees: [sender.me.id] });
+  assert.equal((await state(cust)).tasks.find((t) => t.id === fromReseller)?.assignedBy, partner.me.id);
 });

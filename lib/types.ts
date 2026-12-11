@@ -345,7 +345,7 @@ export type TodoNote = { id: string; title: string; note?: string; enc?: string;
 export type TaskList = { id: string; name: string; enc?: string; createdAt: number };
 /** The key that locks your to-do lists, wrapped with a key made from your To-Do password (see todoLock.ts). */
 export type TodoVault = { salt: string; iterations: number; nonce: string; wrapped: string; keyId: string; /** the server keeps a backup of the key (so "forgot password" keeps the data) */ backup?: boolean };
-/** Someone you can give a to-do to (team: anyone; resellers and customers: our team). */
+/** An active account you can assign a to-do to. */
 export type TaskPerson = { id: string; name: string; kind: "team" | "reseller" | "customer" };
 
 /**

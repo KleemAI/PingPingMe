@@ -5,7 +5,7 @@ import * as Notifications from "expo-notifications";
 import { createAudioPlayer } from "expo-audio";
 import { ReminderVoice } from "../../modules/reminder-voice";
 import { callBusy } from "./calls/events";
-import { getRecordedRingtone, TODO_RINGTONE_VERSION, todoRingtoneWav, type TodoRingtone } from "./todoRingtone";
+import { TODO_RINGTONE_VERSION, todoRingtoneWav, type TodoRingtone } from "./todoRingtone";
 
 /**
  * Spoken to-do titles (KittenTTS 2, Hindi + English) for reminder notifications.
@@ -123,11 +123,11 @@ async function download(text: string, out: File, auth: VoiceAuth, options: { tim
 }
 
 /** One clip: the saved file (downloaded now if it isn't on the phone yet) → how to schedule with it. */
-async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, downloadUntil: number, ringtone?: TodoRingtone, keep?: Set<string>, recorded?: { name: string; audio: Uint8Array }): Promise<{ hash: string; voice: Voice | null }> {
+async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, downloadUntil: number, ringtone?: TodoRingtone, keep?: Set<string>): Promise<{ hash: string; voice: Voice | null }> {
   const text = spokenText(title);
   if (!text && !ringtone) return { hash: "", voice: null };
   const titleHash = text ? await hashOf(text) : "";
-  const hash = ringtone ? await hashOf(JSON.stringify([TODO_RINGTONE_VERSION, ringtone, titleHash, ...(recorded ? [recorded.name] : [])])) : titleHash;
+  const hash = ringtone ? await hashOf(JSON.stringify([TODO_RINGTONE_VERSION, ringtone, titleHash])) : titleHash;
   if (titleHash) keep?.add(titleHash);
   const file = new File(dir, `${FILE_PREFIX}${hash}.wav`);
   if (!(file.exists && file.size > 1000)) {
@@ -139,7 +139,7 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, download
         if (why) { note(text, `✗ ${why}`); return { hash, voice: null }; }
       }
     }
-    if (ringtone) file.writeSync(todoRingtoneWav(ringtone, text ? speech.bytesSync() : undefined, recorded?.audio));
+    if (ringtone) file.writeSync(todoRingtoneWav(ringtone, text ? speech.bytesSync() : undefined));
   }
   if (Platform.OS === "ios") {
     const voice = { tag: `voice:${hash}`, hash, file: file.uri, sound: file.name };
@@ -167,12 +167,6 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, download
 export async function prepareVoices(titles: string[], auth: VoiceAuth, budgetMs = 45_000, ringtone?: TodoRingtone): Promise<Prepared> {
   const out: Prepared = { voices: new Map(), keep: new Set(), missing: 0 };
   if (!voiceSupported()) return out;
-  const recording = ringtone === "recorded" ? getRecordedRingtone() : null;
-  let recorded: { name: string; audio: Uint8Array } | undefined;
-  if (recording) {
-    try { recorded = { name: recording.name, audio: recording.bytesSync() }; }
-    catch { return out; }
-  }
   const dir = clipDir();
   try { dir.create({ intermediates: true, idempotent: true }); } catch (e) {
     note("—", `✗ could not make the clip folder: ${String((e as Error)?.message ?? e).slice(0, 60)}`);
@@ -181,7 +175,7 @@ export async function prepareVoices(titles: string[], auth: VoiceAuth, budgetMs 
   // reminders must not wait long for voices: after the budget, the rest ring plainly now and get their voice on a retry
   const until = Date.now() + budgetMs;
   for (const title of new Set(titles)) {
-    const r = await voiceFor(title, auth, dir, until, ringtone, out.keep, recorded).catch((e: unknown) => {
+    const r = await voiceFor(title, auth, dir, until, ringtone, out.keep).catch((e: unknown) => {
       note(spokenText(title), `✗ ${String((e as Error)?.message ?? e).slice(0, 80)}`);
       return { hash: "", voice: null };
     });
@@ -235,9 +229,9 @@ export async function pinTitle(title: string, ms = 30 * 60_000) {
 }
 
 /** Play a saved clip inside the app (app open when the reminder rings, or the in-app check). */
-export function playClip(uri: string, onEnd?: () => void, ringtoneOnly = false) {
+export function playClip(uri: string, onEnd?: () => void, ignoreVoiceSetting = false) {
   // ringing or on a call: don't talk over it (the reminder still shows as a pop-up and in the notification list)
-  if ((!ringtoneOnly && !voiceEnabled()) || callBusy()) return false;
+  if ((!ignoreVoiceSetting && !voiceEnabled()) || callBusy()) return false;
   try {
     if (!new File(uri).exists) return false;
     const player = createAudioPlayer(uri);
@@ -272,10 +266,6 @@ export function playClip(uri: string, onEnd?: () => void, ringtoneOnly = false) 
 
 export function previewTodoRingtone(ringtone: TodoRingtone) {
   try {
-    if (ringtone === "recorded") {
-      const recording = getRecordedRingtone();
-      return !!recording && playClip(recording.uri, undefined, true);
-    }
     const file = new File(Paths.cache, `${TODO_RINGTONE_VERSION}-${ringtone}.wav`);
     if (!file.exists) file.writeSync(todoRingtoneWav(ringtone));
     return playClip(file.uri, undefined, true);

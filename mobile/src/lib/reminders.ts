@@ -8,7 +8,7 @@ import { confirm } from "@/components/Confirm";
 import { File } from "expo-file-system";
 import { cancelSnoozes, handleAction, REMINDER_CATEGORY, REMIND_AGAIN_LABEL, setupSnooze, snooze, taskReminderSoundKey, updateScheduledSnoozes } from "./snooze";
 import { onVoiceSetting, playClip, prepareVoices, pruneVoices, voiceEnabled, voicePausedUntil, type Prepared, type VoiceAuth } from "./reminderVoice";
-import { getRecordedRingtone, getTaskRingtones, getTodoRingtone, onRecordedRingtone, onTaskRingtones, onTodoRingtone, TODO_RINGTONES, todoRingtoneScope, type TodoRingtone } from "./todoRingtone";
+import { getTaskReminderSettings, getTodoRingtone, onTaskReminderSettings, onTodoRingtone, TODO_RINGTONE_VERSION, todoRingtoneScope, type TodoRingtone } from "./todoRingtone";
 
 /**
  * Tasks and reminders → local phone notifications.
@@ -112,12 +112,9 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
   const base: Plan[] = [...planBroadcasts(broadcasts, now), ...planTaskNotifications(tasks, now)];
   const speak = voiceEnabled();
   const ringtone = getTodoRingtone();
-  const overrides = getTaskRingtones(todoRingtoneScope(auth?.server ?? "", auth?.accountId));
-  const hasRecording = !!getRecordedRingtone();
-  const ringtoneFor = (taskId?: string) => {
-    const chosen = taskId ? overrides[taskId] : undefined;
-    return chosen && Object.hasOwn(TODO_RINGTONES, chosen) && (chosen !== "recorded" || hasRecording) ? chosen : ringtone;
-  };
+  const overrides = getTaskReminderSettings(todoRingtoneScope(auth?.server ?? "", auth?.accountId));
+  const ringtoneFor = (taskId?: string) => (taskId ? overrides[taskId]?.ringtone : undefined) ?? ringtone;
+  const speaksTitle = (taskId?: string) => (taskId ? overrides[taskId]?.speakTitle : undefined) ?? speak;
   const voiceDeadline = base.reduce((deadline, p) => Math.min(deadline, p.at - 8_000), now + 45_000);
   const snoozes = (await Notifications.getAllScheduledNotificationsAsync().catch(() => []))
     .filter((n) => n.identifier.startsWith("snooze-") || n.identifier === "voice-test");
@@ -125,7 +122,7 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
   const addSound = (taskId?: string, title?: string) => {
     const tone = ringtoneFor(taskId);
     const titles = titlesByRingtone.get(tone) ?? new Set([""]);
-    if (speak && title) titles.add(title);
+    if (title && speaksTitle(taskId)) titles.add(title);
     titlesByRingtone.set(tone, titles);
   };
   for (const p of base) if (p.kind !== "broadcast") addSound(p.taskId, p.speak);
@@ -144,7 +141,7 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
   }
   const getSound = (taskId?: string, title?: string) => {
     const voices = todo.get(ringtoneFor(taskId))?.voices;
-    const spoken = speak && title ? voices?.get(title) : undefined;
+    const spoken = title && speaksTitle(taskId) ? voices?.get(title) : undefined;
     const sound = spoken ?? voices?.get("");
     return { sound, ringtoneOnly: !!sound && !spoken };
   };
@@ -194,17 +191,16 @@ export function useReminderNotifications(broadcasts: Broadcast[] | undefined, si
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [voiceOn, setVoiceOn] = useState(() => (Platform.OS === "web" ? false : voiceEnabled()));
   const [ringtone, setRingtone] = useState(getTodoRingtone);
-  const [ringtoneRevision, setRingtoneRevision] = useState(0);
+  const [taskSoundRevision, setTaskSoundRevision] = useState(0);
   useEffect(() => onVoiceSetting(setVoiceOn), []);
   useEffect(() => onTodoRingtone(setRingtone), []);
-  useEffect(() => onTaskRingtones(() => setRingtoneRevision((previous) => previous + 1)), []);
-  useEffect(() => onRecordedRingtone(() => setRingtoneRevision((previous) => previous + 1)), []);
+  useEffect(() => onTaskReminderSettings(() => setTaskSoundRevision((previous) => previous + 1)), []);
   const authRef = useRef(auth);
   authRef.current = auth;
   const sig = signedIn
     ? [(broadcasts ?? []).map((b) => `${b.id}:${b.dueAt}:${b.title}:${b.message ?? ""}`).join("|"),
       (tasks ?? []).map((t) => `${t.id}:${t.status}:${t.done}:${t.dueDate}:${t.dueTime}:${t.repeat}:${t.repeatEvery}:${t.repeatUnit}:${t.title}:${t.note ?? ""}`).join("|"),
-      new Date().toDateString(), voiceOn ? "voice" : "plain", ringtone, ringtoneRevision, auth?.accountId, auth?.server].join("#")
+      new Date().toDateString(), voiceOn ? "voice" : "plain", TODO_RINGTONE_VERSION, ringtone, taskSoundRevision, auth?.accountId, auth?.server].join("#")
     : "signed-out";
   useEffect(() => {
     if (Platform.OS === "web" || sig === last.current) return;
@@ -243,7 +239,7 @@ export function useReminderNotifications(broadcasts: Broadcast[] | undefined, si
       const d = n.request.content.data ?? {};
       if (!ours(d)) return;
       // spoken title: the phone was kept quiet (handler above), so play the saved clip here
-      if (hasClip(d) && playClip(String(d.voiceUri), undefined, d.ringtoneOnly === true)) Vibration.vibrate([0, 250, 250, 250]);
+      if (hasClip(d) && playClip(String(d.voiceUri), undefined, d.kind === "task" || d.ringtoneOnly === true)) Vibration.vibrate([0, 250, 250, 250]);
       confirm({
         title: String(d.title ?? n.request.content.title ?? "Reminder"),
         message: String(d.message ?? n.request.content.body ?? ""),

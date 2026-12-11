@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, Platform, Pressable, ScrollView, View } from "react-native";
+import { Keyboard, Platform, Pressable, ScrollView, Switch, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { REPEAT_LABEL, UNITS, repeatText, type Repeat, type RepeatUnit } from "@/lib/recurrence";
 import { localDate, timeText, tz } from "@/lib/tasks";
-import { Button, Input, SearchBar, Select, Sheet, T } from "@/components/ui";
+import { Button, Card, Input, SearchBar, Select, Sheet, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import type { TaskPerson } from "@/lib/types";
 import { DateTimeField } from "@/components/DateTimeField";
@@ -15,7 +15,8 @@ import { confirm, notice } from "@/components/Confirm";
 import { useTodoLock } from "@/lib/useTodoLock";
 import { TodoUnlock } from "@/components/TodoUnlock";
 import { TodoRingtonePicker } from "@/components/TodoRingtonePicker";
-import { getTaskRingtones, getTodoRingtone, setTaskRingtone, TODO_RINGTONES, todoRingtoneScope, type TodoRingtone } from "@/lib/todoRingtone";
+import { voiceEnabled } from "@/lib/reminderVoice";
+import { getTaskReminderSettings, getTodoRingtone, onTodoRingtone, setTaskReminderSettings, setTodoRingtone, TODO_RINGTONES, todoRingtoneScope } from "@/lib/todoRingtone";
 
 const Label = ({ children }: { children: React.ReactNode }) => { const { c } = useTheme(); return <T weight="700" size={15} color={c.accentStrong}>{children}</T>; };
 
@@ -41,7 +42,13 @@ export default function TaskEdit() {
   }));
   const [newList, setNewList] = useState<string | null>(null);
   const [pickRingtone, setPickRingtone] = useState(false);
-  const [ringtone, setRingtone] = useState<TodoRingtone | null>(() => (Platform.OS === "web" || id === "new" ? null : getTaskRingtones(ringtoneScope)[id] ?? null));
+  const [defaultRingtone, setDefaultRingtone] = useState(getTodoRingtone);
+  useEffect(() => onTodoRingtone(setDefaultRingtone), []);
+  const [taskSound, setTaskSound] = useState(() => {
+    const saved = Platform.OS !== "web" && id !== "new" ? getTaskReminderSettings(ringtoneScope)[id] : undefined;
+    return { ringtone: saved?.ringtone ?? null, speakTitle: saved?.speakTitle ?? (Platform.OS !== "web" && voiceEnabled()) };
+  });
+  const { speakTitle } = taskSound;
   const [custom, setCustom] = useState(false);
   const [gate, setGate] = useState(false); // the password sheet, before saving a locked to-do
   const [to, setTo] = useState<string[]>(() => (state ? [state.me.id] : [])); // assign to (new tasks): me and/or others
@@ -70,8 +77,8 @@ export default function TaskEdit() {
   const toggleTo = (uid: string) => setTo((x) => (x.includes(uid) ? x.filter((y) => y !== uid) : [...x, uid]));
   const readOnly = !!existing && existing.ownerId !== state.me.id && state.me.role !== "admin";
   const noteView = view === "note" && !!existing;
-  const canPickRingtone = Platform.OS !== "web" && !noteView && forMe;
-  const defaultRingtone = canPickRingtone ? getTodoRingtone() : undefined;
+  const canSetTitleAnnouncement = Platform.OS !== "web" && !noteView && forMe;
+  const showReminderPreferences = Platform.OS !== "web" && id === "new";
   const titleLabel = noteView ? "Note title" : "Task title";
   const noteLabel = noteView ? "Note" : "Task details";
   const notification = !f.dueDate
@@ -100,8 +107,8 @@ export default function TaskEdit() {
     }, noteView ? "Note saved" : existing ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} — it starts once they accept` : "Task added");
     // A group assignment returns the creator's own copy first when they included themselves.
     const taskId = existing?.id ?? (Array.isArray(result) ? result[0] : result);
-    if (canPickRingtone && typeof taskId === "string") {
-      try { setTaskRingtone(ringtoneScope, taskId, ringtone); } catch { toast("Task saved, but its ringtone couldn’t be saved on this phone.", "error"); }
+    if (canSetTitleAnnouncement && typeof taskId === "string") {
+      try { setTaskReminderSettings(ringtoneScope, taskId, taskSound); } catch { toast("Task saved, but its reminder sound settings couldn’t be saved on this phone.", "error"); }
     }
     router.back();
   };
@@ -111,7 +118,7 @@ export default function TaskEdit() {
     const go = async () => {
       await act("task.delete", { id: existing.id }, noteView ? "Note deleted" : "Task deleted");
       if (Platform.OS !== "web") {
-        try { setTaskRingtone(ringtoneScope, existing.id, null); } catch { /* The task has already been deleted. */ }
+        try { setTaskReminderSettings(ringtoneScope, existing.id, null); } catch { /* The task has already been deleted. */ }
       }
       router.dismissTo("/todo");
     };
@@ -175,14 +182,6 @@ export default function TaskEdit() {
             <T size={13.5} color={c.accentStrong} style={{ textDecorationLine: "underline" }}>Notification</T>
             <T size={14} muted={!f.dueDate}>{notification}</T>
           </View>
-          {canPickRingtone && <Pressable onPress={() => { Keyboard.dismiss(); setPickRingtone(true); }} accessibilityRole="button"
-            accessibilityLabel={`Task ringtone: ${ringtone ? TODO_RINGTONES[ringtone].label : "To-Do default"}`}
-            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, padding: 12, marginTop: 6, minHeight: 48, borderWidth: 1, borderRadius: 12, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card })}>
-            <Ionicons name="musical-note-outline" size={18} color={c.accentStrong} />
-            <View style={{ flex: 1 }}><T weight="600">Task ringtone</T><T muted size={12}>Used for timed reminders on this phone</T></View>
-            <T muted size={13}>{ringtone ? TODO_RINGTONES[ringtone].label : "To-Do default"}</T>
-            <Ionicons name="chevron-forward" size={16} color={c.muted} />
-          </Pressable>}
         </View>
 
         {f.dueDate && (
@@ -243,22 +242,46 @@ export default function TaskEdit() {
             </View>
           </View>
         )}
+        {(showReminderPreferences || canSetTitleAnnouncement) && (
+          <Card style={{ marginTop: 6, padding: 12 }}>
+            {canSetTitleAnnouncement && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <T size={14} weight="600">Say the to-do&apos;s title when it rings</T>
+                  <T muted size={12.5}>{speakTitle ? "The title plays before the ringtone." : "Only the ringtone plays."}</T>
+                </View>
+                <Switch value={speakTitle} accessibilityLabel="Say the to-do's title when it rings" onValueChange={(value) => {
+                  const next = { ...taskSound, speakTitle: value };
+                  if (readOnly && existing) {
+                    try { setTaskReminderSettings(ringtoneScope, existing.id, next); } catch { toast("Couldn’t save the title announcement setting.", "error"); return; }
+                  }
+                  setTaskSound(next);
+                }} />
+              </View>
+            )}
+            {showReminderPreferences && <Pressable onPress={() => { Keyboard.dismiss(); setPickRingtone(true); }} accessibilityRole="button"
+              accessibilityLabel={`Default ringtone: ${TODO_RINGTONES[defaultRingtone].label}`}
+              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginTop: canSetTitleAnnouncement ? 8 : 0, minHeight: 44, borderTopWidth: canSetTitleAnnouncement ? 1 : 0, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
+              <Ionicons name="musical-note-outline" size={18} color={c.accentStrong} />
+              <T weight="600" style={{ flex: 1 }}>Default ringtone</T>
+              <T muted size={13}>{TODO_RINGTONES[defaultRingtone].label}</T>
+              <Ionicons name="chevron-forward" size={16} color={c.muted} />
+            </Pressable>}
+          </Card>
+        )}
         {!readOnly && <Button title={existing ? "Save" : "Add task"} icon="checkmark" onPress={save} />}
         {existing && !readOnly && <Button variant="ghost" icon="trash-outline" title="Delete task" onPress={remove} />}
         </>)}
       </ScrollPad>
 
-      {canPickRingtone && <TodoRingtonePicker open={pickRingtone} onClose={() => setPickRingtone(false)} value={ringtone} defaultRingtone={defaultRingtone} onChange={(value) => {
-        if (readOnly && existing) {
-          try { setTaskRingtone(ringtoneScope, existing.id, value); } catch { toast("Couldn’t save the ringtone. Try again shortly.", "error"); return; }
-        }
-        setRingtone(value);
+      {showReminderPreferences && <TodoRingtonePicker open={pickRingtone} onClose={() => setPickRingtone(false)} value={defaultRingtone} onChange={(value) => {
+        try { setTodoRingtone(value); } catch { toast("Couldn’t save the ringtone. Try again shortly.", "error"); return; }
         setPickRingtone(false);
       }} />}
 
       <Sheet open={picking} onClose={() => setPicking(false)} title="Assign to">
         <SearchBar value={who} onChange={setWho} placeholder="Search people" />
-        {state.scope !== "team" && <T muted size={12.5}>You can give a to-do to our team.</T>}
+        <T muted size={12.5}>You can assign this task to one or more people.</T>
         <View style={{ maxHeight: 360 }}>
           <ScrollView keyboardShouldPersistTaps="handled">
             {[{ id: me, name: "Me", kind: "team" } as TaskPerson, ...people]
@@ -269,7 +292,6 @@ export default function TaskEdit() {
                   style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}>
                   <Ionicons name={to.includes(p.id) ? "checkbox" : "square-outline"} size={22} color={c.accentStrong} />
                   <T style={{ flex: 1 }}>{p.name}</T>
-                  {p.id !== me && <T muted size={12}>{p.kind === "team" ? "Team" : p.kind === "reseller" ? "Reseller" : "Customer"}</T>}
                 </Pressable>
               ))}
           </ScrollView>
