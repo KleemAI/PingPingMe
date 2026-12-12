@@ -121,7 +121,7 @@ export function useTodoLock(taskView: TaskView = "decrypted") {
       toast("This note couldn't be opened with your current password", "error");
       return null;
     }
-    return { ...note, title: content.title, note: content.note };
+    return { ...note, title: content.title, note: content.note, noteHtml: content.noteHtml };
   };
 
   const sealNote = (content: LockedTask) => {

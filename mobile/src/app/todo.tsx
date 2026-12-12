@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Keyboard, Linking, Platform, Pressable, ScrollView, SectionList, TextInput, View } from "react-native";
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, SectionList, StyleSheet, TextInput, View } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -9,10 +9,14 @@ import type { Task, TodoNote } from "@/lib/types";
 import { notificationsAllowed } from "@/lib/reminders";
 import { onVoiceSetting, playTaskTitle, voiceEnabled } from "@/lib/reminderVoice";
 import { byDue, dueText, isOverdue, localDate, repeatLabel, SECTION_TITLE, sectionOf, type Section } from "@/lib/tasks";
-import { Button, Input, Sheet, T } from "@/components/ui";
+import { Button, Sheet, T } from "@/components/ui";
 import { confirm } from "@/components/Confirm";
 import { TodoPasswordSettings, TodoUnlock } from "@/components/TodoUnlock";
 import { useTodoLock, type OpenTask } from "@/lib/useTodoLock";
+import { NoteFormattingEditor, type NoteEditorControls, type NoteEditorHistory } from "@/components/NoteFormattingEditor";
+import { ModalSafeArea } from "@/components/ModalSafeArea";
+import type { NoteFormattingChange } from "@/components/NoteFormattingFrame";
+import { plainToHtml } from "@/lib/noteDraft";
 
 type Item = { kind: "task" | "pending" | "given"; task: Task };
 type ListFilter = "all" | "today" | "default" | "given" | string;
@@ -435,18 +439,21 @@ function NoteEditor({ note, onClose }: { note?: TodoNote; onClose: () => void })
   const { act } = useStore();
   const lk = useTodoLock("none");
   const [title, setTitle] = useState(note?.title ?? "");
-  const [body, setBody] = useState(note?.note ?? "");
+  const [body, setBody] = useState<NoteFormattingChange>({ note: note?.note ?? "", noteHtml: note?.noteHtml });
+  const controls = useRef<NoteEditorControls>(null);
+  const [history, setHistory] = useState<NoteEditorHistory>({ canUndo: false, canRedo: false });
   const [locked, setLocked] = useState(!!note?.enc);
   const [busy, setBusy] = useState(false);
   const [gate, setGate] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const valid = !!title.trim() && !!body.trim();
+  const tooLong = body.note.length > 2000 || (body.noteHtml?.length ?? 0) > 100_000;
+  const valid = !!title.trim() && !!body.note.trim() && !tooLong;
 
   const persist = async () => {
     setBusy(true);
     setSaveError("");
     try {
-      const content = { title: title.trim(), note: body.trim() };
+      const content = { title: title.trim(), note: body.note.trim(), noteHtml: body.noteHtml };
       await act("note.save", { id: note?.id, updatedAt: note?.updatedAt, ...(locked ? lk.sealNote(content) : content) }, "Note saved", { silent: true });
       onClose();
     } finally { setBusy(false); }
@@ -470,22 +477,57 @@ function NoteEditor({ note, onClose }: { note?: TodoNote; onClose: () => void })
   }
   return (
     <>
-      <Sheet open={!gate} onClose={onClose} title={note ? "Edit note" : "New note"}>
-        <Input label="Title" accessibilityLabel="Note title" value={title} onChangeText={setTitle} maxLength={200} style={{ fontWeight: "600" }} />
-        <Input label="Note" accessibilityLabel="Note text" value={body} onChangeText={setBody} maxLength={2000} multiline style={{ minHeight: 160, lineHeight: 22 }} />
-        {(valid || locked) && (
-          <Pressable accessibilityRole="switch" accessibilityLabel="Lock this note" accessibilityState={{ checked: locked }} onPress={() => setLocked(!locked)}
-            style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 12, borderRadius: 13, borderWidth: 1, borderColor: c.border, backgroundColor: locked ? c.accentSoft : c.card2 }}>
-            <Ionicons name={locked ? "lock-closed-outline" : "lock-open-outline"} size={18} color={c.accentStrong} />
-            <T style={{ flex: 1 }}>Lock this note</T>
-            <Ionicons name={locked ? "toggle" : "toggle-outline"} size={28} color={locked ? c.accentStrong : c.muted} />
-          </Pressable>
-        )}
-        {!!saveError && <View accessibilityRole="alert"><T color={c.danger}>{saveError}</T></View>}
-        <Button title="Save note" icon="checkmark" disabled={!valid || busy} onPress={save} />
-        {note && <Button title="Delete note" variant="ghost" icon="trash-outline" color={c.danger} disabled={busy} onPress={() => remove().catch(() => {})} />}
-      </Sheet>
+      <Modal visible={!gate} animationType="slide" onRequestClose={() => { if (!controls.current?.closeMore()) onClose(); }}>
+        <ModalSafeArea style={{ backgroundColor: c.card }}>
+          <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+            <View style={noteStyles.top}>
+              <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Back" style={noteStyles.icon}>
+                <Ionicons name="chevron-back" size={24} color={c.accentStrong} />
+              </Pressable>
+              <View style={{ flex: 1 }} />
+              {Platform.OS !== "web" && <View style={[noteStyles.history, { borderColor: c.border, backgroundColor: c.card2 }]}>
+                {(["undo", "redo"] as const).map((command) => {
+                  const enabled = command === "undo" ? history.canUndo : history.canRedo;
+                  return <Pressable key={command} accessibilityRole="button"
+                    accessibilityLabel={command === "undo" ? "Undo" : "Redo"} disabled={!enabled}
+                    style={[noteStyles.icon, !enabled && { opacity: 0.35 }]} onPress={() => controls.current?.history(command)}>
+                    <Ionicons name={command === "undo" ? "arrow-undo-outline" : "arrow-redo-outline"} size={19} color={c.text} />
+                  </Pressable>;
+                })}
+              </View>}
+              <Button small title="Save note" icon="checkmark" disabled={!valid || busy} onPress={save} />
+            </View>
+            <TextInput accessibilityLabel="Note title" placeholder="Title" placeholderTextColor={c.muted}
+              value={title} onChangeText={setTitle} maxLength={200} style={[noteStyles.title, { color: c.text }]} />
+            <View style={[noteStyles.details, noteStyles.actions]}>
+              <Pressable accessibilityRole="switch" accessibilityLabel="Lock this note" accessibilityState={{ checked: locked }}
+                onPress={() => setLocked(!locked)} style={[noteStyles.lock, { backgroundColor: locked ? c.accentSoft : c.card2 }]}>
+                <Ionicons name={locked ? "lock-closed-outline" : "lock-open-outline"} size={16} color={c.accentStrong} />
+                <T size={13}>{locked ? "Locked" : "Lock this note"}</T>
+              </Pressable>
+              {note && <Pressable accessibilityRole="button" accessibilityLabel="Delete note" disabled={busy}
+                style={noteStyles.icon} onPress={() => remove().catch(() => {})}>
+                <Ionicons name="trash-outline" size={19} color={c.danger} />
+              </Pressable>}
+            </View>
+            {(tooLong || !!saveError) && <View accessibilityRole="alert" style={noteStyles.details}>
+              <T size={13} color={c.danger}>{tooLong ? "Shorten the note before saving. The text limit is 2,000 characters." : saveError}</T>
+            </View>}
+            <NoteFormattingEditor html={body.noteHtml ?? plainToHtml(body.note)} onChange={setBody} controls={controls} onHistory={setHistory} />
+          </KeyboardAvoidingView>
+        </ModalSafeArea>
+      </Modal>
       <TodoUnlock lock open={gate} onClose={() => setGate(false)} beforeClose={persist} />
     </>
   );
 }
+
+const noteStyles = StyleSheet.create({
+  top: { minHeight: 54, paddingHorizontal: 12, gap: 8, flexDirection: "row", alignItems: "center" },
+  history: { flexDirection: "row", borderRadius: 16, borderWidth: StyleSheet.hairlineWidth },
+  actions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  icon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  title: { marginHorizontal: 18, paddingTop: 16, paddingBottom: 6, fontSize: 26, fontWeight: "700" },
+  details: { paddingHorizontal: 18, paddingVertical: 4 },
+  lock: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, minHeight: 36, borderRadius: 10 },
+});

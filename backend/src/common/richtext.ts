@@ -5,7 +5,7 @@
  * (<img data-file="fl_…">; the app fills in the address when it shows the note).
  */
 const TAGS = new Set(["p", "div", "br", "b", "strong", "i", "em", "u", "s", "strike", "del", "sub", "sup", "span", "font",
-  "ul", "ol", "li", "h1", "h2", "h3", "blockquote", "a", "img", "hr"]);
+  "ul", "ol", "li", "h1", "h2", "h3", "blockquote", "code", "a", "img", "hr"]);
 const VOID = new Set(["br", "img", "hr"]);
 const DROP_WITH_CONTENT = new Set(["script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math", "title", "head"]);
 const CSS = new Set(["color", "background-color", "font-size", "font-family", "text-align", "text-decoration", "font-weight", "font-style"]);

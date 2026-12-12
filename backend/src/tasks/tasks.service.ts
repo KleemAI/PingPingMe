@@ -67,8 +67,9 @@ const toTask = (t: TaskEntity, own = false): Task => clean({
   done: t.done, doneAt: t.doneAt ?? undefined, createdAt: t.createdAt, updatedAt: t.updatedAt,
 }) as Task;
 
-const toNote = (n: Pick<TodoNoteEntity, "id" | "title" | "note" | "enc" | "taskId" | "updatedAt">): TodoNote => ({
-  id: n.id, title: n.title, note: n.note || undefined, enc: n.enc ?? undefined, taskId: n.taskId ?? undefined, updatedAt: n.updatedAt,
+const toNote = (n: Pick<TodoNoteEntity, "id" | "title" | "note" | "noteHtml" | "enc" | "taskId" | "updatedAt">): TodoNote => ({
+  id: n.id, title: n.title, note: n.note || undefined, noteHtml: n.enc ? undefined : n.noteHtml || undefined,
+  enc: n.enc ?? undefined, taskId: n.taskId ?? undefined, updatedAt: n.updatedAt,
 });
 
 /**
@@ -332,9 +333,20 @@ export class TasksService {
     }
     const taskId = existing ? existing.taskId : optStr(p.taskId, 40);
     if (taskId && !existing && !await tx.em.exists(TaskEntity, { where: { id: taskId, ownerId, enc: IsNull() } })) throw notFound("Task");
+    const note = enc ? "" : str(p.note, "Note", 2000);
+    let noteHtml = "";
+    if (!enc && typeof p.noteHtml === "string") {
+      if (p.noteHtml.length > MAX_NOTE_HTML) throw badRequest("The formatted note is too long");
+      noteHtml = sanitizeNoteHtml(p.noteHtml);
+      if (p.noteHtml.trim() && !noteHtml) throw badRequest("The formatted note couldn't be saved");
+    } else if (!enc && existing?.note === note) {
+      // Older clients can update the title without stripping the existing formatting.
+      noteHtml = existing.noteHtml;
+    }
     const fields = {
       title: enc ? "Locked note" : str(p.title, "Note title", 200),
-      note: enc ? "" : str(p.note, "Note", 2000),
+      note,
+      noteHtml,
       enc,
       updatedAt: Date.now(),
     };

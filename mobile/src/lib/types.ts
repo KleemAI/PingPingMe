@@ -337,7 +337,7 @@ export type Task = {
   updatedAt: number;
 };
 /** enc: a locked list — its name is encrypted on your device (name is then a placeholder) and so are its to-dos. */
-export type TodoNote = { id: string; title: string; note?: string; enc?: string; taskId?: string; updatedAt: number };
+export type TodoNote = { id: string; title: string; note?: string; noteHtml?: string; enc?: string; taskId?: string; updatedAt: number };
 
 export type TaskList = { id: string; name: string; enc?: string; createdAt: number };
 /** The key that locks your to-do lists, wrapped with a key made from your To-Do password (see todoLock.ts). */

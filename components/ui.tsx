@@ -92,7 +92,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 
 export const inputCls = "w-full rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3.5 py-2.5 text-sm outline-none placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25";
 
-export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean }) {
+export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean | "editor" }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -103,7 +103,7 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className={`animate-pop max-h-[92dvh] w-full overflow-y-auto rounded-t-[26px] border border-[var(--border)] bg-[var(--panel-solid)] shadow-2xl sm:rounded-[26px] ${wide ? "sm:max-w-2xl" : "sm:max-w-md"}`}>
+      <div ref={ref} className={`animate-pop max-h-[92dvh] w-full overflow-y-auto rounded-t-[26px] border border-[var(--border)] bg-[var(--panel-solid)] shadow-2xl sm:rounded-[26px] ${wide === "editor" ? "sm:max-w-[1100px]" : wide ? "sm:max-w-2xl" : "sm:max-w-md"}`}>
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border)] bg-[var(--panel-solid)] px-5 py-3.5">
           <h2 className="text-[16px] font-semibold">{title}</h2>
           <button onClick={onClose} className="rounded-full p-1 text-[var(--muted)] hover:bg-[var(--hover)]"><X size={18} /></button>

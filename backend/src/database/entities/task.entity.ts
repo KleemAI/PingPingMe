@@ -58,6 +58,7 @@ export class TodoNoteEntity {
   @Index() @Column({ name: "owner_id", type: "varchar", length: 40 }) ownerId: string;
   @Column({ type: "varchar", length: 200 }) title: string;
   @Column({ type: "text", default: "" }) note: string;
+  @Column({ name: "note_html", type: "text", default: "" }) noteHtml: string;
   @Column({ type: "text", nullable: true }) enc: string | null;
   @Index() @Column({ name: "task_id", type: "varchar", length: 40, nullable: true }) taskId: string | null;
   @ManyToOne(() => TaskEntity, { onDelete: "SET NULL" })

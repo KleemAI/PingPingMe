@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { BellOff, BellRing, CalendarDays, Check, ChevronDown, ChevronRight, Eye, EyeOff, FileText, Folder, KeyRound, ListTodo, Lock, LockOpen, Plus, Search, Send, ShieldAlert, Trash2, UserPlus, X } from "lucide-react";
 import { useStore } from "@/lib/client/store";
 import type { Task, TaskPerson, TodoNote } from "@/lib/types";
@@ -10,6 +11,8 @@ import { Button, Field, Modal, inputCls } from "./ui";
 import { ask } from "@/components/Confirm";
 import { useTodoLock, type OpenTask } from "@/lib/client/todoLock";
 import { TODO_MIN_PASSWORD, lockedText } from "@/lib/todoLock";
+import { NoteFormattingFrame, type NoteFormattingChange } from "../mobile/src/components/NoteFormattingFrame";
+import { plainToHtml } from "../mobile/src/lib/noteDraft";
 
 type Filter = "all" | "today" | "default" | "given" | string;
 const ORDER: Section[] = ["overdue", "today", "tomorrow", "later", "nodate"];
@@ -27,7 +30,8 @@ export function TodoButton({ className = "p-2", label }: { className?: string; l
         <ListTodo size={17} />{label && <span>To-Do</span>}
         {n > 0 && <span className={`${label ? "" : "absolute -top-0.5 -right-0.5 "}min-w-[16px] rounded-full bg-[var(--accent)] px-1 text-center text-[10px] font-bold leading-4 text-white`}>{n}</span>}
       </button>
-      {open && <TodoPanel onClose={() => setOpen(false)} />}
+      {/* The glass header creates a containing block for fixed-position dialogs. */}
+      {open && createPortal(<TodoPanel onClose={() => setOpen(false)} />, document.body)}
     </>
   );
 }
@@ -514,18 +518,19 @@ function NoteEditor({ note, taskId, onClose }: { note?: TodoNote; taskId?: strin
   const { act } = useStore();
   const lk = useTodoLock();
   const [title, setTitle] = useState(note?.title ?? "");
-  const [body, setBody] = useState(note?.note ?? "");
+  const [body, setBody] = useState<NoteFormattingChange>({ note: note?.note ?? "", noteHtml: note?.noteHtml });
   const [locked, setLocked] = useState(!!note?.enc);
   const [busy, setBusy] = useState(false);
   const [gate, setGate] = useState(false);
-  const valid = !!title.trim() && !!body.trim();
+  const tooLong = body.note.length > 2000 || (body.noteHtml?.length ?? 0) > 100_000;
+  const valid = !!title.trim() && !!body.note.trim() && !tooLong;
 
   const save = async () => {
     if (!valid || busy) return;
     if (locked && !lk.isUnlocked()) { setGate(true); return; }
     setBusy(true);
     try {
-      const content = { title: title.trim(), note: body.trim() };
+      const content = { title: title.trim(), note: body.note.trim(), noteHtml: body.noteHtml };
       await act("note.save", { id: note?.id, updatedAt: note?.updatedAt, taskId, ...(locked ? lk.sealNote(content) : content) }, "Note saved");
       onClose();
     } finally { setBusy(false); }
@@ -541,10 +546,13 @@ function NoteEditor({ note, taskId, onClose }: { note?: TodoNote; taskId?: strin
   }
   return (
     <>
-      <Modal open={!gate} onClose={onClose} title={note ? "Edit note" : "New note"}>
+      <Modal open={!gate} onClose={onClose} title={note ? "Edit note" : "New note"} wide="editor">
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save().catch(() => {}); }}>
-          <Field label="Title"><input className={`${inputCls} font-semibold`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus /></Field>
-          <Field label="Note"><textarea className={`${inputCls} leading-relaxed`} value={body} onChange={(e) => setBody(e.target.value)} rows={7} maxLength={2000} /></Field>
+          <input aria-label="Note title" placeholder="Title" className="w-full rounded-lg bg-transparent px-2 py-2 text-2xl font-semibold outline-offset-2" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus />
+          <div className="overflow-hidden rounded-xl border border-[var(--border)]">
+            <NoteFormattingFrame html={body.noteHtml ?? plainToHtml(body.note)} onChange={setBody} desktopToolbar />
+          </div>
+          {tooLong && <p className="text-sm text-rose-600" role="alert">Shorten the note before saving. The text limit is 2,000 characters.</p>}
           {(valid || locked) && (
             <label className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-sm font-medium ${locked ? "bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "bg-[var(--hover)]"}`}>
               <Lock size={15} aria-hidden="true" /><span className="flex-1">Lock this note</span><input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} className="size-4 accent-[var(--accent-strong)]" />

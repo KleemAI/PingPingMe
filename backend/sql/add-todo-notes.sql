@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS todo_notes (
   updated_at timestamptz NOT NULL
 );
 
+ALTER TABLE todo_notes ADD COLUMN IF NOT EXISTS note_html text NOT NULL DEFAULT '';
+
 CREATE INDEX IF NOT EXISTS "IDX_b887182b7117c8bcf1b0796dd8" ON todo_notes (owner_id);
 CREATE INDEX IF NOT EXISTS "IDX_7b27dff33c1b78c20ad54f9f5c" ON todo_notes (task_id);
 
