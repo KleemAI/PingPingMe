@@ -765,6 +765,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
     const r = wrapSelection(text, Math.min(sel.current.start, text.length), Math.min(sel.current.end, text.length), mark);
     setText(r.text);
     sel.current = { start: r.cursor, end: r.cursor };
+    requestAnimationFrame(() => input.current?.setSelection(r.cursor, r.cursor));
   };
   const sendSticker = async (sticker: string) => {
     if (busy) return;

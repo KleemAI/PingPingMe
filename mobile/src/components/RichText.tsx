@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
 import { EMOJI, FOLD_FIRST, FOLD_STEP, STICKERS, fold, parse, stickerText, type Line, type Span, type Sticker } from "@/lib/chatFormat";
 import { T } from "./ui";
@@ -96,21 +96,32 @@ export function EmojiPanel({ onEmoji, onSticker, height = 290 }: { onEmoji: (e: 
   );
 }
 
-/** B / I / S / mono buttons that wrap the selected text (or insert a pair to type into). */
+const formatTools = [
+  { mark: "*", label: "Bold", icon: "format-bold" },
+  { mark: "_", label: "Italic", icon: "format-italic" },
+  { mark: "~", label: "Strikethrough", icon: "format-strikethrough-variant" },
+  { mark: "`", label: "Monospace", icon: "code-tags" },
+  { mark: "> ", label: "Quote", icon: "format-quote-close" },
+  { mark: "- ", label: "Bulleted list", icon: "format-list-bulleted" },
+] as const;
+
 export function FormatBar({ onFormat }: { onFormat: (mark: string) => void }) {
   const { c } = useTheme();
-  const btn = (mark: string, label: React.ReactNode, a11y: string) => (
-    <Pressable key={mark} onPress={() => onFormat(mark)} accessibilityLabel={a11y} hitSlop={4} style={{ minWidth: 34, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: c.card }}>
-      {label}
-    </Pressable>
-  );
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingBottom: 6 }}>
-      {btn("*", <Text style={{ fontWeight: "800", color: c.text }}>B</Text>, "Bold")}
-      {btn("_", <Text style={{ fontStyle: "italic", color: c.text }}>I</Text>, "Italic")}
-      {btn("~", <Text style={{ textDecorationLine: "line-through", color: c.text }}>S</Text>, "Strikethrough")}
-      {btn("`", <Ionicons name="code-slash" size={15} color={c.text} />, "Monospace")}
-      <T muted size={11}>*bold* _italic_ ~strike~ · &gt; quote · - list</T>
+    <View style={{ flexDirection: "row", alignSelf: "center", maxWidth: "100%", marginBottom: 6,
+      padding: 3, borderRadius: 26, backgroundColor: c.input, borderWidth: 1, borderColor: c.border }}>
+      {formatTools.map(({ mark, label, icon }) => (
+        <View key={mark} style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}>
+          {mark === "> " && <View style={{ width: 1, height: 20, marginHorizontal: 4, backgroundColor: c.borderStrong }} />}
+          <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => onFormat(mark)}
+            style={({ pressed }) => ({
+              width: 44, height: 44, flexShrink: 1, borderRadius: 22, alignItems: "center", justifyContent: "center",
+              backgroundColor: pressed ? c.accentSoft : "transparent",
+            })}>
+            {({ pressed }) => <MaterialCommunityIcons name={icon} size={22} color={pressed ? c.accentStrong : c.text} />}
+          </Pressable>
+        </View>
+      ))}
     </View>
   );
 }

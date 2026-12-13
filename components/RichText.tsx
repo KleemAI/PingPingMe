@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Code2 } from "lucide-react";
+import { Bold, Code2, Italic, List, Quote, Strikethrough } from "lucide-react";
 import { EMOJI, FOLD_FIRST, FOLD_STEP, STICKERS, fold, parse, stickerText, type Sticker } from "@/lib/chatFormat";
 
 /** Message text with WhatsApp-style formatting, big emoji and stickers. */
@@ -86,19 +86,29 @@ export function EmojiPanel({ onEmoji, onSticker }: { onEmoji: (e: string) => voi
   );
 }
 
-/** B / I / S / mono buttons that wrap the selected text. */
+const formatTools = [
+  { mark: "*", label: "Bold", Icon: Bold, shortcut: "Ctrl+B" },
+  { mark: "_", label: "Italic", Icon: Italic, shortcut: "Ctrl+I" },
+  { mark: "~", label: "Strikethrough", Icon: Strikethrough, shortcut: "" },
+  { mark: "`", label: "Monospace", Icon: Code2, shortcut: "" },
+  { mark: "> ", label: "Quote", Icon: Quote, shortcut: "" },
+  { mark: "- ", label: "Bulleted list", Icon: List, shortcut: "" },
+] as const;
+
 export function FormatBar({ onFormat }: { onFormat: (mark: string) => void }) {
-  const b = (mark: string, label: React.ReactNode, title: string) => (
-    <button key={mark} type="button" title={title} onMouseDown={(e) => { e.preventDefault(); onFormat(mark); }}
-      className="flex h-7 min-w-[30px] items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--input)] px-1.5 text-[13px] hover:bg-[var(--hover)]">{label}</button>
-  );
   return (
-    <div className="mb-1.5 flex items-center gap-1.5">
-      {b("*", <b>B</b>, "Bold (Ctrl+B)")}
-      {b("_", <i>I</i>, "Italic (Ctrl+I)")}
-      {b("~", <s>S</s>, "Strikethrough")}
-      {b("`", <Code2 size={14} />, "Monospace")}
-      <span className="truncate text-[11.5px] text-[var(--muted)]">*bold* _italic_ ~strike~ · &gt; quote · - list</span>
+    <div role="group" aria-label="Message formatting"
+      className="mb-2 flex w-fit max-w-full items-center rounded-full border border-[var(--border)] bg-[var(--input)] p-1 shadow-sm">
+      {formatTools.map(({ mark, label, Icon, shortcut }) => (
+        <div key={mark} className="flex min-w-0 items-center">
+          {mark === "> " && <span className="mx-1 h-5 w-px shrink-0 bg-[var(--border)]" />}
+          <button type="button" aria-label={label} title={shortcut ? `${label} (${shortcut})` : label}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => onFormat(mark)}
+            className="grid size-10 min-w-0 place-items-center rounded-full transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent-strong)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] active:bg-[var(--accent-soft)] active:text-[var(--accent-strong)]">
+            <Icon size={18} strokeWidth={mark === "*" ? 3 : 2} aria-hidden />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

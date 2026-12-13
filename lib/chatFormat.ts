@@ -145,6 +145,18 @@ export function plain(text: string) {
 
 /** Wraps the selected text with a marker (or inserts an empty pair at the cursor). Returns the new text + cursor. */
 export function wrapSelection(text: string, start: number, end: number, mark: string) {
+  if (mark === "> " || mark === "- ") {
+    const lineStart = text.slice(0, start).lastIndexOf("\n") + 1;
+    const nextBreak = text.indexOf("\n", end > start ? end - 1 : end);
+    const lineEnd = nextBreak < 0 ? text.length : nextBreak;
+    const lines = text.slice(lineStart, lineEnd).split("\n");
+    const remove = lines.every(line => line.startsWith(mark));
+    const formatted = lines.map(line => remove ? line.slice(mark.length) : mark + line).join("\n");
+    const next = text.slice(0, lineStart) + formatted + text.slice(lineEnd);
+    const lastLineStart = lineStart + formatted.lastIndexOf("\n") + 1;
+    const cursor = Math.max(lastLineStart, end + next.length - text.length);
+    return { text: next, cursor };
+  }
   const sel = text.slice(start, end);
   const lead = sel.match(/^\s*/)![0];
   const trail = sel.match(/\s*$/)![0];
