@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, AppState, Easing, Modal, Platform, Pressable, Text, Vibration, View } from "react-native";
+import { ActivityIndicator, Animated, AppState, Easing, Modal, Platform, Pressable, Text, Vibration, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import { useTheme } from "@/lib/theme";
@@ -32,6 +32,21 @@ export function IncomingCall() {
   }, []);
   const showing = !!incoming && (active || !CallNotify);
   const id = incoming?.id;
+  const pendingAnswer = useRef<string | null>(null);
+  const [answeringId, setAnsweringId] = useState<string | null>(null);
+  const answering = !!id && answeringId === id;
+
+  const answer = async (callId: string, asVoice = false) => {
+    if (pendingAnswer.current === callId) return;
+    pendingAnswer.current = callId;
+    setAnsweringId(callId);
+    try { await accept(asVoice); } finally {
+      if (pendingAnswer.current === callId) {
+        pendingAnswer.current = null;
+        setAnsweringId(null);
+      }
+    }
+  };
 
   // ring + vibrate while it's up; any change (answered, declined, ended) takes it down and stops both
   useEffect(() => {
@@ -68,15 +83,20 @@ export function IncomingCall() {
   const who = incoming.createdBy.name;
   const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] });
   const ring = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.6] });
-  const round = (bg: string, icon: React.ComponentProps<typeof Ionicons>["name"], label: string, onPress: () => void, rotate?: boolean) => (
-    <View style={{ alignItems: "center", gap: 8 }}>
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-        style={({ pressed }) => ({ width: 72, height: 72, borderRadius: 36, backgroundColor: bg, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1 })}>
-        <Ionicons name={icon} size={32} color="#fff" style={rotate ? { transform: [{ rotate: "135deg" }] } : undefined} />
+  const round = (bg: string, icon: React.ComponentProps<typeof Ionicons>["name"], label: string, onPress: () => void, rotate = false) => {
+    const pending = answering && label === "Accept";
+    return (
+      <Pressable onPress={onPress} disabled={answering} accessibilityRole="button" accessibilityLabel={label}
+        accessibilityState={{ disabled: answering, busy: pending }} hitSlop={8}
+        style={({ pressed }) => ({ alignItems: "center", gap: 8, minWidth: 94, paddingVertical: 4, opacity: pressed ? 0.8 : 1 })}>
+        <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
+          {pending ? <ActivityIndicator color="#fff" /> :
+            <Ionicons name={icon} size={32} color="#fff" style={rotate ? { transform: [{ rotate: "135deg" }] } : undefined} />}
+        </View>
+        <Text style={{ color: g.text, fontSize: 14, fontWeight: "600" }}>{pending ? "Answering…" : label}</Text>
       </Pressable>
-      <Text style={{ color: g.text, fontSize: 14, fontWeight: "600" }}>{label}</Text>
-    </View>
-  );
+    );
+  };
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
@@ -96,10 +116,11 @@ export function IncomingCall() {
           <View style={{ alignSelf: "stretch", gap: 22 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
               {round(c.danger, "call", "Decline", decline, true)}
-              {round("#16a34a", video ? "videocam" : "call", "Accept", () => accept())}
+              {round("#16a34a", video ? "videocam" : "call", "Accept", () => { void answer(incoming.id); })}
             </View>
             {video && (
-              <Pressable onPress={() => accept(true)} accessibilityRole="button" hitSlop={10} style={({ pressed }) => ({ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10, paddingHorizontal: 18, opacity: pressed ? 0.6 : 1 })}>
+              <Pressable onPress={() => { void answer(incoming.id, true); }} disabled={answering} accessibilityRole="button"
+                accessibilityState={{ disabled: answering }} hitSlop={10} style={({ pressed }) => ({ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10, paddingHorizontal: 18, opacity: pressed ? 0.6 : 1 })}>
                 <Ionicons name="call-outline" size={17} color={g.text} />
                 <Text style={{ color: g.text, fontSize: 15, fontWeight: "600" }}>Accept as voice</Text>
               </Pressable>
