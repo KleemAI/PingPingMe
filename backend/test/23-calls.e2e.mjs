@@ -34,7 +34,7 @@ test("each signed-in device gets its own identity in the same room", async () =>
 });
 
 test("the LiveKit dev server answers (skipped when it isn't running)", async (t) => {
-  const r = await fetch("http://localhost:7880").catch(() => null);
+  const r = await fetch(process.env.LIVEKIT_TEST_URL ?? "http://localhost:7880").catch(() => null);
   if (!r) return t.skip("LiveKit server not running (livekit\\start-livekit.bat)");
   assert.equal(await r.text(), "OK");
 });

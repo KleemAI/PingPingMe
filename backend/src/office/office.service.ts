@@ -66,9 +66,8 @@ export class OfficeService {
   }
 
   private title(v: unknown, kind: OfficeKind) {
-    if (v === undefined || v === null) return UNTITLED[kind];
-    const t = str(v, "Title", OFFICE_TITLE_MAX).replace(/\s+/g, " ").trim();
-    return t || UNTITLED[kind];
+    if (v == null || (typeof v === "string" && !v.trim())) return UNTITLED[kind];
+    return str(v, "Title", OFFICE_TITLE_MAX).replace(/\s+/g, " ");
   }
 
   /** a PDF you uploaded (POST /files) and haven't put in Office yet */

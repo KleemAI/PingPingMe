@@ -38,8 +38,8 @@ test("setup", async () => {
   rixit = await signup("Rixit Vaghela");
   meera = await signup("Meera Joshi");
   outsider = await signup("Outsider Person");
-  g1 = ok(await rahul.act("group.create", { name: "Surat Diamond Traders", memberIds: [rixit.id] }));
-  g2 = ok(await rahul.act("group.create", { name: "Textile Buyers", memberIds: [meera.id, nisha.id] }));
+  g1 = ok(await rahul.act("group.create", { name: "Surat Diamond Traders", memberIds: [rixit.id] })).id;
+  g2 = ok(await rahul.act("group.create", { name: "Textile Buyers", memberIds: [meera.id, nisha.id] })).id;
 });
 
 test("only a group's admin can bring it into a new community; resellers can't make one", async () => {

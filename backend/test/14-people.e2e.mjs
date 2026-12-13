@@ -1,5 +1,5 @@
 // Personal chats: customers and the team find each other by username and chat one-to-one.
-// Resellers are not part of it (no direct customer ↔ reseller contact). WARNING: resets the database to the demo data first.
+// Customers can also chat with resellers. WARNING: resets the database to the demo data first.
 // Start the API (demo seed) first, then: npm run test:e2e
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -36,7 +36,7 @@ test("setup: Rixit signs up; Rahul is the demo customer (his WhatsApp number is 
   await rahul.get("/state"); // links Rahul's account to his WhatsApp contact (same email)
 });
 
-test("search only matches usernames and excludes yourself and resellers", async () => {
+test("username search excludes yourself and respects customer and reseller visibility", async () => {
   const found = await searchPeople(rahul, "@MARKET.FALCON");
   assert.equal(found[0].id, rixitId);
   assert.equal(found[0].role, "customer");
@@ -50,6 +50,7 @@ test("search only matches usernames and excludes yourself and resellers", async 
 
   const { id: rahulId, username: rahulUsername } = await rahul.get("/auth/me");
   const { id: nishaId, username: nishaUsername } = await nisha.get("/auth/me");
+  assert.ok(rahulUsername && nishaUsername && (await rixit.get("/auth/me")).username);
   assert.ok(!(await searchPeople(rixit, "9123456789")).some((p) => p.id === rahulId));
   assert.ok(!(await searchPeople(rahul, rahulUsername)).some((p) => p.id === rahulId));
   assert.equal((await searchPeople(rahul, nishaUsername))[0]?.id, nishaId);
@@ -77,14 +78,17 @@ test("message someone found by search; they see it unread, read it, reply in the
   assert.ok(chats[0].theirReadAt, "read receipt");
 });
 
-test("customers can message the team too; strangers can't post into someone else's chat; nobody messages a reseller", async () => {
+test("customers can message the team and resellers; strangers can't post into someone else's chat", async () => {
   const { id: nishaId } = await nisha.get("/auth/me");
   ok(await rahul.act("pm.send", { userId: nishaId, text: "Hi Nisha" }));
   assert.ok((await nisha.get("/people")).chats.some((c) => c.with.name === "Rahul Verma" && c.unread === 1));
   assert.equal((await nisha.act("pm.send", { chatId, text: "sneaky" })).status, 404);
   const db = (await nisha.get("/state")).state.db;
   const kiranUser = db.users.find((u) => u.email === "kiran@techhub.in");
-  assert.equal((await rahul.act("pm.send", { userId: kiranUser.id, text: "hi" })).status, 404);
+  const resellerChat = ok(await rahul.act("pm.send", { userId: kiranUser.id, text: "hi" }));
+  const kiran = await login("kiran@techhub.in");
+  assert.equal((await kiran.get("/people")).chats.find(c => c.id === resellerChat)?.messages[0].text, "hi");
+  assert.equal((await nisha.act("pm.send", { userId: kiranUser.id, text: "hi" })).status, 404);
   assert.equal((await rahul.act("pm.send", { userId: rixitId, text: "" })).status, 400);
 });
 

@@ -16,7 +16,7 @@ export function NoteFormattingEditor({ html, onChange, controls, onHistory }: {
   const { c } = useTheme();
   const theme = { ...c, bg: c.card };
   const [source] = useState(() => ({ html: formattingHtml(theme, html, false, true) }));
-  const webView = useRef<WebView>(null);
+  const webView = useRef<WebView<unknown>>(null);
   const moreOpen = useRef(false);
   const history = useRef<NoteEditorHistory>({ canUndo: false, canRedo: false });
   const command = (message: { type: "exec"; cmd: "undo" | "redo" } | { type: "closeMore" }) =>
@@ -57,7 +57,7 @@ export function NoteFormattingEditor({ html, onChange, controls, onHistory }: {
   return (
     <View style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
       {Platform.OS === "web" ? <NoteFormattingFrame html={html} theme={theme} onChange={onChange} fill /> : (
-        <WebView ref={webView} source={source} originWhitelist={["*"]} style={{ flex: 1, backgroundColor: c.card }}
+        <WebView<unknown> ref={webView} source={source} originWhitelist={["*"]} style={{ flex: 1, backgroundColor: c.card }}
           onShouldStartLoadWithRequest={(request) => request.url.startsWith("about:blank") || request.url.startsWith("data:text/html")}
           onMessage={(event) => receive(event.nativeEvent.data)} />
       )}

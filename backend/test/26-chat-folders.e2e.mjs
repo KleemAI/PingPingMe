@@ -37,11 +37,13 @@ test("setup", async () => {
   convId = (await state(nisha)).db.conversations[0].id;
 });
 
-test("everyone who chats gets their own (empty) chat list settings; resellers get none", async () => {
+test("customers, team and resellers have separate chat list settings", async () => {
   assert.deepEqual(await prefs(rahul), { folders: [], chats: [] });
   assert.deepEqual(await prefs(nisha), { folders: [], chats: [] });
-  assert.equal(await prefs(kiran), undefined);
-  assert.equal((await kiran.act("folder.save", { name: "Work" })).status, 403, "resellers have no chat list here");
+  assert.deepEqual(await prefs(kiran), { folders: [], chats: [] });
+  ok(await kiran.act("folder.save", { name: "Work" }));
+  assert.equal((await prefs(kiran)).folders[0].name, "Work");
+  assert.deepEqual((await prefs(rahul)).folders, []);
 });
 
 test("pin: only your own chats, newest pin first, unpin; nobody else sees it", async () => {

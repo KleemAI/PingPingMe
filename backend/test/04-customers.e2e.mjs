@@ -108,7 +108,15 @@ test("customers see only their own account and cannot reach team or reseller dat
   assert.equal((await post("/actions", { type: "portal.quote", payload: {} }, custToken)).status, 403);
   const acts = await (await get("/actions", custToken)).json();
   assert.ok(acts.actions.includes("me.password") && acts.actions.includes("p2p.order"), "own password + P2P market");
-  assert.ok(acts.actions.every((a) => ["me.password", "chat.send", "price.request", "chat.disappearing", "message.open", "pm.send", "pm.read", "pm.disappearing", "pm.open"].includes(a) || a.startsWith("group.") || a.startsWith("community.") || /^(p2p|task|list|scheduled)\./.test(a)), "nothing else");
+  const allowed = new Set([
+    "me.password", "chat.send", "price.request", "chat.disappearing", "message.open",
+    "pm.send", "pm.read", "pm.disappearing", "pm.open", "pm.pin", "pm.block", "pm.unblock",
+    "msg.star", "msg.edit", "msg.delete", "file.forward", "username.check", "username.claim",
+    "chat.pin", "chat.unread", "chat.clear", "chat.folder", "folder.save", "folder.delete",
+    "note.save", "note.delete", "todo.password.create", "todo.password.code", "todo.password.backup",
+    "todo.password.recover", "todo.password.rewrap", "todo.password.reset",
+  ]);
+  assert.deepEqual(acts.actions.filter(a => !allowed.has(a) && !/^(group|community|p2p|task|list|scheduled)\./.test(a)), []);
   assert.ok(!acts.actions.includes("p2p.resolveAppeal"), "appeal decisions are for the team");
 });
 

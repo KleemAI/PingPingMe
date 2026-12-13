@@ -42,7 +42,7 @@ test("a customer makes a group with customers and the team; everyone sees it and
   const kiranId = (await (await kiran.call("/auth/me")).json()).id;
   assert.equal((await rahul.act("group.create", { name: "X", memberIds: [kiranId] })).status, 404, "resellers can't be added");
   assert.equal((await kiran.act("group.create", { name: "X", memberIds: [rahul.id] })).status, 403, "resellers can't make groups");
-  gid = ok(await rahul.act("group.create", { name: "Diwali order", memberIds: [rixit.id, meera.id, nisha.id] }));
+  gid = ok(await rahul.act("group.create", { name: "Diwali order", memberIds: [rixit.id, meera.id, nisha.id] })).id;
   for (const c of [rixit, meera, nisha]) {
     const g = (await c.groups()).find((x) => x.id === gid);
     assert.ok(g, "member sees the group");
@@ -80,7 +80,7 @@ test("admins: rename, add (new members see messages from now on), make admin, re
 });
 
 test("leave: the last admin leaving makes the longest-standing member admin", async () => {
-  const g2 = ok(await meera.act("group.create", { name: "Small", memberIds: [rixit.id, nisha.id] }));
+  const g2 = ok(await meera.act("group.create", { name: "Small", memberIds: [rixit.id, nisha.id] })).id;
   ok(await meera.act("group.leave", { groupId: g2 }));
   const g = (await rixit.groups()).find((x) => x.id === g2);
   assert.equal(g.members.length, 2);

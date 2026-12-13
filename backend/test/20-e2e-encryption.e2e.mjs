@@ -72,7 +72,9 @@ test("setup: four people sign up; each device publishes its key", async () => {
   const { keys } = await a.get(`/e2e/keys?users=${b.id},${c.id},${kiran.id}`);
   assert.deepEqual(keys[b.id], [{ id: db.id, key: db.publicKey }]);
   assert.deepEqual(keys[kiran.id], [{ id: dk.id, key: dk.publicKey }]);
-  assert.equal((await admin.get(`/e2e/keys?users=${kiran.id}`)).keys[kiran.id], undefined);
+  // Reset invalidates the original admin session. Check access with a signed-in admin.
+  const team = await login("nisha@company.in");
+  assert.equal((await team.get(`/e2e/keys?users=${kiran.id}`)).keys[kiran.id], undefined);
 });
 
 test("an encrypted personal message: the other person reads it, the server keeps no text", async () => {
@@ -116,7 +118,7 @@ test("encrypted files: only 'BME2' blobs pass as encrypted; the receiver decrypt
 });
 
 test("encrypted group messages: every member's device can open them", async () => {
-  gid = ok(await a.act("group.create", { name: "Secret club", memberIds: [b.id, c.id] }));
+  gid = ok(await a.act("group.create", { name: "Secret club", memberIds: [b.id, c.id] })).id;
   const { keys } = await a.get(`/e2e/keys?users=${a.id},${b.id},${c.id}`);
   ok(await a.act("group.send", { groupId: gid, e2e: seal({ text: "meet at 6", files: [] }, da, Object.values(keys).flat()) }));
   for (const [who, dev] of [[b, db], [c, dc]]) {

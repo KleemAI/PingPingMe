@@ -138,9 +138,9 @@ export function parse(text: string): Parsed {
 }
 
 /** For previews (chat lists, notifications): no markers, stickers as their emoji + label. */
-export function plain(text: string) {
+export function plain(text: string, separator = " ") {
   if (text.startsWith(STICKER_MARK)) return text.slice(STICKER_MARK.length);
-  return parse(text).lines.map((l) => (l.kind === "bullet" ? "• " : l.kind === "number" ? `${l.n}. ` : "") + l.spans.map((s) => s.text).join("")).join(" ");
+  return parse(text).lines.map((l) => (l.kind === "bullet" ? "• " : l.kind === "number" ? `${l.n}. ` : "") + l.spans.map((s) => s.text).join("")).join(separator);
 }
 
 /** Wraps the selected text with a marker (or inserts an empty pair at the cursor). Returns the new text + cursor. */
@@ -151,7 +151,7 @@ export function wrapSelection(text: string, start: number, end: number, mark: st
     const lineEnd = nextBreak < 0 ? text.length : nextBreak;
     const lines = text.slice(lineStart, lineEnd).split("\n");
     const remove = lines.every(line => line.startsWith(mark));
-    const formatted = lines.map(line => remove ? line.slice(mark.length) : mark + line).join("\n");
+    const formatted = lines.map(line => remove ? line.slice(mark.length) : line.startsWith(mark) ? line : mark + line).join("\n");
     const next = text.slice(0, lineStart) + formatted + text.slice(lineEnd);
     const lastLineStart = lineStart + formatted.lastIndexOf("\n") + 1;
     const cursor = Math.max(lastLineStart, end + next.length - text.length);
@@ -159,9 +159,9 @@ export function wrapSelection(text: string, start: number, end: number, mark: st
   }
   const sel = text.slice(start, end);
   const lead = sel.match(/^\s*/)![0];
-  const trail = sel.match(/\s*$/)![0];
+  const trail = sel.slice(lead.length).match(/\s*$/)![0];
   const core = sel.slice(lead.length, sel.length - trail.length);
-  const mid = mark === "```" ? `${mark}${core}${mark}` : `${mark}${core}${mark}`;
+  const mid = `${mark}${core}${mark}`;
   const next = text.slice(0, start) + lead + mid + trail + text.slice(end);
   const cursor = core ? start + lead.length + mid.length : start + lead.length + mark.length;
   return { text: next, cursor };

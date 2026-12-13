@@ -255,8 +255,10 @@ test("Edited PDF: the new upload takes the old one's place (only your own PDF; n
   const up = async (n) => { const fd = new FormData(); fd.append("file", new Blob([pdf(n)], { type: "application/pdf" }), `${n}.pdf`); return (await (await nisha.call("/files", { method: "POST", body: fd })).json()).id; };
   const first = await up("first");
   const d = (await nisha.send("POST", "/office", { kind: "pdf", fileId: first })).body;
+  const stale = await up("stale");
+  assert.equal((await nisha.send("POST", `/office/${d.id}/pdf`, { fileId: stale, base: d.updatedAt - 1 })).status, 409, "changed since");
+  assert.equal((await nisha.call(`/files/${stale}`)).status, 404, "rejected upload is cleaned up");
   const second = await up("second");
-  assert.equal((await nisha.send("POST", `/office/${d.id}/pdf`, { fileId: second, base: d.updatedAt - 1 })).status, 409, "changed since");
   const r = await nisha.send("POST", `/office/${d.id}/pdf`, { fileId: second, base: d.updatedAt });
   assert.equal(r.status, 200);
   assert.equal(JSON.parse((await nisha.send("GET", `/office/${d.id}`)).body.content).fileId, second);

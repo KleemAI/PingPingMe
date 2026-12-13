@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
 import { InjectDataSource } from "@nestjs/typeorm";
-import { DataSource, IsNull, type EntitySubscriberInterface, type InsertEvent } from "typeorm";
+import { DataSource, EventSubscriber, IsNull, type EntitySubscriberInterface, type InsertEvent } from "typeorm";
 import { UserEntity } from "../database/entities";
 import { randomUsername, usernameKey } from "./username";
 
@@ -8,6 +8,7 @@ import { randomUsername, usernameKey } from "./username";
  * Every new account gets a username, however it is made (sign-up, a team member or reseller login, demo data):
  * a random friendly one unless the code creating it set one. `username_key` always follows `username`.
  */
+@EventSubscriber()
 export class UsernameSubscriber implements EntitySubscriberInterface<UserEntity> {
   listenTo() { return UserEntity; }
 

@@ -356,13 +356,18 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
     } catch { /* the error was shown as a toast */ }
   };
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
-  const picked = sel.map((id) => byId.get(id)).filter((m): m is Message => !!m); // ones that disappeared drop out
+  // Share and forward in conversation order, regardless of tap order.
+  const picked = useMemo(() => {
+    if (!sel.length) return [];
+    const ids = new Set(sel);
+    return messages.filter(m => ids.has(m.id));
+  }, [messages, sel]);
   const pins = (tools?.pinned ?? []).map((id) => byId.get(id)).filter((m): m is Message => !!m);
   const pin = pins.length ? pins[pinIdx % pins.length] : undefined;
   const allStarred = picked.length > 0 && picked.every((m) => tools?.starred.has(m.id));
   const one = picked.length === 1 ? picked[0] : undefined;
   const [choosingShare, setChoosingShare] = useState(false);
-  const shareText = picked.map(m => plain(m.text)).filter(Boolean).join("\n");
+  const shareText = picked.map(m => plain(m.text, "\n")).filter(Boolean).join("\n");
   const files = picked.flatMap(m => m.attachments);
   const share = async (file?: Attachment) => {
     setChoosingShare(false);

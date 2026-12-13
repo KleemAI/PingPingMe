@@ -215,7 +215,7 @@ function canShareMessage(m: Message) {
 }
 
 async function shareMessages(messages: Message[], toast: ReturnType<typeof useStore>["toast"]) {
-  const text = messages.map(m => plain(m.text)).filter(Boolean).join("\n");
+  const text = messages.map(m => plain(m.text, "\n")).filter(Boolean).join("\n");
   const attachments = messages.flatMap(m => m.attachments);
   try {
     const files = await Promise.all(attachments.map(async a => {
@@ -338,7 +338,12 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
   }, [last]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
-  const picked = sel.map((id) => byId.get(id)).filter((m): m is Message => !!m); // ones that disappeared drop out
+  // Share and forward in conversation order, regardless of tap order.
+  const picked = useMemo(() => {
+    if (!sel.length) return [];
+    const ids = new Set(sel);
+    return messages.filter(m => ids.has(m.id));
+  }, [messages, sel]);
   const pins = (tools?.pinned ?? []).map((id) => byId.get(id)).filter((m): m is Message => !!m);
   const pin = pins.length ? pins[pinIdx % pins.length] : undefined;
   const allStarred = picked.length > 0 && picked.every((m) => tools?.starred.has(m.id));
