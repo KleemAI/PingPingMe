@@ -9,7 +9,7 @@ import { Button, inputCls, Modal } from "@/components/ui";
 import { ask } from "@/components/Confirm";
 
 const api = (path: string, init?: RequestInit) => fetch(path, init);
-type PageMsg = { type: string; b64?: string; pages?: number; title?: string; dirty?: boolean; message?: string; id?: string };
+type PageMsg = { type: string; sign?: boolean; supportsImages?: boolean; b64?: string; pages?: number; title?: string; dirty?: boolean; message?: string; id?: string };
 
 /** how many recent PDFs the scan page's start screen lists */
 const RECENT = 8;
@@ -36,6 +36,8 @@ export default function ScannerPage() {
   useEffect(() => { const t = setTimeout(() => setPageShown(true), 10000); return () => clearTimeout(t); }, []);
   const dirty = useRef(false);
   const [signOpen, setSignOpen] = useState(false);
+  const [signError, setSignError] = useState("");
+  const supportsImages = useRef(false);
   const [pdfs, setPdfs] = useState<OfficeDocInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
@@ -60,7 +62,14 @@ export default function ScannerPage() {
       let m: PageMsg;
       try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === "ready") { post({ office: "load", dark: isDark(), native: false }); void sendRecent(); setTimeout(() => setPageShown(true), 80); }
-      else if (m.type === "sign") openSignRef.current();
+      else if (m.type === "sign") {
+        supportsImages.current = m.supportsImages === true;
+        openSignRef.current();
+      }
+      else if (m.type === "signError") {
+        setSignError(m.message || "Couldn't open this image");
+        setBusy(false);
+      }
       else if (m.type === "open" && typeof m.id === "string" && m.id) void leaveToRef.current(`/office/${m.id}${names.current.get(m.id) ? `?name=${encodeURIComponent(names.current.get(m.id)!)}` : ""}`);
       else if (m.type === "dirty") dirty.current = !!m.dirty;
       else if (m.type === "error") toast(m.message || "Something went wrong with the scan", "error");
@@ -72,6 +81,11 @@ export default function ScannerPage() {
           const name = `${(m.title || "Scan").replace(/[\\/:*?"<>|]+/g, " ").trim() || "Scan"}.pdf`;
           const up = await upload(new File([bytes], name, { type: "application/pdf" }));
           const doc = await officeCall<OfficeDoc>(api, "/import", { body: { fileId: up.id } });
+          if (m.sign) {
+            await leaveToRef.current(`/office/${doc.id}?sign=1`);
+            setBusy(false);
+            return;
+          }
           post({ office: "saveResult", ok: true });
           dirty.current = false;
           void sendRecent();
@@ -79,6 +93,11 @@ export default function ScannerPage() {
           router.push(`/office/${doc.id}?name=${encodeURIComponent(doc.title)}`);
         } catch (e) {
           const message = e instanceof Error && e.message ? e.message : "Couldn't save the PDF";
+          if (m.sign) {
+            setSignError(message);
+            setBusy(false);
+            return;
+          }
           post({ office: "saveResult", ok: false, message });
           toast(message, "error");
         }
@@ -132,7 +151,7 @@ export default function ScannerPage() {
     }
   }, [toast]);
 
-  const openSign = () => { setSignOpen(true); setQuery(""); setPdfs(null); void loadPdfs(); };
+  const openSign = () => { setSignError(""); setSignOpen(true); setQuery(""); setPdfs(null); void loadPdfs(); };
 
   const leaveTo = async (href: string) => {
     if (dirty.current && !(await ask({ title: "Leave without saving?", message: "Your scanned pages aren't saved yet and will be lost.", ok: "Leave", danger: true }))) return false;
@@ -151,18 +170,25 @@ export default function ScannerPage() {
 
   const signDoc = async (id: string) => { if (!(await leaveTo(`/office/${id}?sign=1`))) setBusy(false); };
 
-  /** a PDF from this computer: uploaded and made an Office PDF first, then opened for signing */
   const signLocal = async (f?: File) => {
     if (!f) return;
+    setSignError("");
+    if (f.type.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name)) {
+      if (!supportsImages.current) { setSignError("This server needs a Scanner update. Scan the photo first, then sign the saved PDF."); return; }
+      const scanner = frame.current?.contentWindow;
+      if (!scanner) { setSignError("Reopen Scanner and try again."); return; }
+      setBusy(true);
+      scanner.postMessage({ office: "signDocument", image: f, title: f.name.replace(/\.[^.]+$/, "") }, window.location.origin);
+      return;
+    }
     const t = openableType(f.name, f.type);
-    if ("error" in t) { toast(t.error, "error"); return; }
-    if (t.mime !== "application/pdf") { toast("That isn't a PDF", "error"); return; }
+    if ("error" in t || t.mime !== "application/pdf") { setSignError("Choose a PDF or an image."); return; }
     setBusy(true);
     try {
       const up = await upload(new File([f], t.name, { type: t.mime }));
       const doc = await officeCall<OfficeDoc>(api, "/import", { body: { fileId: up.id } });
       await signDoc(doc.id);
-    } catch (e) { if (e instanceof Error && e.message) toast(e.message, "error"); setBusy(false); }
+    } catch (e) { setSignError(e instanceof Error ? e.message : "Couldn't open this PDF"); setBusy(false); }
   };
 
   return (
@@ -179,11 +205,11 @@ export default function ScannerPage() {
           className={`absolute inset-0 h-full w-full border-0 bg-[var(--bg-app)] transition-opacity duration-150 ${pageShown ? "opacity-100" : "opacity-0"}`} />
         {!pageShown && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><Loader2 size={22} className="animate-spin text-[var(--accent)]" /></div>}
       </div>
-      <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { void signLocal(e.target.files?.[0]); e.target.value = ""; }} />
+      <input ref={fileInput} type="file" accept="application/pdf,.pdf,image/*" hidden onChange={(e) => { void signLocal(e.target.files?.[0]); e.target.value = ""; }} />
 
       <Modal open={signOpen} onClose={() => !busy && setSignOpen(false)} title="Sign a PDF">
         <div className="space-y-3">
-          <p className="-mt-1 text-[13px] text-[var(--muted)]">Pick a PDF to put your signature on.</p>
+          <p className="-mt-1 text-[13px] text-[var(--muted)]">Choose a PDF or a document photo. Photos become PDFs for signing.</p>
           <div className="relative">
             <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your PDFs" aria-label="Search your PDFs"
@@ -197,7 +223,7 @@ export default function ScannerPage() {
                 {q ? <Search size={22} /> : <FolderOpen size={22} />}
               </span>
               <div className="text-[14.5px] font-semibold">{q ? "No matching PDFs" : "No PDFs yet"}</div>
-              <p className="max-w-xs text-[13px] text-[var(--muted)]">{q ? `Nothing called "${query.trim()}". Try another name.` : "Scan a document first, or open a PDF from this computer below."}</p>
+              <p className="max-w-xs text-[13px] text-[var(--muted)]">{q ? `Nothing called "${query.trim()}". Try another name.` : "Open a PDF or image from this computer."}</p>
             </div>
           ) : (
             <ul className="scroll-thin max-h-[46dvh] space-y-0.5 overflow-y-auto">
@@ -219,6 +245,7 @@ export default function ScannerPage() {
             </ul>
           )}
           <div className="border-t border-[var(--border)] pt-3">
+            {signError && <p role="alert" className="mb-2 text-sm text-[var(--danger)]">{signError}</p>}
             <Button variant="outline" className="w-full justify-center" onClick={() => fileInput.current?.click()} disabled={busy}>
               {busy ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} From this computer
             </Button>

@@ -19,12 +19,13 @@ const MAX_SIDE = 2000;
 const RECENT = 8;
 
 /** A picked / taken photo → a JPEG data URL, at most MAX_SIDE px on its long side */
-async function toDataUrl(a: ImagePicker.ImagePickerAsset): Promise<string | null> {
-  const w = a.width || 0, h = a.height || 0;
-  const scale = w && h ? Math.min(1, MAX_SIDE / Math.max(w, h)) : 1;
-  const ctx = ImageManipulator.manipulate(a.uri);
-  if (scale < 1) ctx.resize(w >= h ? { width: Math.round(w * scale) } : { height: Math.round(h * scale) });
-  const out = await (await ctx.renderAsync()).saveAsync({ compress: 0.85, format: SaveFormat.JPEG, base64: true });
+async function toDataUrl(a: { uri: string }): Promise<string | null> {
+  const image = await ImageManipulator.manipulate(a.uri).renderAsync();
+  const { width, height } = image;
+  const scaled = Math.max(width, height) > MAX_SIDE
+    ? await ImageManipulator.manipulate(image).resize(width >= height ? { width: MAX_SIDE } : { height: MAX_SIDE }).renderAsync()
+    : image;
+  const out = await scaled.saveAsync({ compress: 0.85, format: SaveFormat.JPEG, base64: true });
   return out.base64 ? `data:image/jpeg;base64,${out.base64}` : null;
 }
 
@@ -79,7 +80,7 @@ export default function Scanner() {
   };
 
   /** the finished PDF: saved as an Office file, then opened */
-  const saveScan = async (b64: string, title: string) => {
+  const saveScan = async (b64: string, title: string, forSigning = false) => {
     setSaving(true);
     try {
       const name = `${title.replace(/[\\/:*?"<>|]+/g, " ").trim() || `Scan ${new Date().toLocaleDateString()}`}.pdf`;
@@ -95,6 +96,11 @@ export default function Scanner() {
         up = await upload({ uri: f.uri, name, mimeType: "application/pdf", size: f.size ?? undefined }, { raw: true });
       }
       const doc = await officeCall<OfficeDoc>(api, "/import", { body: { fileId: up.id } });
+      if (forSigning) {
+        sign(doc.id, doc.title);
+        void sendRecent();
+        return;
+      }
       page.current?.({ office: "saveResult", ok: true });
       void sendRecent();
       toast("Saved to Office");
@@ -103,9 +109,10 @@ export default function Scanner() {
       router.push({ pathname: "/office/[id]", params: { id: doc.id, name: doc.title } });
     } catch (e) {
       const message = e instanceof Error && e.message && e.message !== "offline" ? e.message : "Couldn't save the PDF";
+      if (forSigning) { setSignError(message); return; }
       page.current?.({ office: "saveResult", ok: false, message });
       toast(message, "error");
-    } finally { setSaving(false); }
+    } finally { setSaving(false); if (forSigning) setBusy(false); }
   };
 
   /** your Office PDFs, newest first */
@@ -126,10 +133,13 @@ export default function Scanner() {
 
   // ── Sign a PDF: your Office PDFs, or one from the phone ──
   const [signing, setSigning] = useState(false);
+  const [signError, setSignError] = useState("");
+  const supportsImages = useRef(false);
   const [pdfs, setPdfs] = useState<OfficeDocInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const openSign = useCallback(async () => {
+    setSignError("");
     setSigning(true);
     setQuery("");
     setPdfs(null);
@@ -144,18 +154,32 @@ export default function Scanner() {
   };
   const signLocal = async () => {
     let r: DocumentPicker.DocumentPickerResult;
-    try { r = await DocumentPicker.getDocumentAsync({ type: ["application/pdf", "*/*"], copyToCacheDirectory: true }); }
-    catch (e) { toast(`Couldn't open the file picker${e instanceof Error && e.message ? ` (${e.message})` : ""}`, "error"); return; }
+    setSignError("");
+    try { r = await DocumentPicker.getDocumentAsync({ type: ["application/pdf", "image/*"], copyToCacheDirectory: true }); }
+    catch { setSignError("Couldn't open the file picker"); return; }
     if (r.canceled || !r.assets[0]) return;
     const a = r.assets[0];
+    if (a.mimeType?.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif)$/i.test(a.name)) {
+      if (!supportsImages.current) { setSignError("This server needs a Scanner update. Scan the photo first, then sign the saved PDF."); return; }
+      setBusy(true);
+      try {
+        const image = await toDataUrl(a);
+        if (!image || !page.current) throw new Error("Image unavailable");
+        page.current({ office: "signDocument", image, title: a.name.replace(/\.[^.]+$/, "") });
+      } catch {
+        setSignError("Couldn't open this image. Try a JPEG or PNG.");
+        setBusy(false);
+      }
+      return;
+    }
     const t = openableType(a.name ?? "", a.mimeType);
-    if ("error" in t || t.mime !== "application/pdf") { toast("That isn't a PDF", "error"); return; }
+    if ("error" in t || t.mime !== "application/pdf") { setSignError("Choose a PDF or an image."); return; }
     setBusy(true);
     try {
       const up = await upload({ uri: a.uri, name: t.name, mimeType: t.mime, size: a.size, file: (a as { file?: Blob }).file }, { raw: true });
       const doc = await officeCall<OfficeDoc>(api, "/import", { body: { fileId: up.id } });
       sign(doc.id, doc.title);
-    } catch (e) { if (e instanceof Error && e.message && e.message !== "offline") toast(e.message, "error"); }
+    } catch (e) { setSignError(e instanceof Error ? e.message : "Couldn't open this PDF"); }
     finally { setBusy(false); }
   };
 
@@ -173,14 +197,18 @@ export default function Scanner() {
         onMessage={(m) => {
           if (m.type === "pick") void pick(m.source === "camera" ? "camera" : "library");
           else if (m.type === "dirty") setDirty(!!m.dirty);
-          else if (m.type === "scanned" && typeof m.b64 === "string") void saveScan(m.b64, typeof m.title === "string" ? m.title : "");
-          else if (m.type === "sign") void openSign();
+          else if (m.type === "scanned" && typeof m.b64 === "string") void saveScan(m.b64, typeof m.title === "string" ? m.title : "", m.sign === true);
+          else if (m.type === "signError") { setSignError(String(m.message ?? "Couldn't open this image")); setBusy(false); }
+          else if (m.type === "sign") {
+            supportsImages.current = m.supportsImages === true;
+            void openSign();
+          }
           else if (m.type === "open" && typeof m.id === "string" && m.id) router.push({ pathname: "/office/[id]", params: { id: m.id, ...(recentNames.current.get(m.id) ? { name: recentNames.current.get(m.id) } : {}) } });
           else if (m.type === "error") toast(String(m.message ?? "Something went wrong with the scanner"), "error");
         }} />
 
       <Sheet open={signing} onClose={() => !busy && setSigning(false)} title="Sign a PDF">
-        <T muted size={13.5} style={{ marginTop: -6 }}>Pick a PDF to put your signature on.</T>
+        <T muted size={13.5} style={{ marginTop: -6 }}>Choose a PDF or a document photo. Photos become PDFs for signing.</T>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, height: 46, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: c.borderStrong, backgroundColor: c.input }}>
           <Ionicons name="search" size={18} color={c.muted} />
           <TextInput value={query} onChangeText={setQuery} placeholder="Search your PDFs" placeholderTextColor={c.muted} editable={!busy}
@@ -199,7 +227,7 @@ export default function Scanner() {
               <Ionicons name={q ? "search" : "document-text-outline"} size={24} color={KIND_COLOR.pdf} />
             </View>
             <T weight="600">{q ? "No matching PDFs" : "No PDFs yet"}</T>
-            <T muted size={13} style={{ textAlign: "center" }}>{q ? `Nothing called "${query.trim()}". Try another name.` : "Scan a document first, or open a PDF from your phone below."}</T>
+            <T muted size={13} style={{ textAlign: "center" }}>{q ? `Nothing called "${query.trim()}". Try another name.` : "Open a PDF or image from your phone."}</T>
           </View>
         ) : (
           <View style={{ borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.card2, overflow: "hidden" }}>
@@ -220,7 +248,8 @@ export default function Scanner() {
             </ScrollView>
           </View>
         )}
-        <Pressable onPress={signLocal} disabled={busy} accessibilityLabel="Open a PDF from your phone"
+        {signError ? <T color={c.danger} size={13}>{signError}</T> : null}
+        <Pressable onPress={signLocal} disabled={busy} accessibilityLabel="Open a PDF or image from your phone"
           style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 48, borderRadius: 14, borderWidth: 1, borderColor: c.borderStrong, backgroundColor: pressed ? c.accentSoft : "transparent", opacity: busy ? 0.6 : 1 })}>
           {busy ? <ActivityIndicator color={c.accent} /> : <Ionicons name="phone-portrait-outline" size={19} color={c.accentStrong} />}
           <T weight="600" color={c.accentStrong}>From your phone</T>

@@ -1329,7 +1329,7 @@ $("shutter").addEventListener("click", () => {
 });
 
 // ── start screen: sign, recent scans, drag & drop ──────────────────────────────────────────────────────────────────
-$("signBtn").addEventListener("click", () => post({ type: "sign" }));
+$("signBtn").addEventListener("click", () => post({ type: "sign", supportsImages: true }));
 
 function relTime(ts) {
   let t = Number(ts);
@@ -1401,6 +1401,29 @@ function showRecent(items) {
   window.addEventListener("blur", hide);
 }
 
+// Signing needs the whole document, including margins. Keep this separate from any pending crop.
+async function prepareSignatureDocument(image, title) {
+  try {
+    const photo = await loadImage(image);
+    const scale = Math.min(1, MAX_SRC / Math.max(photo.naturalWidth, photo.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+    const ctx = ctx2d(canvas);
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    const doc = await PDFDocument.create();
+    const jpg = await toBlob(canvas, JPEG_SRC);
+    const img = await doc.embedJpg(await jpg.arrayBuffer());
+    const { width, height } = img.scale(841.89 / Math.max(img.width, img.height));
+    doc.addPage([width, height]).drawImage(img, { x: 0, y: 0, width, height });
+    post({ type: "scanned", sign: true, title, pages: 1, b64: await doc.saveAsBase64() });
+  } catch {
+    post({ type: "signError", message: "Couldn’t read this image. Try a JPEG or PNG." });
+  }
+}
+
 // ── the app talks to the page ───────────────────────────────────────────────────────────────────────────────────────
 window.officeLoad = (o = {}) => {
   native = !!o.native;
@@ -1417,6 +1440,9 @@ window.addEventListener("message", (ev) => {
   try { m = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data; } catch { return; }
   if (!m || typeof m !== "object") return;
   if (m.office === "load") window.officeLoad(m);
+  else if (m.office === "signDocument" && (m.image instanceof Blob || /^data:image\//.test(m.image))) {
+    void prepareSignatureDocument(m.image, m.title);
+  }
   else if (m.office === "theme") window.officeTheme(m);
   else if (m.office === "images") { const list = (m.images || []).filter((s) => typeof s === "string" && s.startsWith("data:image")); if (list.length) takeImages(list); }
   else if (m.office === "saveResult") window.officeSaveResult(m);
