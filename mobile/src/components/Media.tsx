@@ -10,6 +10,7 @@ import type { Attachment } from "@/lib/types";
 import { T } from "./ui";
 import { notice } from "./Confirm";
 import * as Sharing from "expo-sharing";
+import { File, Paths } from "expo-file-system";
 import { looks, useDecryptedUri } from "@/lib/e2e";
 import { useReduceMotion } from "./Skeleton";
 
@@ -49,28 +50,33 @@ function VoicePlayer({ a, src: given, onLongPress, onPressInstead }: { a: Attach
 const PHOTO_W = 220;
 const photoH = (a: Attachment) => (a.w && a.h ? Math.min(300, Math.max(120, Math.round((PHOTO_W * a.h) / a.w))) : 165);
 
-/**
- * A photo in its box: the tiny preview (if the sender made one) shown blurred underneath, the real photo fading in on top
- * once it has loaded. No source yet (still decrypting) = just the blurred preview with a spinner.
- */
-function PhotoBox({ a, source, busy }: { a: Attachment; source?: ImageSourcePropType; busy?: boolean }) {
+function DownloadBadge({ label }: { label: string }) {
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label}
+      style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(12,20,32,0.78)", borderRadius: 24, paddingHorizontal: 10, paddingVertical: 6 }}>
+      <ActivityIndicator size="small" color="#fff" />
+      <T size={12} style={{ color: "#fff" }}>{label}</T>
+    </View>
+  );
+}
+
+function PhotoBox({ a, source, downloading }: { a: Attachment; source?: ImageSourcePropType; downloading?: boolean }) {
   const reduce = useReduceMotion();
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const { preview } = looks(a); // only a data:image/jpeg stand-in, whoever sent it
   const fade = useRef(new Animated.Value(preview ? 0 : 1)).current;
   const shown = () => {
+    setStatus("ready");
     if (reduce) fade.setValue(1);
     else Animated.timing(fade, { toValue: 1, duration: 250, useNativeDriver: true }).start();
   };
   return (
     <View style={{ width: PHOTO_W, height: photoH(a), borderRadius: 8, overflow: "hidden", backgroundColor: "rgba(0,0,0,0.08)" }}>
       {preview ? <Image source={{ uri: preview }} blurRadius={2} resizeMode="cover" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} /> : null}
-      {source ? <Animated.Image source={source} onLoad={shown} onError={shown} resizeMode="cover" style={{ width: "100%", height: "100%", opacity: fade }} /> : null}
-      {busy ? (
-        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(0,0,0,0.35)", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 }}>
-            <Ionicons name="lock-closed" size={13} color="#fff" />
-            <ActivityIndicator size="small" color="#fff" />
-          </View>
+      {source ? <Animated.Image source={source} onLoadStart={() => setStatus("loading")} onLoad={shown} onError={() => setStatus("failed")} resizeMode="cover" style={{ width: "100%", height: "100%", opacity: fade }} /> : null}
+      {downloading || status !== "ready" ? (
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}>
+          {status === "failed" && !downloading ? <T size={12}>Preview unavailable</T> : <DownloadBadge label="Downloading photo" />}
         </View>
       ) : null}
     </View>
@@ -95,13 +101,16 @@ function EncryptedAttachment({ a, onLongPress, onPressInstead }: { a: Attachment
     if (Platform.OS === "web") { globalThis.open?.(uri, "_blank"); return; }
     try { if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: a.mime }); } catch { toast("Couldn't open this file", "error"); }
   };
-  if (uri === undefined && looks(a).preview && a.mime.startsWith("image/")) {
+  if (uri === undefined && a.mime.startsWith("image/")) {
     // still decrypting: the photo's shape with its blurred preview
     return (
       <Pressable onPress={onPressInstead} onLongPress={onLongPress} delayLongPress={350} style={{ marginTop: 4 }} accessibilityLabel={`Opening photo ${a.name}`}>
-        <PhotoBox a={a} busy />
+        <PhotoBox a={a} />
       </Pressable>
     );
+  }
+  if (uri === undefined && a.mime.startsWith("video/")) {
+    return <View style={{ marginTop: 4 }}><DownloadBadge label="Downloading video" /></View>;
   }
   if (!uri) {
     return (
@@ -129,24 +138,88 @@ function EncryptedAttachment({ a, onLongPress, onPressInstead }: { a: Attachment
   );
 }
 
+const photoDownloads = new Map<string, Promise<string>>();
+// Reuse only within this login. Android may evict cache files at any time.
+const photoCache = new Map<string, string>();
+
+function NativePhoto({ a, onLongPress, onPressInstead }: { a: Attachment } & MediaPress) {
+  const { uri, headers } = useFileSource(a);
+  const { toast } = useStore();
+  const [local, setLocal] = useState<string | null>();
+  const [retry, setRetry] = useState(0);
+  const authorization = headers.Authorization;
+  useEffect(() => {
+    let live = true;
+    setLocal(undefined);
+    const key = authorization + uri;
+    const cached = photoCache.get(key);
+    if (cached && new File(cached).exists) {
+      setLocal(cached);
+      return;
+    }
+    let request = photoDownloads.get(key);
+    if (!request) {
+      const file = new File(Paths.cache, `chat-${Date.now()}-${Math.random().toString(36).slice(2)}-${a.name.replace(/[^\w.-]/g, "_").slice(-80)}`);
+      request = File.createDownloadTask(uri, file, { headers: { Authorization: authorization } }).downloadAsync()
+        .then(result => {
+          if (!result) throw new Error("Download cancelled");
+          if (photoCache.size >= 150) photoCache.delete(photoCache.keys().next().value!);
+          photoCache.set(key, result.uri);
+          return result.uri;
+        })
+        .finally(() => photoDownloads.delete(key));
+      photoDownloads.set(key, request);
+    }
+    request.then(path => { if (live) setLocal(path); }, () => { if (live) setLocal(null); });
+    return () => { live = false; };
+  }, [uri, authorization, a.name, retry]);
+  const open = async () => {
+    if (local === undefined) return;
+    if (!local || !new File(local).exists) { setRetry(n => n + 1); return; }
+    try { await Sharing.shareAsync(local, { mimeType: a.mime }); }
+    catch { toast("Couldn't open this photo", "error"); }
+  };
+  return (
+    <Pressable onPress={onPressInstead ?? open} onLongPress={onLongPress} delayLongPress={350} style={{ marginTop: 4 }} accessibilityLabel={local === null ? "Retry download" : `Photo ${a.name}`}>
+      {local === null ? <T size={13}>Download failed · Tap to retry</T> : <PhotoBox a={a} source={local ? { uri: local } : undefined} />}
+    </Pressable>
+  );
+}
+
 function PlainAttachment({ a, onLongPress, onPressInstead }: { a: Attachment } & MediaPress) {
   const { c } = useTheme();
   const { openFile } = useStore();
   const src = useFileSource(a);
+  const [progress, setProgress] = useState<number | null>(null);
+  const downloading = progress !== null && progress < 100;
+  const download = async () => {
+    if (progress !== null) return;
+    setProgress(0);
+    try {
+      await openFile(a, setProgress);
+    } finally {
+      setProgress(null);
+    }
+  };
   if (a.mime.startsWith("image/")) {
+    if (Platform.OS !== "web") return <NativePhoto a={a} onLongPress={onLongPress} onPressInstead={onPressInstead} />;
     return (
-      <Pressable onPress={onPressInstead ?? (() => openFile(a))} onLongPress={onLongPress} delayLongPress={350} style={{ marginTop: 4 }} accessibilityLabel={`Photo ${a.name}`}>
-        <PhotoBox a={a} source={src} />
+      <Pressable onPress={onPressInstead ?? download} onLongPress={onLongPress} delayLongPress={350} style={{ marginTop: 4 }} accessibilityLabel={`Photo ${a.name}`}>
+        <PhotoBox a={a} source={src} downloading={downloading} />
       </Pressable>
     );
   }
   if (a.mime.startsWith("audio/") && Platform.OS !== "web") return <VoicePlayer a={a} onLongPress={onLongPress} onPressInstead={onPressInstead} />;
-  const icon = a.mime.startsWith("video/") ? "videocam" : a.mime === "application/pdf" ? "document-text" : "attach";
+  const video = a.mime.startsWith("video/");
+  const icon = video ? "videocam" : a.mime === "application/pdf" ? "document-text" : "attach";
   return (
-    <Pressable onPress={onPressInstead ?? (() => openFile(a))} onLongPress={onLongPress} delayLongPress={350} style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(0,0,0,0.06)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginTop: 4 }}>
+    <Pressable onPress={onPressInstead ?? download} onLongPress={onLongPress} delayLongPress={350} style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(0,0,0,0.06)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginTop: 4 }}>
       <Ionicons name={icon} size={16} color={c.muted} />
       <T size={12.5} numberOfLines={1} style={{ flexShrink: 1 }}>{a.name}</T>
-      <T size={11.5} muted>{(a.size / 1024 / 1024).toFixed(1)} MB</T>
+      {downloading ? <DownloadBadge label={progress ? `${progress}%` : "Downloading"} /> : <>
+        <T size={11.5} muted>{(a.size / 1024 / 1024).toFixed(1)} MB</T>
+        {video && <Ionicons name="download-outline" size={20} color={c.accentStrong} />}
+      </>}
     </Pressable>
   );
 }

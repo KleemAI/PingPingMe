@@ -1,12 +1,12 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
+import { Share2, Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
 import { dayDivider, time } from "@/lib/format";
 import { AttachmentChip, useClickAway } from "./ui";
 import { useStore } from "@/lib/client/store";
-import { uploadEncrypted, useFileUrl } from "@/lib/client/e2e";
+import { decryptedUrl, uploadEncrypted, useFileUrl } from "@/lib/client/e2e";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { CallLogRow } from "./calls/CallButtons";
 import { EmojiPanel, FormatBar, RichText, isBare } from "./RichText";
@@ -208,6 +208,44 @@ function DeleteDialog({ ms, tools, onClose, onRun }: { ms: Message[]; tools: Mes
   );
 }
 
+function canShareMessage(m: Message) {
+  return !m.local && !m.deleted && !m.system && !m.disappeared && !m.viewOnce && m.audience !== "internal"
+    && !/^🔒 (Waiting for this message|Encrypted message)/.test(m.text)
+    && (!!m.text.trim() || m.attachments.length > 0);
+}
+
+async function shareMessages(messages: Message[], toast: ReturnType<typeof useStore>["toast"]) {
+  const text = messages.map(m => plain(m.text)).filter(Boolean).join("\n");
+  const attachments = messages.flatMap(m => m.attachments);
+  try {
+    const files = await Promise.all(attachments.map(async a => {
+      const url = await decryptedUrl(a);
+      if (!url) throw new Error("File unavailable");
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Download failed");
+      return new File([await response.blob()], a.name, { type: a.mime });
+    }));
+    if (messages.some(m => m.expiresAt && m.expiresAt <= Date.now())) return toast("Message expired", "error");
+    const data: ShareData = { ...(text && { text }), ...(files.length && { files }) };
+    if (typeof navigator.share === "function" && (!navigator.canShare || navigator.canShare(data)) && navigator.userActivation?.isActive !== false) {
+      await navigator.share(data);
+      return;
+    }
+    if (files.length && !window.confirm("Direct sharing is unavailable. Download the files to share manually?" + (text ? " The text will be copied." : ""))) return;
+    if (text) await navigator.clipboard.writeText(text);
+    for (const file of files) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(file);
+      link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    }
+    toast(files.length ? (text ? "Text copied · Download requested" : "Download requested for sharing") : "Text copied for sharing");
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "AbortError")) toast("Couldn't share this message", "error");
+  }
+}
+
 /** Menu of one message (hover arrow / right click). */
 function BubbleMenu({ m, tools, mine, up, onSelect, onClose, onDelete }: { m: Message; tools: MessageTools; mine: boolean; up?: boolean; onSelect: () => void; onClose: () => void; onDelete: () => void }) {
   const ref = useClickAway<HTMLDivElement>(true, onClose);
@@ -223,6 +261,7 @@ function BubbleMenu({ m, tools, mine, up, onSelect, onClose, onDelete }: { m: Me
       {!m.deleted && <>
         {item(Reply, "Reply", () => tools.onReply(m))}
         {!m.viewOnce && m.audience !== "internal" && item(Forward, "Forward", () => tools.onForward([m]))}
+        {canShareMessage(m) && item(Share2, "Share", () => shareMessages([m], toast))}
         {item(starred ? StarOff : Star, starred ? "Unstar" : "Star", () => tools.onStar([m], !starred))}
         {tools.canPin !== false && item(pinned ? PinOff : Pin, pinned ? "Unpin" : "Pin", () => tools.onPin(m, !pinned))}
         {!!m.text && item(Copy, "Copy", () => navigator.clipboard.writeText(m.text).then(() => toast("Copied")).catch(() => toast("Couldn't copy", "error")))}
@@ -314,6 +353,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
           {!picked.some((m) => m.deleted) && <>
             <button onClick={async () => { await tools.onStar(picked, !allStarred); setSel([]); }} title={allStarred ? "Unstar" : "Star"} aria-label={allStarred ? "Unstar" : "Star"} className="rounded-full p-2 hover:bg-[var(--hover)]">{allStarred ? <StarOff size={18} /> : <Star size={18} />}</button>
             {picked.some((m) => m.text) && <button onClick={() => copy(picked.filter((m) => m.text).map((m) => m.text).join("\n"), () => setSel([]))} title="Copy" aria-label="Copy" className="rounded-full p-2 hover:bg-[var(--hover)]"><Copy size={18} /></button>}
+            {picked.every(canShareMessage) && <button onClick={() => void shareMessages(picked, toast)} title="Share" aria-label="Share" className="rounded-full p-2 hover:bg-[var(--hover)]"><Share2 size={18} /></button>}
             {!picked.some((m) => m.audience === "internal") && <button onClick={() => { if (picked.some((m) => m.viewOnce)) { toast("View-once messages can't be forwarded", "error"); return; } tools.onForward(picked); setSel([]); }} title="Forward" aria-label="Forward" className="rounded-full p-2 hover:bg-[var(--hover)]"><Forward size={18} /></button>}
           </>}
           {picked.every((m) => canDelete(tools, m)) && <button onClick={() => setDeleting(picked)} title="Delete" aria-label="Delete" className="rounded-full p-2 text-[var(--danger)] hover:bg-[var(--hover)]"><Trash2 size={18} /></button>}

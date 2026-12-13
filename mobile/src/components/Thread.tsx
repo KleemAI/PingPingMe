@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Animated, PanResponder, Share, ActivityIndicator, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
@@ -233,6 +233,42 @@ export function snippet(m: Pick<Message, "text" | "attachments" | "viewOnce" | "
 }
 
 /** Customer, reseller and internal messages each get a distinct look. */
+function canShareMessage(m: Message) {
+  return !m.local && !m.deleted && !m.system && !m.disappeared && !m.viewOnce && m.audience !== "internal"
+    && !/^🔒 (Waiting for this message|Encrypted message)/.test(m.text)
+    && (!!m.text.trim() || m.attachments.length > 0);
+}
+
+function SwipeReply({ children, onReply, onPosition }: {
+  children: React.ReactNode; onReply?: () => void; onPosition: (y: number) => void;
+}) {
+  const { c } = useTheme();
+  const offset = useRef(new Animated.Value(0)).current;
+  const reply = useRef(onReply);
+  reply.current = onReply;
+  const pan = useMemo(() => {
+    const reset = () => Animated.spring(offset, { toValue: 0, overshootClamping: true, useNativeDriver: true }).start();
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, g) => !!reply.current && g.dx > 12 && g.dx > 2 * Math.abs(g.dy),
+      onPanResponderMove: (_, g) => offset.setValue(Math.min(80, Math.max(0, g.dx))),
+      onPanResponderRelease: (_, g) => {
+        reset();
+        if (g.dx >= 60) reply.current?.();
+      },
+      onPanResponderTerminate: reset,
+    });
+  }, [offset]);
+  return (
+    <View onLayout={e => onPosition(e.nativeEvent.layout.y)} {...pan.panHandlers}>
+      <Animated.View pointerEvents="none" style={{ position: "absolute", left: 8, top: "50%", marginTop: -12,
+        opacity: offset.interpolate({ inputRange: [12, 60], outputRange: [0, 1], extrapolate: "clamp" }) }}>
+        <Ionicons name="arrow-undo" size={24} color={c.accent} />
+      </Animated.View>
+      <Animated.View style={{ transform: [{ translateX: offset }] }}>{children}</Animated.View>
+    </View>
+  );
+}
+
 export function MessageList({ messages: all, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress }: {
   messages: Message[];
   side: (m: Message) => "left" | "right";
@@ -325,8 +361,24 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
   const pin = pins.length ? pins[pinIdx % pins.length] : undefined;
   const allStarred = picked.length > 0 && picked.every((m) => tools?.starred.has(m.id));
   const one = picked.length === 1 ? picked[0] : undefined;
+  const [choosingShare, setChoosingShare] = useState(false);
+  const shareText = picked.map(m => plain(m.text)).filter(Boolean).join("\n");
+  const files = picked.flatMap(m => m.attachments);
+  const share = async (file?: Attachment) => {
+    setChoosingShare(false);
+    try {
+      if (!file) await Share.share({ message: shareText });
+      else if (!file.e2e) await openFile(file);
+      else {
+        const uri = await decryptedUri(file, server, token);
+        if (!uri) throw new Error("File unavailable");
+        await Sharing.shareAsync(uri, { mimeType: file.mime });
+      }
+      setSel([]);
+    } catch { toast("Couldn't share this message", "error"); }
+  };
   const barBtn = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, fn: () => unknown) => (
-    <Pressable onPress={fn} hitSlop={8} accessibilityLabel={label} style={{ padding: 8 }}><Ionicons name={icon} size={22} color={c.text} /></Pressable>
+    <Pressable onPress={fn} accessibilityRole="button" accessibilityLabel={label} style={{ padding: 8 }}><Ionicons name={icon} size={22} color={c.text} /></Pressable>
   );
   return (
     <>
@@ -344,12 +396,23 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
         </Sheet>
       );
     })()}
+    {choosingShare && picked.length > 0 && picked.every(canShareMessage) && (
+      <Sheet open onClose={() => setChoosingShare(false)} title="Share">
+        {!!shareText && <Button title="Share text" onPress={() => share()} />}
+        {files.map((a, i) => <Button key={i} title={a.name} variant="outline" onPress={() => share(a)} />)}
+      </Sheet>
+    )}
     {tools && picked.length > 0 && (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: c.header, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
         {barBtn("close", "Cancel selection", () => setSel([]))}
-        <T weight="600" style={{ flex: 1 }}>{picked.length} <T size={12} muted>of {MAX_SELECT}</T></T>
+        <T weight="600">{picked.length}</T>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end" }}>
         {!picked.some((m) => m.deleted) && <>
           {one && barBtn("arrow-undo-outline", "Reply", () => { tools.onReply(one); setSel([]); })}
+          {picked.every(canShareMessage) && barBtn("share-social-outline", "Share", () => {
+            if (files.length > 1 || (files.length && shareText)) setChoosingShare(true);
+            else void share(files[0]);
+          })}
           {barBtn(allStarred ? "star" : "star-outline", allStarred ? "Unstar" : "Star", async () => { await tools.onStar(picked, !allStarred); setSel([]); })}
           {one && tools.canPin !== false && barBtn(tools.pinned.includes(one.id) ? "pin" : "pin-outline", tools.pinned.includes(one.id) ? "Unpin" : "Pin", async () => { await tools.onPin(one, !tools.pinned.includes(one.id)); setSel([]); })}
           {one && tools.onEdit && tools.canEdit?.(one) && barBtn("create-outline", "Edit", () => { tools.onEdit!(one); setSel([]); })}
@@ -359,6 +422,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
           })}
         </>}
         {picked.every((m) => canDelete(tools, m)) && barBtn("trash-outline", "Delete", () => setDeleting(picked))}
+        </ScrollView>
       </View>
     )}
     {tools && !picked.length && pin && (
@@ -422,8 +486,8 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
           return (
             <Fragment key={m.id}>
               {divider}
+              <SwipeReply onPosition={y => ys.current.set(m.id, y)} onReply={usable && !m.deleted && !sel.length ? () => tools?.onReply(m) : undefined}>
               <Pressable disabled={!usable} onLongPress={() => toggle(m.id)} onPress={sel.length ? () => toggle(m.id) : undefined} delayLongPress={350}
-                onLayout={(e) => { ys.current.set(m.id, e.nativeEvent.layout.y); }}
                 style={{ flexDirection: "row", alignItems: "center", marginHorizontal: -10, paddingHorizontal: 10,
                   backgroundColor: selected ? c.accent + "33" : flash === m.id ? c.accent + "1f" : "transparent" }}>
                 {usable && sel.length > 0 && (
@@ -467,6 +531,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
                   {m.local?.state === "failed" && <NotSent m={m} />}
                 </View>
               </Pressable>
+              </SwipeReply>
             </Fragment>
           );
         }
@@ -481,8 +546,8 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
         return (
           <Fragment key={m.id}>
             {divider}
+            <SwipeReply onPosition={y => ys.current.set(m.id, y)} onReply={usable && !m.deleted && !sel.length ? () => tools?.onReply(m) : undefined}>
             <Pressable disabled={!usable} onLongPress={() => toggle(m.id)} onPress={sel.length ? () => toggle(m.id) : undefined} delayLongPress={350}
-              onLayout={(e) => { ys.current.set(m.id, e.nativeEvent.layout.y); }}
               style={{ flexDirection: "row", alignItems: "center", marginTop: first ? 8 : 2, marginHorizontal: -10, paddingHorizontal: 10,
                 backgroundColor: selected ? c.accent + "33" : flash === m.id ? c.accent + "1f" : "transparent" }}>
             {usable && sel.length > 0 && (
@@ -533,6 +598,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
               </View>
             </View>
             </Pressable>
+            </SwipeReply>
           </Fragment>
         );
       })}
@@ -573,6 +639,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   const [text, setText] = useState("");
   useTypingSender(typing, text, !editing && !disabled);
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [uploading, setUploading] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
   const [viewOnce, setViewOnce] = useState(false);
@@ -639,10 +706,16 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   const viewOnceOk = !!allowViewOnce && !!mode && mode.kind !== "internal" && files.length > 0 && files.every(isMedia);
   const addFile = async (f: PickedFile) => {
     setBusy(true);
+    setUploading(f.name);
     try {
       const up = encrypt ? await uploadEncrypted(f, api).catch((e) => { toast(e instanceof Error ? e.message : "Upload failed", "error"); throw e; }) : await upload(f);
       setFiles((x) => [...x, up]);
-    } catch {} finally { setBusy(false); }
+    } catch {
+      // Upload errors are displayed by the upload handler.
+    } finally {
+      setUploading(null);
+      setBusy(false);
+    }
   };
   const send = async () => {
     if (!canSend || busy) return;
@@ -699,6 +772,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
     try { await onSend(mode.id, sticker, []); setEmoji(false); } catch {} finally { setBusy(false); }
   };
   const attach = async () => {
+    if (busy) return;
     // photos, videos, PDFs and other documents
     const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: true });
     if (r.canceled) return;
@@ -753,6 +827,12 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
         })}
         <T size={11.5} muted>{mode.hint}</T>
       </ScrollView>
+      {uploading && (
+        <View accessibilityRole="progressbar" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}>
+          <ActivityIndicator size="small" color={c.accentStrong} />
+          <T size={13} numberOfLines={1} style={{ flexShrink: 1 }}>Uploading {uploading}…</T>
+        </View>
+      )}
       {files.length > 0 && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingBottom: 6 }}>
           {files.map((f) => (

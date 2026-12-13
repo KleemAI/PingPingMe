@@ -86,7 +86,7 @@ type Ctx = {
   act: (type: string, payload?: Record<string, unknown>, okText?: string, opts?: ActOpts) => Promise<unknown>;
   toast: (text: string, kind?: Toast["kind"]) => void;
   upload: (file: { uri: string; name: string; mimeType?: string; size?: number; file?: Blob }, opts?: { raw?: boolean }) => Promise<Attachment>;
-  openFile: (a: Attachment) => Promise<void>;
+  openFile: (a: Attachment, onProgress?: (percent: number) => void) => Promise<void>;
 };
 
 const StoreCtx = createContext<Ctx | null>(null);
@@ -362,16 +362,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return pv ? { ...a, preview: a.preview ?? pv.preview, w: a.w ?? pv.w, h: a.h ?? pv.h } : a;
   }, [call, toast]);
 
-  const openFile = useCallback(async (a: Attachment) => {
+  const openFile = useCallback(async (a: Attachment, onProgress?: (percent: number) => void) => {
     const url = `${serverRef.current}${API}/files/${a.id}`;
     try {
       // a new browser tab can't send headers, so the web preview passes the token in the link
       if (Platform.OS === "web") { globalThis.open?.(`${url}?access_token=${encodeURIComponent(tokenRef.current ?? "")}`, "_blank"); return; }
       const dest = new File(Paths.cache, `${a.id}-${a.name}`);
       if (dest.exists) dest.delete();
-      const task = File.createDownloadTask(url, dest, { headers: { Authorization: `Bearer ${tokenRef.current}` } });
+      const task = File.createDownloadTask(url, dest, {
+        headers: { Authorization: `Bearer ${tokenRef.current}` },
+        onProgress: onProgress && (({ bytesWritten, totalBytes }) => {
+          if (totalBytes > 0) onProgress(Math.min(99, Math.floor(bytesWritten * 100 / totalBytes)));
+        }),
+      });
       const file = await task.downloadAsync();
       if (!file) return;
+      onProgress?.(100);
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: a.mime });
     } catch {
       toast("Couldn't open this file", "error");
