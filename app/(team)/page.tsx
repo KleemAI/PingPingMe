@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import {
-  MessageCircle, Building2, UserX, ClipboardList, Clock, Package, AlertTriangle, MessageSquareWarning, Send, FileText, Bell, Activity as ActivityIcon,
+  Scale, MessageCircle, Building2, UserX, ClipboardList, Clock, Package, AlertTriangle, MessageSquareWarning, Send, FileText, Bell, Activity as ActivityIcon,
 } from "lucide-react";
 import { useTeam } from "@/lib/client/store";
 import { overview, duration, relative, ORDER_STATUS, rupees } from "@/lib/format";
@@ -50,7 +50,20 @@ export default function OverviewPage() {
 
   return (
     <div className="pb-10">
-      <PageHeader title={`Good ${new Date(now).getHours() < 12 ? "morning" : new Date(now).getHours() < 17 ? "afternoon" : "evening"}, ${team!.me.name.split(" ")[0]}`} subtitle="Here's what needs attention across inboxes, resellers and orders." />
+      <PageHeader title="Work" subtitle="Requests, orders and conversations needing your attention" />
+      <nav aria-label="Work tools" className="mb-5 grid grid-cols-3 gap-2 px-4 md:grid-cols-6 md:px-6">
+        {([
+          ["Requests", "/requests", ClipboardList], ["Orders", "/orders", Package],
+          ["Customers", "/customers", MessageCircle], ["Resellers", "/resellers", Building2],
+          ["Catalog", "/catalog", FileText], ["Mediation", "/mediation", Scale],
+        ] as const).map(([label, href, Icon]) => (
+          <Link className="glass flex flex-col items-center justify-center gap-2 rounded-2xl px-1 py-4 text-[13px] font-semibold transition hover:bg-[var(--active)]" key={href} href={href}>
+            <span className="grid size-10 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)]"><Icon size={21} /></span>
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <h2 className="mb-3 px-4 text-lg font-semibold md:px-6">At a glance</h2>
 
       <div className="grid grid-cols-2 gap-3 px-4 md:grid-cols-3 md:px-6 xl:grid-cols-5">
         <StatLink href="/inbox/customer?filter=open" label="Open customer chats" value={o.openCustomer.length} tone="blue" icon={MessageCircle} />
@@ -130,7 +143,7 @@ export default function OverviewPage() {
             <h4 className="mb-3 text-[13px] font-semibold text-[var(--muted)]">Reseller response performance</h4>
             <div className="scroll-thin overflow-x-auto">
               <table className="w-full min-w-[520px] text-[13px]">
-                <thead className="text-left text-[11.5px] text-[var(--muted)]">
+                <thead className="text-left text-xs text-[var(--muted)]">
                   <tr><th className="pb-2 font-medium">Reseller</th><th className="pb-2 font-medium">Assigned</th><th className="pb-2 font-medium">Accepted</th><th className="pb-2 font-medium">Declined</th><th className="pb-2 font-medium">Avg response</th><th className="pb-2 font-medium">Overdue now</th></tr>
                 </thead>
                 <tbody>
@@ -155,8 +168,8 @@ export default function OverviewPage() {
               {o.myReminders.sort((a, b) => a.dueAt - b.dueAt).map((r) => (
                 <li key={r.id} className="flex items-center gap-3 px-4 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13.5px]">{r.text}</div>
-                    <div className={`text-[11.5px] ${r.dueAt < now ? "font-medium text-rose-500" : "text-[var(--muted)]"}`}>{r.dueAt < now ? "Overdue · " : "Due "}{relative(r.dueAt, now)}</div>
+                    <div className="truncate text-sm">{r.text}</div>
+                    <div className={`text-xs ${r.dueAt < now ? "font-medium text-rose-500" : "text-[var(--muted)]"}`}>{r.dueAt < now ? "Overdue · " : "Due "}{relative(r.dueAt, now)}</div>
                   </div>
                   <Button size="sm" variant="outline" onClick={() => act("reminder.done", { id: r.id }, "Reminder done")}>Done</Button>
                 </li>
@@ -168,7 +181,7 @@ export default function OverviewPage() {
               {recent.map((a) => (
                 <li key={a.id} className="px-4 py-2.5 text-[13px]">
                   <Link href={entityHref(a.entity, a.entityId)} className="hover:underline">{a.text}</Link>
-                  <div className="text-[11.5px] text-[var(--muted)]">{userName(a.actorId)} · {relative(a.at, now)}</div>
+                  <div className="text-xs text-[var(--muted)]">{userName(a.actorId)} · {relative(a.at, now)}</div>
                 </li>
               ))}
             </ul>

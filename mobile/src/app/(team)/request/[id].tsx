@@ -133,7 +133,7 @@ export default function RequestWorkspace() {
           </ScrollView>
 
           <Card title="Ownership" icon="person-circle-outline">
-            <View style={{ padding: 14, gap: 10, flexDirection: "row" }}>
+            <View style={{ padding: 16, gap: 12, flexDirection: "row" }}>
               <Select label="Owner" value={r.agentId ?? ""} onChange={(v) => act("request.update", { id: r.id, agentId: v }, "Owner updated")}
                 options={db.users.filter((u) => u.role !== "reseller" && u.active).map((u) => ({ value: u.id, label: u.name }))} />
               <Select<Priority> label="Priority" value={r.priority} options={PRIOS} onChange={(v) => act("request.update", { id: r.id, priority: v })} />
@@ -141,7 +141,7 @@ export default function RequestWorkspace() {
           </Card>
 
           <Card title="Customer" icon="chatbubble-outline">
-            <View style={{ padding: 14, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               <Pressable onPress={() => conv && router.push(`/chat/${conv.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                 <Avatar name={ct.name} size={38} />
                 <View style={{ flex: 1 }}><T weight="600">{ct.name}</T><T muted size={13}>{ct.type === "business" ? "Business" : "Customer"} · {ct.phone}</T></View>
@@ -155,8 +155,8 @@ export default function RequestWorkspace() {
             </View>
           </Card>
 
-          <Card title="Reseller" icon="storefront-outline" action={!closed ? <Pressable onPress={() => setSheet("assign")}><T color={c.accent} weight="600" size={13.5}>{res ? "Reassign" : "Assign"}</T></Pressable> : undefined}>
-            <View style={{ padding: 14, gap: 8 }}>
+          <Card title="Reseller" icon="storefront-outline" action={!closed ? <Pressable onPress={() => setSheet("assign")}><T color={c.accentStrong} weight="600" size={13.5}>{res ? "Reassign" : "Assign"}</T></Pressable> : undefined}>
+            <View style={{ padding: 16, gap: 12 }}>
               {res ? (
                 <>
                   <Pressable onPress={() => router.push(`/reseller/${res.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -193,7 +193,7 @@ export default function RequestWorkspace() {
           )}
 
           <Card title="Activity log" icon="time-outline">
-            <View style={{ padding: 14, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               {log.map((a) => (
                 <View key={a.id} style={{ flexDirection: "row", gap: 10 }}>
                   <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.accent, marginTop: 5 }} />
@@ -217,7 +217,7 @@ export default function RequestWorkspace() {
           {orders.map((o) => <OrderCard key={o.id} order={o} />)}
           {(r.status === "fulfilment" || delivered) && (
             <Card title="Close request" icon="checkmark-done-outline">
-              <View style={{ padding: 14, gap: 10 }}>
+              <View style={{ padding: 16, gap: 12 }}>
                 {r.status !== "completed"
                   ? <Button title="Mark request completed" icon="checkmark-circle" disabled={!delivered} onPress={() => act("request.setStatus", { id: r.id, status: "completed" }, "Request completed")} />
                   : <T muted>Completed {r.closedAt ? dateTime(r.closedAt) : ""}. History is kept.</T>}
@@ -242,7 +242,7 @@ export default function RequestWorkspace() {
 
 function QuoteCard({ quote: q, hasConversation }: { quote?: Quote; hasConversation: boolean }) {
   const { c } = useTheme();
-  const { db, act } = useTeam();
+  const { db, act, now } = useTeam();
   const [markup, setMarkup] = useState<string | null>(null);
   const [approve, setApprove] = useState(false);
   if (!q) return <Card title="Quote" icon="document-text-outline"><T muted size={13.5} style={{ padding: 14 }}>Waiting for the reseller to submit a quote from their app/portal.</T></Card>;
@@ -251,11 +251,11 @@ function QuoteCard({ quote: q, hasConversation }: { quote?: Quote; hasConversati
   const unit = (p: number) => Math.round(p * (1 + m / 100));
   const cost = rev.items.reduce((s, i) => s + i.qty * i.unitPrice, 0);
   const price = rev.items.reduce((s, i) => s + i.qty * unit(i.unitPrice), 0);
-  const expired = rev.validUntil < Date.now();
+  const expired = rev.validUntil < now;
   const open = q.status === "submitted" || q.status === "sent_to_customer";
   return (
     <Card title={`Quote · rev ${rev.rev}`} icon="document-text-outline" action={<Pill tone={q.status === "approved" ? "green" : q.status === "sent_to_customer" ? "amber" : q.status === "rejected" ? "red" : "violet"} label={q.status.replace(/_/g, " ")} />}>
-      <View style={{ padding: 14, gap: 10 }}>
+      <View style={{ padding: 16, gap: 12 }}>
         {rev.items.map((i, k) => (
           <View key={k} style={{ gap: 2 }}>
             <T weight="500">{i.name} × {i.qty}</T>

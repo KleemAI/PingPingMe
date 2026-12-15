@@ -91,7 +91,7 @@ export class CustomerService {
     });
     if (hidden) tx.onlyUsers(tx.user.id);
     // the agent who owns the chat — or the whole team while nobody does
-    else this.push.notify(tx, await this.push.teamIds(tx, conv.assigneeId), { title: contact.name, body: preview(text, attachments, viewOnce), data: { type: "conv", id: conv.id } });
+    else this.push.notify(tx, await this.push.teamIds(tx, conv.assigneeId ?? contact.privateOwnerId), { title: contact.name, body: preview(text, attachments, viewOnce), data: { type: "conv", id: conv.id } });
     return { id, conv, contact, hidden };
   }
 

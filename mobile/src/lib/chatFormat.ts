@@ -157,6 +157,16 @@ export function wrapSelection(text: string, start: number, end: number, mark: st
     const cursor = Math.max(lastLineStart, end + next.length - text.length);
     return { text: next, cursor };
   }
+  // A collapsed caret formats the current word. In a gap insert paired marks.
+  if (start === end && (mark === "*" || mark === "_" || mark === "~")) {
+    const before = text.slice(0, start).match(/[^\s*_~]+$/u)?.[0] ?? "";
+    const after = text.slice(end).match(/^[^\s*_~]+/u)?.[0] ?? "";
+    start -= before.length;
+    end += after.length;
+  }
+  if (start < end && text.slice(Math.max(0, start - mark.length), start) === mark && text.startsWith(mark, end)) {
+    return { text: text.slice(0, start - mark.length) + text.slice(start, end) + text.slice(end + mark.length), cursor: end - mark.length };
+  }
   const sel = text.slice(start, end);
   const lead = sel.match(/^\s*/)![0];
   const trail = sel.slice(lead.length).match(/\s*$/)![0];

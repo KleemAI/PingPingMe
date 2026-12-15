@@ -70,13 +70,13 @@ export function IncomingCall() {
 
   return (
     <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]" role="alertdialog" aria-label={video ? "Incoming video call" : "Incoming voice call"}>
-      <div className="animate-pop w-full max-w-sm rounded-[26px] border border-[var(--border-strong)] bg-[var(--panel-solid)] p-6 text-center shadow-2xl" style={{ backgroundImage: "var(--sheen)" }}>
+      <div className="animate-pop w-full max-w-sm rounded-3xl border border-[var(--border)] bg-[var(--panel-solid)] p-6 text-center shadow-2xl" style={{ backgroundImage: "var(--sheen)" }}>
         <p className="text-[13px] font-semibold tracking-wide text-[var(--muted)]">{video ? "Incoming video call" : "Incoming voice call"}</p>
         <div className="relative mx-auto my-5 flex h-[104px] w-[104px] items-center justify-center">
           <span className="absolute inset-0 animate-ping rounded-full bg-[var(--accent)]/25" />
           <span className="relative"><Avatar name={name} size={96} group={group} /></span>
         </div>
-        <h2 className="truncate text-[22px] font-bold">{name}</h2>
+        <h2 className="truncate text-2xl font-semibold">{name}</h2>
         <p className="mt-0.5 truncate text-[13.5px] text-[var(--muted)]">{group ? `${who} is calling` : "is calling you"}</p>
 
         {canMedia ? (

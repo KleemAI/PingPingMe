@@ -66,13 +66,13 @@ export class AuthController {
    * and a hidden "website" field that only bots fill in.
    */
   @Public() @Post("signup") @HttpCode(201)
-  async signup(@Body() body: { name?: string; email?: string; password?: string; website?: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async signup(@Body() body: { name?: string; email?: string; password?: string; invite?: string; website?: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     if (body?.website) throw badRequest("Sign-up failed — please try again"); // honeypot: people never see this field
     const ip = clientIp(req);
     await this.limiter.take(`signup-h:${ip}`, LIMITS.signupPerIpHour, "Too many new accounts from your network");
     await this.limiter.take(`signup-d:${ip}`, LIMITS.signupPerIpDay, "Too many new accounts from your network today");
     await this.limiter.take("signup-all", LIMITS.signupGlobalHour, "Sign-ups are busy right now");
-    const result = await this.auth.signup(body?.name, body?.email, body?.password, signInContext(req));
+    const result = await this.auth.signup(body?.name, body?.email, body?.password, signInContext(req), body?.invite);
     // signed in at once — or, with EMAIL_VERIFICATION on, `{ needsVerification, email }` and a code is emailed
     if ("accessToken" in result) setSessionCookie(res, result.accessToken);
     return result;

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { AndroidImportance, AndroidNotificationVisibility, AndroidAudioUsage, AndroidAudioContentType } from "expo-notifications";
+import { useLayoutEffect, useEffect, useRef } from "react";
 import { Alert, AppState, Linking, Platform } from "react-native";
 import { router } from "expo-router";
 import Constants, { ExecutionEnvironment } from "expo-constants";
@@ -82,26 +83,26 @@ function openTap(r: Notifications.NotificationResponse, role?: string) {
 async function setupChannels() {
   if (Platform.OS !== "android") return;
   await Notifications.setNotificationChannelAsync(CHANNEL, {
-    name: "Messages", description: "New chat messages", importance: Notifications.AndroidImportance.HIGH,
-    vibrationPattern: [0, 250, 250, 250], lightColor: "#2f7fe0", lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    name: "Messages", description: "New chat messages", importance: AndroidImportance.HIGH,
+    vibrationPattern: [0, 250, 250, 250], lightColor: "#2f7fe0", lockscreenVisibility: AndroidNotificationVisibility.PRIVATE,
   });
   // new P2P orders on your ads ring loud, like a delivery app
   await Notifications.setNotificationChannelAsync(ORDERS, {
-    name: "New orders", description: "Someone placed an order on your listing", importance: Notifications.AndroidImportance.MAX,
+    name: "New orders", description: "Someone placed an order on your listing", importance: AndroidImportance.MAX,
     sound: "new_order.wav", vibrationPattern: [0, 600, 400, 600], lightColor: "#2f7fe0",
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
+    lockscreenVisibility: AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
   });
   // kept while the server still sends calls_v1
   await Notifications.setNotificationChannelAsync(CALLS, {
-    name: "Incoming calls (short)", description: "Voice and video calls from your chats", importance: Notifications.AndroidImportance.MAX,
+    name: "Incoming calls (short)", description: "Voice and video calls from your chats", importance: AndroidImportance.MAX,
     sound: "new_order.wav", vibrationPattern: [0, 1000, 800, 1000], lightColor: "#16a34a",
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
+    lockscreenVisibility: AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
   });
   await Notifications.setNotificationChannelAsync(CALLS_RING, {
-    name: "Incoming calls", description: "Voice and video calls from your chats", importance: Notifications.AndroidImportance.MAX,
+    name: "Incoming calls", description: "Voice and video calls from your chats", importance: AndroidImportance.MAX,
     sound: "ringtone.wav", vibrationPattern: [0, 1000, 800, 1000, 800, 1000, 800, 1000], lightColor: "#16a34a",
-    audioAttributes: { usage: Notifications.AndroidAudioUsage.NOTIFICATION_RINGTONE, contentType: Notifications.AndroidAudioContentType.SONIFICATION },
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
+    audioAttributes: { usage: AndroidAudioUsage.NOTIFICATION_RINGTONE, contentType: AndroidAudioContentType.SONIFICATION },
+    lockscreenVisibility: AndroidNotificationVisibility.PUBLIC, bypassDnd: false,
   });
 }
 
@@ -128,7 +129,7 @@ export function usePushNotifications() {
   const { token, state, api, server, ready: storeReady } = useStore();
   const role = (state as { me?: { role?: string } } | null)?.me?.role;
   const roleRef = useRef(role);
-  roleRef.current = role;
+  useLayoutEffect(() => { roleRef.current = role; });
   const ready = !!token && !!state;
 
   // register at every launch / sign-in (the server ties the push token to this signed-in device). A failure is logged
@@ -152,6 +153,13 @@ export function usePushNotifications() {
         const res = await api("/api/v1/push/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: push, platform: Platform.OS }) });
         if (!res.ok) throw new Error(`server said ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
         setLastPushToken(push);
+        // Pair a USB test installation with the local push relay without logging the token.
+        if (__DEV__ && Platform.OS === "android" && /^https:\/\/(127\.0\.0\.1|localhost):4443\/?$/.test(server ?? "")) {
+          void import("expo-crypto").then(async crypto => {
+            const digest = await crypto.digestStringAsync(crypto.CryptoDigestAlgorithm.SHA256, push);
+            console.info("Local push fingerprint " + digest);
+          }).catch(() => console.warn("Local push fingerprint unavailable"));
+        }
         done = true;
         tries = 0;
       } catch (e) {
@@ -174,7 +182,7 @@ export function usePushNotifications() {
     const app = AppState.addEventListener("change", (s) => { if (s === "active" && !done) void register(); });
     const rotated = Notifications.addPushTokenListener(() => { done = false; void register(); });
     return () => { cancelled = true; clearTimeout(timer); app.remove(); rotated.remove(); };
-  }, [ready, token, api]);
+  }, [ready, token, api, server]);
 
   // "Decline" on the phone-style call notification answers the server itself, with the app closed: it needs the session
   // (written as soon as the token is known; cleared only on sign-out, not while the store is still loading)

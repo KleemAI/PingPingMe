@@ -1,5 +1,5 @@
 /** Locked to-do lists in the app: the unlocked key lives only in memory (closing the app locks again). See todoLock.ts. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Crypto from "expo-crypto";
 import { useStore } from "./store";
 import { fromB64, setRandom, toB64 } from "./e2eCore";
@@ -35,7 +35,7 @@ export function useTodoLock(taskView: TaskView = "decrypted") {
   );
   // the latest vault, also for callbacks made in an earlier render (e.g. "lock this list" queued before the password existed)
   const vaultRef = useRef(vault);
-  vaultRef.current = vault;
+  useLayoutEffect(() => { vaultRef.current = vault; });
   /**
    * The unlocked key right now (fresh: it may have been unlocked a moment ago). A key that doesn't match the vault is
    * refused; right after creating the password the new vault may not be in the state yet, so then the key is trusted.
@@ -98,7 +98,7 @@ export function useTodoLock(taskView: TaskView = "decrypted") {
 
   // the latest raw to-dos: "lock this list" may run right after unlocking, before this hook renders with the key
   const rawRef = useRef({ tasks: state?.tasks ?? [], lists: state?.taskLists ?? [] });
-  rawRef.current = { tasks: state?.tasks ?? [], lists: state?.taskLists ?? [] };
+  useLayoutEffect(() => { rawRef.current = { tasks: state?.tasks ?? [], lists: state?.taskLists ?? [] }; });
   const lockList = useCallback(async (l: OpenList) => {
     const k = liveKey();
     if (!k) throw new Error("Unlock first");

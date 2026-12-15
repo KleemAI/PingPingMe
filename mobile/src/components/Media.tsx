@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Animated, Image, Platform, Pressable, View, type ImageSourcePropType } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -64,7 +64,7 @@ function PhotoBox({ a, source, downloading }: { a: Attachment; source?: ImageSou
   const reduce = useReduceMotion();
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const { preview } = looks(a); // only a data:image/jpeg stand-in, whoever sent it
-  const fade = useRef(new Animated.Value(preview ? 0 : 1)).current;
+  const [fade] = useState(() => new Animated.Value(preview ? 0 : 1));
   const shown = () => {
     setStatus("ready");
     if (reduce) fade.setValue(1);
@@ -145,17 +145,18 @@ const photoCache = new Map<string, string>();
 function NativePhoto({ a, onLongPress, onPressInstead }: { a: Attachment } & MediaPress) {
   const { uri, headers } = useFileSource(a);
   const { toast } = useStore();
-  const [local, setLocal] = useState<string | null>();
+  const [photo, setPhoto] = useState<{ key: string; retry: number; path: string | null }>();
   const [retry, setRetry] = useState(0);
   const authorization = headers.Authorization;
+  const key = authorization + uri;
+  const local = photo?.key === key && photo.retry === retry ? photo.path : undefined;
   useEffect(() => {
     let live = true;
-    setLocal(undefined);
-    const key = authorization + uri;
+    const setLocal = (path: string | null) => setPhoto({ key, retry, path });
     const cached = photoCache.get(key);
     if (cached && new File(cached).exists) {
-      setLocal(cached);
-      return;
+      void Promise.resolve(cached).then(path => { if (live) setLocal(path); });
+      return () => { live = false; };
     }
     let request = photoDownloads.get(key);
     if (!request) {
@@ -172,7 +173,7 @@ function NativePhoto({ a, onLongPress, onPressInstead }: { a: Attachment } & Med
     }
     request.then(path => { if (live) setLocal(path); }, () => { if (live) setLocal(null); });
     return () => { live = false; };
-  }, [uri, authorization, a.name, retry]);
+  }, [key, uri, authorization, a.name, retry]);
   const open = async () => {
     if (local === undefined) return;
     if (!local || !new File(local).exists) { setRetry(n => n + 1); return; }
@@ -227,7 +228,7 @@ function PlainAttachment({ a, onLongPress, onPressInstead }: { a: Attachment } &
 export type PickedFile = { uri: string; name: string; mimeType?: string; file?: Blob };
 
 /** Mic button: tap to record, tap again to stop and attach (m4a, up to 5 minutes). Hidden in the web preview. */
-export function VoiceRecordButton({ onRecorded, disabled }: { onRecorded: (f: PickedFile) => void; disabled?: boolean }) {
+export function VoiceRecordButton({ onRecorded, disabled, hideIdle }: { hideIdle?: boolean; onRecorded: (f: PickedFile) => void; disabled?: boolean }) {
   const { c } = useTheme();
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const st = useAudioRecorderState(recorder, 250);
@@ -264,9 +265,10 @@ export function VoiceRecordButton({ onRecorded, disabled }: { onRecorded: (f: Pi
       </Pressable>
     );
   }
+  if (hideIdle) return null;
   return (
-    <Pressable onPress={start} disabled={disabled || starting} hitSlop={6} style={{ padding: 9, opacity: disabled ? 0.4 : 1 }} accessibilityLabel="Record a voice note">
-      <Ionicons name="mic-outline" size={21} color={c.muted} />
+    <Pressable accessibilityRole="button" onPress={start} disabled={disabled || starting} hitSlop={6} style={{ width: 46, height: 46, alignItems: "center", justifyContent: "center", borderRadius: 23, backgroundColor: c.primary, opacity: disabled ? 0.4 : 1 }} accessibilityLabel="Record a voice note">
+      <Ionicons name="mic-outline" size={22} color={c.onPrimary} />
     </Pressable>
   );
 }

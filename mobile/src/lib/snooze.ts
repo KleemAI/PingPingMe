@@ -1,12 +1,8 @@
 import { Platform } from "react-native";
-import { requireOptionalNativeModule } from "expo";
+import { TaskManager } from "./optionalTaskManager";
 import { File, Paths } from "expo-file-system";
 import * as Notifications from "expo-notifications";
 import { voiceEnabled, type Voice } from "./reminderVoice";
-
-// app builds made before snooze have no task manager: loading it there would crash, so only when it's there
-const TaskManager: typeof import("expo-task-manager") | null =
-  Platform.OS !== "web" && requireOptionalNativeModule("ExpoTaskManager") ? require("expo-task-manager") : null;
 
 /**
  * The reminder notification can ring again using the same sound after the configured delay.

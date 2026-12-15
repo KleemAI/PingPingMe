@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { useClearUnreadMark } from "@/components/ChatFolders";
+import { postingPrompt } from "@/shared/posting";
+import { confirm } from "@/components/Confirm";
+import { ChatOptionButtons, ChatMenuAction, useClearUnreadMark } from "@/components/ChatFolders";
 import { Pressable, View } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -9,7 +11,7 @@ import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { LARGE_GROUP_TEXT, membersLabel, usePersonalChats } from "@/lib/people";
 import type { Message } from "@/lib/types";
-import { Avatar, Empty, T } from "@/components/ui";
+import { Avatar, Empty, Sheet, T } from "@/components/ui";
 import { HeaderSkeleton, ThreadSkeleton } from "@/components/Skeleton";
 import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEdits } from "@/components/Thread";
 import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
@@ -29,6 +31,7 @@ export default function GroupChatScreen() {
   const headerHeight = useHeaderHeight();
   const { chats, groups, starred, reload } = usePersonalChats();
   const group = groups.find((g) => g.id === id) ?? null;
+  const [menu, setMenu] = useState(false);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const edits = usePendingEdits();
@@ -88,7 +91,7 @@ export default function GroupChatScreen() {
       <Stack.Screen options={{
         headerTitle: () => (
           <Pressable onPress={info} style={{ flexDirection: "row", alignItems: "center", gap: 10, maxWidth: 240 }}>
-            <Avatar name={group.name} size={36} icon={group.announcement ? "megaphone" : "people"} />
+            <Avatar photo={group.photo} name={group.name} size={36} icon={group.announcement ? "megaphone" : "people"} />
             <View style={{ flexShrink: 1 }}>
               <T weight="600" numberOfLines={1}>{group.name}</T>
               {typing ? <T size={12} weight="600" color={c.accent} numberOfLines={1}>{typing}</T> : <T size={12} muted numberOfLines={1}>{e2e.enabled ? "🔒 " : ""}{group.communityName ? `${group.communityName} · ` : ""}{large ? `${membersLabel(group)} · ${LARGE_GROUP_TEXT}` : group.announcement ? membersLabel(group) : group.members.map((m) => (m.id === me?.id ? "You" : m.name.split(" ")[0])).join(", ")}</T>}
@@ -97,14 +100,14 @@ export default function GroupChatScreen() {
         ),
         headerRight: () => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
-            {/* announcement groups: only community admins (who can post there) start calls */}
-            {group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
-            <Pressable onPress={info} hitSlop={10} accessibilityLabel="Group info"><Ionicons name="information-circle-outline" size={25} color={c.text} /></Pressable>
+            {!group.announcement && group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
+            <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Chat options"><Ionicons name="ellipsis-vertical" size={25} color={c.text} /></Pressable>
           </View>
         ),
       }} />
       <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
-        <GroupCallBanner groupId={group.id} />
+        {!group.announcement && <GroupCallBanner groupId={group.id} />}
+        {(group.announcement || group.adminsOnly) && group.canSend && <T size={13} muted style={{textAlign:"center",padding:8}}>Only {group.announcement ? "community admins" : "admins"} can send messages</T>}
         {group.canSend !== false && <DisappearingButton row value={group.disappearSeconds}
           onChange={(v) => act("group.disappearing", { groupId: group.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {large && (
@@ -114,7 +117,7 @@ export default function GroupChatScreen() {
           </View>
         )}
         <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
-          onCallPress={liveCall ? () => joinGroup(liveCall.id) : undefined} />
+          onCallPress={!group.announcement && liveCall ? () => joinGroup(liveCall.id) : undefined} />
         {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         <Composer
           allowViewOnce
@@ -123,7 +126,7 @@ export default function GroupChatScreen() {
           editing={editing}
           onCancelEdit={() => setEditing(null)}
           typing={typingChat}
-          disabled={group.canSend === false ? "Only community admins can send messages" : undefined}
+          disabled={group.canSend === false ? "Only admins can send messages" : undefined}
           encrypt={e2e.enabled}
           modes={[{ id: "group", kind: "customer", label: "Message", hint: large ? LARGE_GROUP_TEXT : e2e.enabled ? `🔒 End-to-end encrypted — only members of ${group.name} can read it` : `Everyone in ${group.name} sees this` }]}
           onSend={async (_m, text, attachments, opts) => {
@@ -155,6 +158,14 @@ export default function GroupChatScreen() {
           }}
         />
       </ScreenKeyboardAvoidingView>
+      <Sheet open={menu} onClose={() => setMenu(false)} title={group.name}>
+        <ChatMenuAction icon="information-circle-outline" title="Group info" onPress={() => {setMenu(false); info();}} />
+        {group.admin && !group.announcement && <Pressable accessibilityRole="switch" accessibilityState={{checked:!!group.adminsOnly}} onPress={async () => {setMenu(false); if (!await confirm(postingPrompt(group))) return; void act("group.posting", {groupId:group.id, adminsOnly:!group.adminsOnly}, "Posting permissions updated").then(reload).catch(() => {});}} style={{flexDirection:"row",alignItems:"center",gap:12,minHeight:52}}>
+          <T style={{flex:1}}>Only admins can send messages</T>
+          <Ionicons name={group.adminsOnly ? "toggle" : "toggle-outline"} size={32} color={group.adminsOnly ? c.accent : c.muted} />
+        </Pressable>}
+        <ChatOptionButtons onClose={() => setMenu(false)} chat={{kind:"group", id:group.id}} />
+      </Sheet>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
     </View>
   );

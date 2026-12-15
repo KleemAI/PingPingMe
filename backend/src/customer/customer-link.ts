@@ -1,4 +1,4 @@
-import { ILike, Not, type EntityManager } from "typeorm";
+import { ILike, IsNull, Not, type EntityManager } from "typeorm";
 import { notFound } from "../common/errors";
 import { newId } from "../common/util";
 import { ContactEntity, ConversationEntity, UserEntity } from "../database/entities";
@@ -11,7 +11,7 @@ async function knownContact(em: EntityManager, user: UserEntity, contact: Contac
   if (!user.email) return null;
   if (contact && (!contact.phoneDigits.startsWith("web:") || (await em.count(ConversationEntity, { where: { contactId: contact.id } })))) return null;
   const known = await em.findOne(ContactEntity, {
-    where: { email: ILike(user.email.replace(/[\\%_]/g, "\\$&")), type: "customer", ...(contact ? { id: Not(contact.id) } : {}) },
+    where: { privateOwnerId: IsNull(), email: ILike(user.email.replace(/[\\%_]/g, "\\$&")), type: "customer", ...(contact ? { id: Not(contact.id) } : {}) },
     order: { createdAt: "ASC" },
   });
   if (!known || (await em.count(UserEntity, { where: { contactId: known.id, id: Not(user.id) } }))) return null;

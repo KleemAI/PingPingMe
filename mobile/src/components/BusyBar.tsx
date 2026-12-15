@@ -19,7 +19,7 @@ const wordsFor = (ms: number) => WORDS.reduce((w, [at, text]) => (ms >= at ? tex
 
 /** One of the three bouncing dots. */
 function Dot({ color, delay }: { color: string; delay: number }) {
-  const v = useRef(new Animated.Value(0)).current;
+  const [v] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const loop = Animated.loop(Animated.sequence([
       Animated.delay(delay),
@@ -53,8 +53,8 @@ export function BusyBar() {
   const [stage, setStage] = useState<0 | 1 | 2>(0); // 0 hidden · 1 bar · 2 bar + pill
   const [words, setWords] = useState(WORDS[0][1]);
   const started = useRef(0);
-  const slide = useRef(new Animated.Value(0)).current;
-  const drop = useRef(new Animated.Value(0)).current;
+  const [slide] = useState(() => new Animated.Value(0));
+  const [drop] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     let barTimer: ReturnType<typeof setTimeout> | undefined;

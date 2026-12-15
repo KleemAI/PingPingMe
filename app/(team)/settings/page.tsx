@@ -19,13 +19,14 @@ export default function SettingsPage() {
   return (
     <div className="pb-10">
       <PageHeader title="Team & settings" subtitle={isAdmin ? "Manage agents, roles, channels, notifications, profile and operating rules." : "Only admins can change settings. Saved replies are shared by the team."} />
-      <div className="px-4 pb-4 md:px-6">
+      <div className="grid min-w-0 max-w-7xl grid-cols-1 gap-5 px-4 md:px-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-5 lg:self-start lg:[&>div]:flex-col lg:[&_button]:min-h-11">
         <Tabs value={tab} onChange={setTab} tabs={[
           { id: "team", label: "Team & roles" }, { id: "channels", label: "Channels" }, { id: "notifications", label: "Notifications" },
           { id: "profile", label: "Business profile" }, { id: "rules", label: "Operating rules" }, { id: "replies", label: "Saved replies" }, { id: "blocked", label: "Blocked customers" }, { id: "audit", label: "Audit log" },
         ]} />
-      </div>
-      <div className="max-w-4xl px-4 md:px-6">
+      </nav>
+      <div className="min-w-0 max-w-4xl">
         {!isAdmin && tab !== "replies" && tab !== "blocked" && <p className="mb-3 flex items-center gap-2 rounded-[14px] bg-[var(--panel-2)] px-3 py-2 text-[13px] text-[var(--muted)]"><Lock size={14} /> View only — ask an admin to make changes.</p>}
         {tab === "team" && <TeamTab />}
         {tab === "channels" && <Channels />}
@@ -35,6 +36,7 @@ export default function SettingsPage() {
         {tab === "replies" && <Replies />}
         {tab === "blocked" && <BlockedContacts />}
         {tab === "audit" && <Audit />}
+      </div>
       </div>
     </div>
   );
@@ -263,7 +265,7 @@ function Audit() {
     <Card title={<span className="flex items-center gap-2"><History size={15} /> Sensitive changes</span>}>
       <ul className="divide-y divide-[var(--border)]">
         {items.length === 0 && <li className="px-4 py-6 text-center text-[13px] text-[var(--muted)]">Nothing logged yet.</li>}
-        {items.map((a) => <li key={a.id} className="px-4 py-2.5 text-[13px]">{a.text}<span className="block text-[11.5px] text-[var(--muted)]">{db.users.find((u) => u.id === a.actorId)?.name} · {a.entity} · {dateTime(a.at)}</span></li>)}
+        {items.map((a) => <li key={a.id} className="px-4 py-2.5 text-[13px]">{a.text}<span className="block text-xs text-[var(--muted)]">{db.users.find((u) => u.id === a.actorId)?.name} · {a.entity} · {dateTime(a.at)}</span></li>)}
       </ul>
     </Card>
   );

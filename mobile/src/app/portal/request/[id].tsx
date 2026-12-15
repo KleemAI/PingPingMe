@@ -69,7 +69,7 @@ export default function PortalRequest() {
             <T size={20} weight="700">{r.title}</T>
           </View>
           <Card title="Requirement" icon="document-text-outline">
-            <View style={{ padding: 14, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               <T size={14.5}>{r.requirement}</T>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                 <Pill tone="violet" icon="pricetag" label={r.category} /><Pill tone="blue" icon="location" label={ct?.city ?? r.area} />
@@ -81,7 +81,7 @@ export default function PortalRequest() {
 
           {canRespond && (
             <Card>
-              <View style={{ padding: 14, gap: 10, backgroundColor: "rgba(2,132,199,0.08)" }}>
+              <View style={{ padding: 16, gap: 12, backgroundColor: "rgba(2,132,199,0.08)" }}>
                 <T weight="600">Can you take this request?</T>
                 {r.responseDueAt && <T size={13} color={r.responseDueAt < now ? c.danger : c.muted}>{r.responseDueAt < now ? `Response was due ${relative(r.responseDueAt, now)}` : `Please respond ${relative(r.responseDueAt, now)}`}</T>}
                 <Button color={c.reseller} icon="checkmark" title="Accept" onPress={() => act("portal.respond", { requestId: r.id, response: "accepted" }, "Accepted — now send your quote")} />
@@ -130,7 +130,7 @@ function QuoteForm({ requestId, title, qty, last }: { requestId: string; title: 
   const upd = (k: number, p: Partial<(typeof items)[number]>) => setItems(items.map((x, i) => (i === k ? { ...x, ...p } : x)));
   return (
     <Card title={last ? "Send a revised quote" : "Send your quote"} icon="create-outline">
-      <View style={{ padding: 14, gap: 10 }}>
+      <View style={{ padding: 16, gap: 12 }}>
         {items.map((it, k) => (
           <View key={k} style={{ gap: 6, paddingBottom: 8, borderBottomWidth: 1, borderColor: c.border }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -167,7 +167,7 @@ function Fulfil({ o }: { o: ResellerState["orders"][number] }) {
   const next = o.status === "confirmed" ? { to: "in_progress", label: "Start — mark in progress" } : o.status === "in_progress" ? { to: "dispatched", label: "Mark dispatched" } : null;
   return (
     <Card title={`Order ${o.ref}`} icon="cube-outline" action={<StatusPill meta={ORDER_STATUS[o.status]} />}>
-      <View style={{ padding: 14, gap: 8 }}>
+      <View style={{ padding: 16, gap: 12 }}>
         {o.status === "awaiting_approval" && <T muted size={13}>Waiting for the customer to approve — don&apos;t start yet.</T>}
         <View style={{ gap: 4, borderLeftWidth: 2, borderColor: c.borderStrong, paddingLeft: 10 }}>
           {o.history.map((h, i) => <T key={i} size={13}><T weight="600" size={13}>{ORDER_STATUS[h.status].label}</T> · {dateTime(h.at)}{h.note ? ` · ${h.note}` : ""}</T>)}

@@ -29,6 +29,7 @@ export type Company = {
 };
 
 export type Contact = {
+  invitationPending?: boolean;
   id: string;
   name: string;
   phone: string;
@@ -355,7 +356,7 @@ export type Broadcast = { id: string; title: string; message?: string; dueAt: nu
  */
 export type ChatKind = "pm" | "group" | "conv";
 export type ChatFolder = { id: string; name: string };
-export type ChatPref = { kind: ChatKind; id: string; pinnedAt?: number; folders?: string[]; unread?: boolean };
+export type ChatPref = { deletedAt?: number; clearedAt?: number; kind: ChatKind; id: string; pinnedAt?: number; folders?: string[]; unread?: boolean };
 export type ChatPrefs = { folders: ChatFolder[]; chats: ChatPref[] };
 
 export type TeamState = {
@@ -450,7 +451,7 @@ export type AppState = TeamState | ResellerState | CustomerState;
 export type LinkedDevice = { id: string; name: string; kind: "web" | "mobile" | "api"; ip: string; createdAt: number; lastSeenAt: number; current: boolean };
 
 /** Someone available for personal chat. `hint` displays their @username. */
-export type Person = { id: string; name: string; role: "customer" | "team" | "reseller"; username?: string; hint?: string; blocked?: boolean /* search: you blocked them */ };
+export type Person = { photo?: string; id: string; name: string; role: "customer" | "team" | "reseller"; username?: string; hint?: string; blocked?: boolean /* search: you blocked them */ };
 export type E2EEnvelope = { v: 1; from: string; fromKey: string; nonce: string; ct: string; keys: Record<string, string> };
 export type PersonalMessage = {
   id: string; chatId: string; authorId: string; text: string; attachments: Attachment[]; createdAt: number;
@@ -497,9 +498,11 @@ export type GroupMessage = {
   call?: CallLog; // a group call ended (system row)
 };
 export type GroupChat = {
+  photo?: string;
   id: string; name: string; members: GroupMember[]; admin: boolean; lastMessageAt: number; unread: number; disappearSeconds?: number; messages: GroupMessage[];
   communityId?: string; communityName?: string; announcement?: boolean; // announcement group of a community
-  canSend: boolean; // false in an announcement group unless you're a community admin
+  adminsOnly?: boolean;
+  canSend: boolean;
   /**
    * memberCount = the real number of members. Groups of up to E2E_GROUP_LIMIT (1,000) list every member in `members` and are
    * end-to-end encrypted; above that the group is `large`: `members` is only a page (admins + the first 200), messages are

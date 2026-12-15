@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { env } from "../config/env";
 
-type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string; html?: string }): Promise<unknown> };
+type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string; html?: string }): Promise<{accepted: unknown[]}> };
 
 /**
  * Sends email over SMTP (works with Resend, Brevo, Gmail, Zoho… — see backend/.env.example).
@@ -29,8 +29,8 @@ export class Mailer {
       return false;
     }
     try {
-      await (await this.getTransport()).sendMail({ from: env.smtp.from, to, subject, text, html });
-      return true;
+      const receipt = await (await this.getTransport()).sendMail({ from: env.smtp.from, to, subject, text, html });
+      return receipt.accepted.length > 0;
     } catch (e) {
       this.log.error(`Could not send "${subject}" to ${to}: ${(e as Error).message}`);
       return false;

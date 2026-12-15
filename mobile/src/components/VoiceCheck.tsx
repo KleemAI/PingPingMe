@@ -81,7 +81,11 @@ export function VoiceCheck({ bare = false }: { bare?: boolean }) {
     setLines(out);
   }, []);
 
-  useEffect(() => { refresh().catch(() => {}); }, [refresh]);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => { if (active) return refresh().catch(() => {}); });
+    return () => { active = false; };
+  }, [refresh]);
 
   const choose = (v: boolean) => {
     // (VoiceSwitch saved it; the reminders sync picks it up and reschedules everything spoken or plain)

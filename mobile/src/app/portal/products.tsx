@@ -24,7 +24,7 @@ export default function PortalProducts() {
       {rs.products.map((p) => (
         <Card key={p.id}>
           <View style={{ flexDirection: "row", gap: 12, padding: 12 }}>
-            <View style={{ width: 56, height: 56, borderRadius: 10, backgroundColor: c.card2, overflow: "hidden" }}>
+            <View style={{ width: 56, minHeight: 56, borderRadius: 14, backgroundColor: c.card2, overflow: "hidden" }}>
               {p.image && <Image source={img(p.image.id)} style={{ width: 56, height: 56 }} />}
             </View>
             <View style={{ flex: 1, gap: 3 }}>

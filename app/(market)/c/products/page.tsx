@@ -25,8 +25,8 @@ export default function Products() {
     <div className="mx-auto max-w-6xl space-y-4 px-4 py-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight">Products &amp; services</h1>
-          <p className="text-[13.5px] text-[var(--muted)]">Ask for a price on anything — our team replies with a quote in your chat.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Products &amp; services</h1>
+          <p className="text-sm text-[var(--muted)]">Ask for a price on anything — our team replies with a quote in your chat.</p>
         </div>
         <Button variant="outline" onClick={() => setAsk("general")}>Can&apos;t find it? Ask us</Button>
       </div>
@@ -44,10 +44,10 @@ export default function Products() {
         </div>
       </div>
 
-      {list.length === 0 && <div className="glass rounded-[20px]"><Empty icon={ShoppingBag} title="Nothing here yet" text="Tell us what you need and we'll find it for you." /></div>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {list.length === 0 && <div className="glass rounded-2xl"><Empty icon={ShoppingBag} title="Nothing here yet" text="Tell us what you need and we'll find it for you." /></div>}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {list.map((p) => (
-          <article key={p.id} className="glass flex flex-col gap-3 rounded-[20px] p-3 transition hover:-translate-y-0.5">
+          <article key={p.id} className="glass flex min-w-0 flex-col gap-4 rounded-2xl p-4 transition hover:border-[var(--accent-strong)]">
             <div className="glass-tile flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[16px]">
               {p.image
                 // eslint-disable-next-line @next/next/no-img-element
@@ -59,11 +59,11 @@ export default function Products() {
                 <Pill tone={p.kind === "service" ? "violet" : "blue"}>{p.kind === "service" ? "Service" : "Product"}</Pill>
                 <span className="text-[12px] text-[var(--muted)]">{p.category}</span>
               </div>
-              <h2 className="text-[15.5px] font-semibold">{p.name}</h2>
+              <h2 className="text-lg font-semibold">{p.name}</h2>
               {p.description && <p className="line-clamp-3 text-[13px] text-[var(--muted)]">{p.description}</p>}
-              <div className="mt-auto flex items-center justify-between gap-2 pt-2">
-                <span className="text-[18px] font-bold tracking-tight">{p.price ? <>{rupees(p.price)} <span className="text-[12px] font-normal text-[var(--muted)]">/ {p.unit}</span></> : <span className="text-[13.5px] font-medium text-[var(--muted)]">Price on request</span>}</span>
-                <button type="button" onClick={() => setAsk(p)} className="glass-pill flex min-h-10 shrink-0 items-center justify-center rounded-full px-5 text-[14px] font-semibold transition hover:brightness-110">{p.price ? "Get a quote" : "Ask for price"}</button>
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+                <span className="text-lg font-semibold tracking-tight">{p.price ? <>{rupees(p.price)} <span className="text-[12px] font-normal text-[var(--muted)]">/ {p.unit}</span></> : <span className="text-sm font-medium text-[var(--muted)]">Price on request</span>}</span>
+                <button type="button" onClick={() => setAsk(p)} className="flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] px-4 text-[var(--on-primary)] text-[14px] font-semibold transition hover:brightness-110">{p.price ? "Get a quote" : "Ask for price"}</button>
               </div>
             </div>
           </article>

@@ -86,13 +86,14 @@ export function ListingImage({ ad, size, radius = 16 }: { ad: P2PAd; size: numbe
   const g = useGlass();
   const { server, token } = useStore();
   const id = ad.image?.id;
-  const [uri, setUri] = useState<string | null>(null);
+  const [image, setImage] = useState<{ key: string; uri: string | null }>();
+  const key = JSON.stringify([id, server, token]);
+  const uri = image?.key === key ? image.uri : null;
   useEffect(() => {
     let live = true;
-    setUri(null);
-    if (id) fileUri(id, server, token).then((u) => { if (live) setUri(u); });
+    if (id) fileUri(id, server, token).then((u) => { if (live) setImage({ key, uri: u }); });
     return () => { live = false; };
-  }, [id, server, token]);
+  }, [key, id, server, token]);
   return (
     <View style={{ width: size, height: size, borderRadius: radius, overflow: "hidden", backgroundImage: g.tile, borderWidth: 1, borderColor: g.border, alignItems: "center", justifyContent: "center" }}>
       {uri
@@ -132,7 +133,7 @@ function SellerLine({ m, category }: { m?: Merchant; category?: string }) {
     <Pressable onPress={() => router.push({ pathname: "/p2p/merchant/[id]", params: { id: m.id } })} hitSlop={4} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: g.field, borderWidth: 1, borderColor: g.border, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name={categoryIcon(category)} size={18} color={g.text} />
-        {m.verified && <View style={{ position: "absolute", right: -3, bottom: -3, backgroundColor: g.screen, borderRadius: 9 }}><Ionicons name="checkmark-circle" size={16} color={c.text} accessibilityLabel="Verified" /></View>}
+        {m.verified && <View style={{ position: "absolute", right: -3, bottom: -3, backgroundColor: g.screen, borderRadius: 9 }}><Ionicons name="checkmark-circle" size={16} color={c.accentStrong} accessibilityLabel="Verified" /></View>}
       </View>
       <Text numberOfLines={2} style={{ flex: 1, minWidth: 0, color: g.text, fontSize: 14.5 }}>{handle(m)}</Text>
       <Ionicons name="chevron-forward" size={18} color={g.muted} />
@@ -154,18 +155,19 @@ export function InstantBadge() {
 
 export function ListingCard({ ad, m }: { ad: P2PAd; m?: Merchant }) {
   const g = useGlass();
-  const isNew = Date.now() - ad.createdAt < 7 * 86_400_000;
+  const { now } = useStore();
+  const isNew = now - ad.createdAt < 7 * 86_400_000;
   const open = () => router.push({ pathname: "/p2p/trade/[id]", params: { id: ad.id } });
   const label = ad.featured ? "FEATURED:" : (ad.category ?? "Product").toUpperCase();
   return (
-    <GlassCard onPress={open} style={{ padding: 12, gap: 8 }}>
+    <GlassCard onPress={open} radius={16} style={{ padding: 16, gap: 12 }}>
       <View style={{ flexDirection: "row", gap: 14 }}>
         <ListingImage ad={ad} size={108} />
         <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
           <View style={{ gap: 1 }}>
-            <Text style={{ color: g.muted, fontSize: 12, fontWeight: "700", letterSpacing: 0.8 }}>{label}</Text>
+            <Text style={{ color: g.muted, fontSize: 12, fontWeight: "600", letterSpacing: 0.4 }}>{label}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Text numberOfLines={2} style={{ color: g.text, fontSize: 18, fontWeight: "700", flexShrink: 1 }}>{ad.product}</Text>
+              <Text numberOfLines={2} style={{ color: g.text, fontSize: 18, fontWeight: "600", flexShrink: 1 }}>{ad.product}</Text>
               {isNew && <View style={{ backgroundColor: g.field, borderWidth: 1, borderColor: g.border, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 }}><Text style={{ color: g.text, fontSize: 11.5, fontWeight: "600" }}>New</Text></View>}
               {ad.autoDelivery && <InstantBadge />}
             </View>
@@ -175,8 +177,8 @@ export function ListingCard({ ad, m }: { ad: P2PAd; m?: Merchant }) {
           <DeliveryLine m={m} size={12.5} />
         </View>
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 4 }}>
-        <Text style={{ color: g.text, fontSize: 24, fontWeight: "700" }}>{inr(fromPrice(ad))}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", borderTopWidth: 1, borderColor: g.divider, paddingTop: 12 }}>
+        <Text style={{ color: g.text, fontSize: 22, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{inr(fromPrice(ad))}</Text>
         {!!ad.unit && <Text style={{ color: g.muted, fontSize: 14.5 }}>{ad.unit}</Text>}
         <View style={{ flex: 1 }} />
         <GlassPill label="View" onPress={open} />

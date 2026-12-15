@@ -1,5 +1,7 @@
 "use client";
 
+import ThemePicker from "@/components/layout/ThemePicker";
+
 import { useEffect, useRef, useState } from "react";
 import { MessagesSquare, Loader2, Moon, Sun, Eye, EyeOff, ChevronLeft, MailCheck } from "lucide-react";
 import { inputCls } from "@/components/ui";
@@ -25,13 +27,24 @@ type Body = { error?: string; role?: string; user?: { name: string; username?: s
 
 export default function Login() {
   const [step, setStep] = useState<Step>("email");
+  const invitation = useRef<{invite:string;email:string} | null>(null);
+  useEffect(() => {
+    const data = new URLSearchParams(location.hash.slice(1));
+    const invite = data.get("invite"), address = data.get("email");
+    if (invite && address) {
+      invitation.current = {invite, email:address};
+      history.replaceState(null, "", location.pathname + location.search);
+      setEmail(address);
+      setStep("signup");
+    }
+  }, []);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [dark, setDark] = useState(false);
+
   const nextField = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState("");
   const [sent, setSent] = useState<{ at: number; retryIn: number; devCode?: string } | null>(null);
@@ -43,14 +56,8 @@ export default function Login() {
     return () => clearInterval(t);
   }, [step]);
   const askCode = (d: Body) => { setSent({ at: Date.now(), retryIn: d.retryIn ?? 60_000, devCode: d.devCode }); setCode(""); setPassword(""); setNote(""); setStep("code"); };
-  useEffect(() => setDark(document.documentElement.classList.contains("dark")), []);
   useEffect(() => { nextField.current?.focus(); }, [step]);
-  const toggleDark = () => {
-    const d = !dark;
-    setDark(d);
-    document.documentElement.classList.toggle("dark", d);
-    try { localStorage.setItem("bm-dark", d ? "1" : "0"); } catch {}
-  };
+
 
   /** POST helper: returns [ok, status, body]; network trouble becomes a readable error. */
   const call = async (path: string, body: unknown): Promise<[boolean, number, Body]> => {
@@ -105,7 +112,7 @@ export default function Login() {
     if (n.length < 2 || !NAME_RE.test(n)) return setErr("Name can only contain letters and spaces");
     if (password.length < PASSWORD_MIN) return setErr(`Password must be at least ${PASSWORD_MIN} characters`);
     setBusy(true); setErr("");
-    const [ok, status, data] = await call("/api/auth/signup", { name: n, email, password });
+    const [ok, status, data] = await call("/api/auth/signup", { name: n, email, password, invite: invitation.current?.email === email ? invitation.current.invite : undefined });
     setBusy(false);
     if (status === 409) { setStep("password"); setPassword(""); return setErr("This email already has an account — enter your password."); }
     if (!ok) return setErr(data.error ?? "Sign-up failed");
@@ -150,15 +157,13 @@ export default function Login() {
   );
 
   return (
-    <main className="relative flex min-h-dvh items-center justify-center p-4">
-      <button onClick={toggleDark} title={dark ? "Light mode" : "Dark mode"} className="glass-pill absolute top-4 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full transition hover:brightness-110">
-        {dark ? <Sun size={19} /> : <Moon size={19} />}
-      </button>
-      <div className="glass relative w-full max-w-md rounded-[26px] p-7">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent)] text-white shadow-[var(--pill-glow)]"><MessagesSquare size={22} /></span>
+    <main className="relative flex min-h-dvh items-center justify-center px-4 py-20">
+      <div className="absolute top-4 right-4 z-10"><ThemePicker expanded /></div>
+      <div className="glass relative w-full max-w-[440px] rounded-3xl p-6 sm:p-9">
+        <div className="mb-7 flex items-center gap-3">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)] text-white shadow-[var(--pill-glow)]"><MessagesSquare size={24} /></span>
           <div>
-            <h1 className="text-xl font-bold">Business Messaging</h1>
+            <h1 className="mb-0.5 text-xl font-semibold tracking-tight">pingpingme</h1>
             <p className="text-sm text-[var(--muted)]">{step === "signup" ? "Create your account" : step === "username" ? "One last step" : step === "code" ? "Confirm your email" : "Sign in or create an account"}</p>
           </div>
         </div>
@@ -188,7 +193,7 @@ export default function Login() {
 
         {step === "password" && (
           <form onSubmit={login} className="space-y-3" noValidate>
-            <p className="text-[13.5px] text-[var(--muted)]">Welcome back — enter your password.</p>
+            <p className="text-sm text-[var(--muted)]">Welcome back — enter your password.</p>
             {pwField("current-password", "Password")}
             {err && <p role="alert" className="text-sm text-[var(--danger)]">{err}</p>}
             {submitBtn("Sign in")}
@@ -197,7 +202,7 @@ export default function Login() {
 
         {step === "code" && (
           <form onSubmit={confirm} className="space-y-3" noValidate>
-            <div className="flex items-start gap-3 rounded-[14px] bg-[var(--accent-soft)] p-3 text-[13.5px]">
+            <div className="flex items-start gap-3 rounded-[14px] bg-[var(--accent-soft)] p-3 text-sm">
               <MailCheck size={20} className="mt-0.5 shrink-0 text-[var(--accent-strong)]" />
               <span>We sent a <b>6-digit code</b> to your email. Enter it here to finish. It works for 15 minutes — check spam if you can&apos;t find it.</span>
             </div>

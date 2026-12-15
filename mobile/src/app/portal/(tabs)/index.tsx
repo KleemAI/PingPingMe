@@ -3,7 +3,7 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useReseller } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import type { Request } from "@/lib/types";
 import { PRIORITY, REQ_STATUS, relative } from "@/lib/format";
 import { Chips, Empty, Pill, StatusPill, T } from "@/components/ui";
@@ -21,7 +21,7 @@ export default function PortalRequests() {
   const list = rs.requests.filter((r) => match(r, f)).sort((a, b) => b.updatedAt - a.updatedAt);
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
       <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>
         <T size={18} weight="700">Hello, {rs.me.name.split(" ")[0]} 👋</T>
         <T muted size={13}>Requests our team assigned to {rs.reseller.name}.</T>
@@ -36,7 +36,7 @@ export default function PortalRequests() {
           const od = r.resellerResponse === "pending" && !!r.responseDueAt && r.responseDueAt < now;
           const q = rs.quotes.find((x) => x.requestId === r.id && x.status !== "superseded");
           return (
-            <Pressable onPress={() => router.push(`/portal/request/${r.id}`)} style={({ pressed }) => ({ padding: 14, gap: 5, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card })}>
+            <Pressable onPress={() => router.push(`/portal/request/${r.id}`)} style={({ pressed }) => ({ padding: 16, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.accentSoft : c.card })}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <T size={12} muted>{r.ref}</T>
                 {r.priority !== "normal" && <StatusPill meta={PRIORITY[r.priority]} />}

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HelpCircle, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui";
+
 
 export type ConfirmOptions = {
   title: string;
@@ -32,35 +32,33 @@ export function ConfirmHost() {
   useEffect(() => { show = setOpen; return () => { show = null; }; }, []);
   const done = (ok: boolean) => { open?.resolve(ok); setOpen(null); };
 
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { open.resolve(false); setOpen(null); }
-      if (e.key === "Enter") { e.preventDefault(); open.resolve(true); setOpen(null); }
-    };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
+    const node = dialog.current;
+    if (!node || !open) return;
+    node.showModal();
+    return () => node.close();
   }, [open]);
-
   if (!open) return null;
   const Icon = open.danger ? Trash2 : HelpCircle;
   const tone = open.danger ? "var(--danger)" : "var(--accent)";
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]" onMouseDown={(e) => e.target === e.currentTarget && done(false)}>
-      <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"
-        className="animate-pop w-full max-w-sm rounded-[26px] border border-[var(--border-strong)] bg-[var(--panel-solid)] px-6 pb-5 pt-6 text-center shadow-2xl"
-        style={{ backgroundImage: "var(--sheen)" }}>
+    <dialog ref={dialog} aria-labelledby="confirm-title" aria-describedby={open.message ? "confirm-description" : undefined}
+      role="alertdialog" onCancel={e=>{e.preventDefault(); done(false);}}
+      onClick={e=>{if(e.target===e.currentTarget) done(false);}}
+      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm overflow-auto rounded-3xl border border-[var(--border-strong)] bg-[var(--panel-solid)] p-0 text-inherit shadow-2xl backdrop:bg-black/55 backdrop:backdrop-blur-sm">
+      <div className="px-5 pb-5 pt-6 text-center" style={{backgroundImage:"var(--sheen)"}}>
         <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full border"
-          style={{ color: tone, borderColor: `color-mix(in srgb, ${tone} 35%, transparent)`, background: `color-mix(in srgb, ${tone} 12%, transparent)`, boxShadow: `0 0 18px color-mix(in srgb, ${tone} 25%, transparent)` }}>
+          style={{ color: tone, borderColor: `color-mix(in srgb, ${tone} 35%, transparent)`, background: `color-mix(in srgb, ${tone} 12%, transparent)` }}>
           <Icon size={26} />
         </span>
-        <h2 id="confirm-title" className="text-[18px] font-bold">{open.title}</h2>
-        {open.message && <p className="mt-1.5 text-[14px] leading-relaxed text-[var(--muted)]">{open.message}</p>}
+        <h2 id="confirm-title" className="text-lg font-semibold">{open.title}</h2>
+        {open.message && <p id="confirm-description" className="mt-1.5 break-words text-[14px] leading-relaxed text-[var(--muted)]">{open.message}</p>}
         <div className="mt-5 flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => done(false)}>{open.cancel ?? "Cancel"}</Button>
-          <Button variant={open.danger ? "danger" : "primary"} className="flex-1" autoFocus onClick={() => done(true)}>{open.ok ?? "OK"}</Button>
+          <button className="min-h-12 flex-1 rounded-2xl border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2 text-sm font-semibold hover:brightness-95" onClick={() => done(false)}>{open.cancel ?? "Cancel"}</button>
+          <button className={"min-h-12 flex-1 rounded-2xl px-3 py-2 text-sm font-semibold hover:brightness-95 " + (open.danger ? "border border-[var(--danger)] text-[var(--danger)]" : "bg-[var(--primary)] text-[var(--on-primary)]")} onClick={() => done(true)}>{open.ok ?? "OK"}</button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

@@ -1,0 +1,33 @@
+// Match locally generated native projects to the Expo version without editing generated files.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin("com.android.application") {
+        if (project.path == ":app" && project.rootProject.file("../app.json").exists()) {
+            project.androidComponents.finalizeDsl { dsl ->
+                def config = new groovy.json.JsonSlurper().parse(project.rootProject.file("../app.json")).expo
+                dsl.defaultConfig.versionCode = config.android.versionCode
+                dsl.defaultConfig.versionName = config.version
+                if (System.getProperty("os.name").startsWith("Windows")) {
+                    def args = dsl.defaultConfig.externalNativeBuild.cmake.arguments
+                    args.removeAll { it.startsWith("-DCMAKE_OBJECT_PATH_MAX=") }
+                    args.add("-DCMAKE_OBJECT_PATH_MAX=250")
+                    dsl.externalNativeBuild.cmake.buildStagingDirectory = project.rootProject.file("../.expo/a")
+                }
+            }
+        }
+    }
+}
+
+// Keep Ninja object paths below the Windows directory length limit.
+gradle.beforeProject { project ->
+    if (System.getProperty("os.name").startsWith("Windows") &&
+        project.name == "react-native-reanimated") {
+        project.pluginManager.withPlugin("com.android.library") {
+            project.androidComponents.finalizeDsl { dsl ->
+                def args = dsl.defaultConfig.externalNativeBuild.cmake.arguments
+                args.removeAll { it.startsWith("-DCMAKE_OBJECT_PATH_MAX=") }
+                args.add("-DCMAKE_OBJECT_PATH_MAX=240")
+                dsl.externalNativeBuild.cmake.buildStagingDirectory = project.rootProject.file("../.expo/cxx/r")
+            }
+        }
+    }
+}

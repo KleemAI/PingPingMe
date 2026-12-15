@@ -4,6 +4,7 @@
  * The LiveKit side of a call in the browser. Loaded only through next/dynamic with ssr:false (CallScreen.tsx), so
  * livekit-client and navigator.mediaDevices are never touched on the server or during next build.
  */
+import { webSignal } from "../../mobile/src/shared/localCalls";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, Settings2, SwitchCamera, Video, VideoOff, Volume2,
@@ -131,7 +132,7 @@ export default function CallRoom(props: CallRoomProps) {
 
     (async () => {
       try {
-        await r.connect(current.join.url, tok);
+        await r.connect(webSignal(current.join.url, window.location.origin, process.env.NODE_ENV === "development"), tok);
       } catch {
         if (!disposed) void dropped(tok);
         return;
@@ -292,7 +293,7 @@ export default function CallRoom(props: CallRoomProps) {
 
   const btn = (icon: React.ReactNode, label: string, onClick: () => void, on = false) => (
     <button onClick={onClick} aria-label={label} title={label}
-      className={`flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${on ? "bg-[#f4f6f8] text-[#0b0d10]" : "bg-white/15 text-white hover:bg-white/25"}`}>{icon}</button>
+      className={`flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${on ? "bg-[#F1F5F9] text-[#0E1621]" : "bg-white/15 text-white hover:bg-white/25"}`}>{icon}</button>
   );
 
   return (
@@ -314,7 +315,7 @@ export default function CallRoom(props: CallRoomProps) {
         <div className="absolute top-24 left-1/2 z-30 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col items-center gap-2">
           {!canPlay && room && (
             <button onClick={() => { room.startAudio().then(() => setCanPlay(room.canPlaybackAudio)).catch(() => {}); }}
-              className="flex items-center gap-2 rounded-full bg-[#2f7fe0] px-4 py-2 text-[14px] font-semibold text-white shadow-lg hover:brightness-110">
+              className="flex items-center gap-2 rounded-full bg-[#1769D2] px-4 py-2 text-[14px] font-semibold text-white shadow-lg hover:brightness-110">
               <Volume2 size={17} /> Click to enable audio
             </button>
           )}
@@ -323,8 +324,8 @@ export default function CallRoom(props: CallRoomProps) {
       )}
 
       {/* controls */}
-      <div className="absolute right-0 bottom-0 left-0 z-20 flex flex-col items-center gap-2 bg-gradient-to-t from-black/70 to-transparent px-4 pt-10 pb-6">
-        <div className="flex flex-wrap items-center justify-center gap-3">
+      <div className="absolute right-0 bottom-0 left-0 z-20 flex flex-col items-center gap-2 px-3 pt-4 pb-6">
+        <div className="flex flex-wrap items-center justify-center gap-2 rounded-[36px] bg-[#17212B]/95 p-3 shadow-xl sm:gap-4">
           {btn(micOn ? <Mic size={24} /> : <MicOff size={24} />, micOn ? "Mute" : "Unmute", toggleMic, !micOn)}
           {video && btn(camOn ? <Video size={24} /> : <VideoOff size={24} />, camOn ? "Turn camera off" : "Turn camera on", toggleCam, !camOn)}
           {video && camOn && cams.length > 1 && btn(<SwitchCamera size={24} />, "Switch camera", flip)}
@@ -365,7 +366,7 @@ function Tile({ p, name, className = "", small, fit = "cover" }: { p: Participan
     return () => { track.detach(el); };
   }, [track]);
   return (
-    <div className={`${className.includes("absolute") ? "" : "relative"} overflow-hidden bg-[#1c1f26] ring-2 transition ${p.isSpeaking && !small ? "ring-[#22c55e]" : "ring-transparent"} ${className}`}>
+    <div className={`${className.includes("absolute") ? "" : "relative"} overflow-hidden bg-[#202E3C] ring-2 transition ${p.isSpeaking && !small ? "ring-[#22c55e]" : "ring-transparent"} ${className}`}>
       {track
         ? <video ref={ref} autoPlay playsInline muted className={`h-full w-full ${fit === "contain" ? "object-contain" : "object-cover"} ${p.isLocal ? "-scale-x-100" : ""}`} />
         : <div className="flex h-full w-full items-center justify-center"><Avatar name={name} size={small ? 44 : 72} /></div>}
@@ -394,7 +395,7 @@ function DevicePicker({ room, onClose }: { room: Room; onClose: () => void }) {
     <label className="block">
       <span className="mb-1 block text-[11.5px] font-semibold uppercase tracking-wide text-white/60">{label}</span>
       <select value={room.getActiveDevice(kind) ?? "default"} onChange={(e) => pick(kind, e.target.value)}
-        className="w-full rounded-[10px] border border-white/15 bg-[#1c1f26] px-2 py-1.5 text-[13px] text-white outline-none">
+        className="w-full rounded-[10px] border border-white/15 bg-[#202E3C] px-2 py-1.5 text-[13px] text-white outline-none">
         {list.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `${label} ${i + 1}`}</option>)}
       </select>
     </label>

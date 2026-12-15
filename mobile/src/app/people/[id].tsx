@@ -96,7 +96,7 @@ export default function PersonalChatScreen() {
       <Stack.Screen options={{
         headerTitle: () => person ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, maxWidth: 260 }}>
-            <Avatar name={person.name} size={36} />
+            <Avatar photo={person.photo} name={person.name} size={36} />
             <View style={{ flexShrink: 1 }}>
               <T weight="600" numberOfLines={1}>{person.name}</T>
               {typing
@@ -167,7 +167,7 @@ export default function PersonalChatScreen() {
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={person?.name ?? ""}>
         {chat && <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg }}>
-          <ChatOptionButtons chat={{ kind: "pm", id: chat.id }} />
+          <ChatOptionButtons onClose={() => setMenu(false)} chat={{ kind: "pm", id: chat.id }} />
         </View>}
         {blocked
           ? <ChatMenuAction icon="checkmark-circle-outline" title={`Unblock ${person?.name ?? ""}`} onPress={unblock} />

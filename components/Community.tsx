@@ -13,13 +13,13 @@ const freeGroups = (groups: GroupChat[]) => groups.filter((g) => g.admin && !g.c
 function GroupTicks({ groups, picked, setPicked }: { groups: GroupChat[]; picked: string[]; setPicked: (ids: string[]) => void }) {
   if (!groups.length) return <p className="rounded-[14px] bg-[var(--panel-2)] px-3 py-2 text-[12.5px] text-[var(--muted)]">No groups to add — you can add groups you&apos;re an admin of and that aren&apos;t in a community.</p>;
   return (
-    <ul className="scroll-thin max-h-56 divide-y divide-[var(--border)] overflow-y-auto rounded-[20px] border border-[var(--border)] bg-[var(--panel)]">
+    <ul className="scroll-thin max-h-56 divide-y divide-[var(--border)] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel)]">
       {groups.map((g) => {
         const on = picked.includes(g.id);
         return (
           <li key={g.id}>
             <button type="button" onClick={() => setPicked(on ? picked.filter((x) => x !== g.id) : [...picked, g.id])} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[var(--hover)]">
-              <Avatar name={g.name} size={34} group />
+              <Avatar name={g.name} size={44} group />
               <div className="min-w-0 flex-1"><div className="truncate text-[14px]">{g.name}</div><div className="text-[12px] text-[var(--muted)]">{(g.memberCount ?? g.members.length).toLocaleString("en-US")} members</div></div>
               <span className={`flex h-5 w-5 items-center justify-center rounded-full border ${on ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-strong)]"}`}>{on && <Check size={13} />}</span>
             </button>
@@ -79,7 +79,7 @@ export function CommunityInfo({ community: c, groups, onClose, onOpenGroup, relo
           </form>
         ) : (
           <div className="flex items-center gap-3">
-            <Avatar name={c.name} size={52} community />
+            <Avatar name={c.name} size={68} community />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 text-[17px] font-semibold">{c.name}
                 {c.admin && <button onClick={() => setEditing(true)} title="Edit" className="text-[var(--muted)]"><Pencil size={14} /></button>}</div>
@@ -89,10 +89,10 @@ export function CommunityInfo({ community: c, groups, onClose, onOpenGroup, relo
           </div>
         )}
 
-        <ul className="scroll-thin max-h-72 divide-y divide-[var(--border)] overflow-y-auto rounded-[20px] border border-[var(--border)] bg-[var(--panel)]">
+        <ul className="scroll-thin max-h-72 divide-y divide-[var(--border)] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel)]">
           {c.groups.map((g) => (
-            <li key={g.id} className="flex items-center gap-3 px-3 py-2">
-              {g.announcement ? <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]"><Megaphone size={16} /></span> : <Avatar name={g.name} size={34} group />}
+            <li key={g.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
+              {g.announcement ? <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]"><Megaphone size={16} /></span> : <Avatar name={g.name} size={44} group />}
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[14px]">{g.announcement ? "Announcements" : g.name}</div>
                 <div className="text-[12px] text-[var(--muted)]">{g.memberCount} members{g.announcement ? " · only admins post" : g.member ? "" : " · ask its admin to add you"}</div>
@@ -106,7 +106,7 @@ export function CommunityInfo({ community: c, groups, onClose, onOpenGroup, relo
         </ul>
 
         {c.admin && (adding ? (
-          <div className="glass space-y-2 rounded-[20px] p-3">
+          <div className="glass space-y-2 rounded-2xl p-3">
             <GroupTicks groups={freeGroups(groups)} picked={picked} setPicked={setPicked} />
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={() => { setAdding(false); setPicked([]); }}>Cancel</Button>

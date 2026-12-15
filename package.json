@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "dev:https": "node scripts/local-https.mjs",
+    "dev:https:stop": "node scripts/local-https.mjs stop",
+    "dev:https:check": "node scripts/local-https.mjs check",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

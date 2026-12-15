@@ -8,6 +8,9 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://127.0.0.1:4443"
       }
     },
     "preview": {
@@ -16,13 +19,22 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://192.168.0.128:4000"
+        "EXPO_PUBLIC_API_URL": "http://10.0.2.2:4000"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://your-server.example.com"
+        "EXPO_PUBLIC_APP_ENV": "production"
+      },
+      "environment": "production",
+      "credentialsSource": "remote",
+      "distribution": "store",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "ios": {
+        "simulator": false
       }
     }
   },

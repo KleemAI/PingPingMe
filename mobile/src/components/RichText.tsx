@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
 import { EMOJI, FOLD_FIRST, FOLD_STEP, STICKERS, fold, parse, stickerText, type Line, type Span, type Sticker } from "@/lib/chatFormat";
 import { T } from "./ui";
@@ -60,15 +60,20 @@ export function StickerView({ s, small }: { s: Sticker; small?: boolean }) {
 /** True when a message is only a sticker or 1–3 emoji — shown without a bubble. */
 export const isBare = (text: string) => { const p = parse(text); return !!(p.sticker || p.jumbo); };
 
-let recent: string[] = [];
+let recentEmoji: string[] = [];
+function rememberEmoji(e: string) {
+  recentEmoji = [e, ...recentEmoji.filter(x => x !== e)].slice(0, 24);
+  return recentEmoji;
+}
 
 /** Emoji + sticker picker shown above the message box. */
 export function EmojiPanel({ onEmoji, onSticker, height = 290 }: { onEmoji: (e: string) => void; onSticker?: (text: string) => void; height?: number }) {
   const { c } = useTheme();
+  const [recent, setRecent] = useState(recentEmoji);
   const [tab, setTab] = useState<string>(recent.length ? "recent" : EMOJI[0].id);
   const tabs = [...(recent.length ? [{ id: "recent", icon: "🕘" }] : []), ...EMOJI.map((e) => ({ id: e.id, icon: e.icon })), ...(onSticker ? [{ id: "stickers", icon: "🏷️" }] : [])];
   const list = tab === "recent" ? recent : EMOJI.find((e) => e.id === tab)?.list ?? [];
-  const pick = (e: string) => { recent = [e, ...recent.filter((x) => x !== e)].slice(0, 24); onEmoji(e); };
+  const pick = (e: string) => { setRecent(rememberEmoji(e)); onEmoji(e); };
   return (
     <View style={{ height, backgroundColor: c.card, borderRadius: 14, borderWidth: 1, borderColor: c.border, marginTop: 6, overflow: "hidden" }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 4 }} style={{ borderBottomWidth: 1, borderColor: c.border }}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Platform, Pressable, Switch, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -62,10 +62,10 @@ export default function TaskEdit() {
   useEffect(() => { if (gone) router.dismissTo("/todo"); }, [gone]);
   // the password is asked every time a locked to-do is opened: leaving it locks again (an open locked list stays open)
   const lockRef = useRef(lk.lock);
-  lockRef.current = lk.lock;
+  useLayoutEffect(() => { lockRef.current = lk.lock; });
   // only a to-do locked on its own (also one just saved locked) locks again; plain ones leave an unlock in place
   const soloRef = useRef(false);
-  soloRef.current = !!existing?.enc;
+  useLayoutEffect(() => { soloRef.current = !!existing?.enc; });
   useEffect(() => () => { if (inList !== "1" && soloRef.current) lockRef.current(); }, [inList]);
   if (!state || gone) return null;
   const me = state.me.id;
@@ -152,7 +152,7 @@ export default function TaskEdit() {
           <Input label={titleLabel} accessibilityLabel={titleLabel} value={f.title} onChangeText={(title) => set("title", title)} maxLength={200} editable={!readOnly} autoFocus={!existing} style={{ minHeight: 47, fontWeight: "600" }} />
           {(noteView || !!(existing?.note || existing?.noteHtml)) && <Pressable onPress={() => { noteDraft.open({ html: f.noteHtml, readOnly, title: noteLabel }); router.push("/task/note"); }}
             accessibilityRole="button" accessibilityLabel={`${readOnly ? "Open" : "Edit"} ${noteLabel.toLowerCase()}`}
-            style={({ pressed }) => ({ minHeight: 110, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card, padding: 12, flexDirection: "row", gap: 10 })}>
+            style={({ pressed }) => ({ minHeight: 128, borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card, padding: 12, flexDirection: "row", gap: 10 })}>
             <Ionicons name="document-text-outline" size={20} color={c.accentStrong} style={{ marginTop: 1 }} />
             <View style={{ flex: 1 }}>
               {htmlToText(f.noteHtml)
@@ -217,7 +217,7 @@ export default function TaskEdit() {
                 <T size={13.5}>{people.length ? "Choose people" : "Me"}</T>
               </Pressable>
             </View>
-            {others.length > 0 && <T muted size={12.5}>They get a notification and must accept it first. You'll be told when they accept, decline or finish it.</T>}
+            {others.length > 0 && <T muted size={12.5}>They get a notification and must accept it first. You’ll be told when they accept, decline or finish it.</T>}
           </View>
         )}
         {existing?.assignedBy && <T muted size={13}>Given to you by {existing.assignedByName}.</T>}

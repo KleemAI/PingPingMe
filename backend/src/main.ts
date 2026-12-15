@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Also save everything printed to backend/logs/backend.log (handy for troubleshooting). */
@@ -42,7 +42,11 @@ const LEGACY: [RegExp, string][] = [
 ];
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: false });
+  const cert = process.env.API_TLS_CERT;
+  const key = process.env.API_TLS_KEY;
+  if (!!cert !== !!key) throw new Error("Provide both API_TLS_CERT and API_TLS_KEY");
+  const httpsOptions = cert && key ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined;
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: false, httpsOptions });
   app.use((req: Request, _res: Response, next: NextFunction) => {
     for (const [re, to] of LEGACY) if (re.test(req.url)) { req.url = req.url.replace(re, to); break; }
     next();
@@ -76,8 +80,8 @@ async function bootstrap() {
   // several API servers: live updates go through Redis to the sockets on every server
   const redis = app.get(RedisService);
   if (redis.client) app.useWebSocketAdapter(new RedisIoAdapter(app, redis.client, redis.prefix));
-  await app.listen(env.port, "0.0.0.0");
-  Logger.log(`API ready → http://localhost:${env.port}/api/v1   (Socket.IO on the same port)`, "Bootstrap");
+  await app.listen(env.port, process.env.API_HOST || "0.0.0.0");
+  Logger.log(`API ready → ${httpsOptions ? "https" : "http"}://localhost:${env.port}/api/v1   (Socket.IO on the same port)`, "Bootstrap");
 }
 
 bootstrap().catch((e) => {

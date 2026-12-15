@@ -41,7 +41,7 @@ export function FolderTabs({ ix, value, onChange, unread }: { ix: PrefIndex; val
           const on = value === f.id, n = unread(f.id);
           return (
             <button key={f.id} role="tab" aria-selected={on} onClick={() => onChange(f.id)}
-              className={`relative flex shrink-0 items-center gap-1.5 px-3 pt-1.5 pb-2 text-[13.5px] transition ${on ? "font-semibold text-[var(--accent-strong)]" : "font-medium text-[var(--muted)] hover:text-[var(--text)]"}`}>
+              className={`relative flex shrink-0 items-center gap-1.5 px-3 pt-1.5 pb-2 text-sm transition ${on ? "font-semibold text-[var(--accent-strong)]" : "font-medium text-[var(--muted)] hover:text-[var(--text)]"}`}>
               <span className="max-w-[140px] truncate">{f.name}</span>
               {n > 0 && <span className={`min-w-[18px] rounded-full px-1.5 text-center text-[10.5px] font-semibold leading-[18px] ${on ? "bg-[var(--accent)] text-white" : "bg-[var(--muted)]/25 text-[var(--text)]"}`}>{n}</span>}
               {on && <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-t-full bg-[var(--accent)]" />}
@@ -54,7 +54,7 @@ export function FolderTabs({ ix, value, onChange, unread }: { ix: PrefIndex; val
           <Settings2 size={16} />
         </button>
       ) : (
-        <button onClick={() => setManage(true)} title="Make a chat folder" className="mb-1 flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--hover)]">
+        <button onClick={() => setManage(true)} title="Make a chat folder" className="mb-1 flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-medium text-[var(--accent-strong)] hover:bg-[var(--hover)]">
           <FolderPlus size={15} /> New folder
         </button>
       )}
@@ -123,10 +123,14 @@ export function ChatMenu({ at, ix, folder, onClose }: { at: MenuAt; ix: PrefInde
           if (c.unread > 0) { const [type, p] = readAction(ref_); await act(type, p); }
         }) }
       : { icon: MessageCircleMore, label: "Mark as unread", onClick: run(() => act("chat.unread", { ...ref_, on: true })) },
-    ...(c.canClear ? [{ icon: Eraser, label: "Clear history", onClick: run(async () => {
-      if (!(await ask({ title: `Clear history with ${c.name}?`, message: "The messages leave this chat for you only, on all your devices. Others in the chat keep theirs.", ok: "Clear history", danger: true }))) return;
+    ...(c.canClear || c.kind === "conv" ? [{ icon: Eraser, label: "Clear chat", onClick: run(async () => {
+      if (!(await ask({ title: `Clear history with ${c.name}?`, message: "The messages leave this chat for you only, on all your devices. Others in the chat keep theirs.", ok: "Clear chat", danger: true }))) return;
       await act("chat.clear", ref_, "History cleared");
     }) }] : []),
+    { icon: Trash2, label: "Delete chat for me", danger: true, onClick: run(async () => {
+      if (!(await ask({ title: "Delete chat for me?", message: "Clear your history and remove this chat from your list until the next message. Other people keep their copy.", ok: "Delete for me", danger: true }))) return;
+      await act("chat.clear", { ...ref_, remove: true }, "Chat deleted for you");
+    }) },
     ...(c.block ? [{ icon: Ban, label: c.block.blocked ? "Unblock" : "Block user", danger: !c.block.blocked, onClick: run(c.block.run) }] : []),
   ];
   return (
@@ -167,6 +171,12 @@ export function useChatOptions(chat: MenuChat | null) {
         <button onClick={() => { close(); setPick(true); }} className={cls}>
           <FolderInput size={15} /> {inFolders ? `Folders (${inFolders})…` : "Add to folder…"}
         </button>
+        <button className={cls} onClick={async () => {
+          close();
+          if (await ask({title: "Clear chat with " + chat.name + "?", message: "Remove your message history on all your devices? Other people keep their copy.", ok: "Clear chat", danger: true})) {
+            await act("chat.clear", ref, "Chat cleared").catch(() => {});
+          }
+        }}><Eraser size={15} /> Clear chat</button>
       </>
     );
   };
@@ -214,7 +224,7 @@ export function FolderPicker({ ix, chat, onClose }: { ix: PrefIndex; chat: MenuC
             );
           })}
         </ul>
-      ) : <p className="mb-4 text-[13.5px] text-[var(--muted)]">You have no folders yet. Make one for this chat:</p>}
+      ) : <p className="mb-4 text-sm text-[var(--muted)]">You have no folders yet. Make one for this chat:</p>}
       {ix.folders.length < MAX_FOLDERS && (
         <form onSubmit={(e) => { e.preventDefault(); void create(); }} className="flex gap-2">
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={FOLDER_NAME_MAX} placeholder="New folder, e.g. Work" aria-label="New folder name" className={inputCls} />

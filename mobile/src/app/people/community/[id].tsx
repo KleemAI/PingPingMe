@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
@@ -40,7 +40,7 @@ export default function CommunityScreen() {
         ) : (
           <>
             <Pressable onPress={() => cm.admin && setEdit({ name: cm.name, description: cm.description ?? "" })} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <T size={21} weight="700">{cm.name}</T>
+              <T size={22} weight="600">{cm.name}</T>
               {cm.admin && <Ionicons name="pencil" size={15} color={c.muted} />}
             </Pressable>
             <T muted size={13}>Community · {cm.memberCount} members{cm.admin ? " · You're an admin" : ""}</T>
@@ -52,9 +52,9 @@ export default function CommunityScreen() {
       <Card style={{ padding: 0 }}>
         {cm.groups.map((g, i) => (
           <Pressable key={g.id} disabled={!g.member} onPress={() => router.push({ pathname: "/people/group/[id]", params: { id: g.id } })}
-            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderTopWidth: i ? 1 : 0, borderColor: c.border, backgroundColor: pressed ? c.card2 : undefined })}>
+            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderTopWidth: i ? 1 : 0, borderColor: c.border, backgroundColor: pressed ? c.card2 : undefined })}>
             {g.announcement
-              ? <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.accent + "22", alignItems: "center", justifyContent: "center" }}><Ionicons name="megaphone" size={19} color={c.accentStrong} /></View>
+              ? <View style={{ width: 40, height: 40, borderRadius: 16, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}><Ionicons name="megaphone" size={19} color={c.accentStrong} /></View>
               : <Avatar name={g.name} size={40} icon="people" />}
             <View style={{ flex: 1 }}>
               <T size={15} numberOfLines={1}>{g.announcement ? "Announcements" : g.name}</T>

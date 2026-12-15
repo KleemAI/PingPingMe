@@ -2,26 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Scanner</title>
 <style>
   :root{
-    --bg:#f4f6f9;--bar:rgba(255,255,255,.94);--card:#ffffff;--card2:#f1f4f8;--text:#0f172a;--muted:#64748b;
-    --border:rgba(15,23,42,.10);--accent:#2f7fe0;--accent-2:#1f6bd0;--accent-soft:rgba(47,127,224,.12);--danger:#e11d48;
-    --ok:#16a34a;--stage:#1d2129;--paper:#eef1f5;
-    --shadow:0 1px 2px rgba(15,23,42,.05),0 6px 20px rgba(15,23,42,.07);
-    --shadow-lg:0 10px 40px rgba(15,23,42,.16);
-    --hero:linear-gradient(135deg,#e8f2ff 0%,#eef0ff 55%,#f6efff 100%);
-    --sk:linear-gradient(90deg,rgba(15,23,42,.06) 25%,rgba(15,23,42,.11) 37%,rgba(15,23,42,.06) 63%);
+    color-scheme:light;--bg:#F5F7FA;--bar:#FFF;--card:#FFF;--card2:#F0F3F7;--text:#111827;--muted:#596779;
+    --border:#E5E9EF;--accent:#1769D2;--accent-2:#1258B0;--accent-soft:#E7F1FF;--danger:#BC2445;
+    --ok:#047857;--stage:#17212B;--paper:#eef1f5;--shadow:none;--shadow-lg:0 10px 36px rgba(15,23,42,.15);
+    --hero:var(--accent-soft);--sk:var(--card2);
     --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);
   }
   html.dark{
-    --bg:#0f1115;--bar:rgba(22,25,31,.94);--card:#1a1d23;--card2:#22262e;--text:#f1f5f9;--muted:#94a3b8;
-    --border:rgba(255,255,255,.09);--accent-soft:rgba(47,127,224,.22);--stage:#0a0c10;--paper:#12151a;
-    --shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.30);
-    --shadow-lg:0 12px 44px rgba(0,0,0,.55);
-    --hero:linear-gradient(135deg,rgba(47,127,224,.20) 0%,rgba(99,102,241,.14) 55%,rgba(168,85,247,.12) 100%);
-    --sk:linear-gradient(90deg,rgba(255,255,255,.05) 25%,rgba(255,255,255,.10) 37%,rgba(255,255,255,.05) 63%);
+    color-scheme:dark;--bg:#0E1621;--bar:#17212B;--card:#17212B;--card2:#202E3C;--text:#F1F5F9;--muted:#A2B1C2;
+    --border:#293947;--accent-soft:#253E55;--stage:#0E1621;--paper:#17212B;--danger:#FF8391;--ok:#4ADE80;
+    --hero:var(--accent-soft);--sk:var(--card2);
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-tap-highlight-color:transparent;overflow:hidden;-webkit-font-smoothing:antialiased}
@@ -253,6 +247,9 @@
     .illus .scan{animation:none;transform:translateY(42px)}
     .check circle,.check path{stroke-dashoffset:0}
   }
+  html.dark .tb.on,html.dark .tile .ti,html.dark .sz.on{color:#64ABF7}
+  button:focus-visible{outline:2px solid var(--text);outline-offset:-3px}
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body data-view="start">
@@ -275,7 +272,7 @@
         </g>
         <path class="br" d="M38 28V20a6 6 0 0 1 6-6h8M108 14h8a6 6 0 0 1 6 6v8M122 100v8a6 6 0 0 1-6 6h-8M52 114h-8a6 6 0 0 1-6-6v-8"/>
         <g class="scan">
-          <defs><linearGradient id="glow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f7fe0" stop-opacity="0"/><stop offset="1" stop-color="#2f7fe0" stop-opacity=".22"/></linearGradient></defs>
+          <defs><linearGradient id="glow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1769D2" stop-opacity="0"/><stop offset="1" stop-color="#1769D2" stop-opacity=".22"/></linearGradient></defs>
           <rect x="42" y="4" width="76" height="16" fill="url(#glow)"/>
           <rect class="sl" x="40" y="19" width="80" height="2.5" rx="1.25"/>
         </g>

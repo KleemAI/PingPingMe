@@ -1,3 +1,4 @@
+import { thumbnail } from "./photo";
 import { chatUsernameQuery } from "../users/username";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { lockedPreview, readEnvelope } from "../common/e2e";
@@ -170,7 +171,9 @@ export class GroupsService implements OnModuleInit {
       return {
         id: g.id, name: g.name, admin: me.role === "admin", lastMessageAt: g.lastMessageAt, disappearSeconds: g.disappearSeconds || undefined,
         communityId: g.communityId ?? undefined, communityName: community?.name, announcement: g.announcement || undefined,
-        canSend: !g.announcement || !!community?.admins.includes(user.id),
+        photo: g.photo ?? undefined,
+        adminsOnly: g.announcement || g.adminsOnly,
+        canSend: g.announcement ? !!community?.admins.includes(user.id) : !g.adminsOnly || me.role === "admin",
         unread: unreadOf.get(g.id) ?? 0,
         memberCount, large: memberCount > E2E_GROUP_LIMIT || undefined,
         members: (membersOf.get(g.id) ?? []).map((m) => toMember(m.user_id, m.role, who.get(m.user_id))),
@@ -360,6 +363,7 @@ export class GroupsService implements OnModuleInit {
   /** group.send { groupId, text?, attachments?, viewOnce? } */
   async send(tx: Tx, p: Payload) {
     const { g, me } = await this.membership(tx, p.groupId);
+    if (g.adminsOnly && me.role !== "admin") throw forbidden("Only admins can post in this group");
     if (g.announcement) {
       const c = await tx.em.findOne(CommunityEntity, { where: { id: g.communityId ?? "" } });
       if (!c?.admins.includes(tx.user.id)) throw forbidden("Only community admins can post announcements");
@@ -403,6 +407,7 @@ export class GroupsService implements OnModuleInit {
   /** group.pin { groupId, messageId, on } — pin / unpin for everyone (at most 50). Anyone who can post in the group may pin. */
   async pin(tx: Tx, p: Payload) {
     const { g, me } = await this.membership(tx, p.groupId);
+    if (g.adminsOnly && me.role !== "admin") throw forbidden("Only admins can post in this group");
     if (g.announcement) {
       const c = await tx.em.findOne(CommunityEntity, { where: { id: g.communityId ?? "" } });
       if (!c?.admins.includes(tx.user.id)) throw forbidden("Only community admins can pin here");
@@ -422,6 +427,21 @@ export class GroupsService implements OnModuleInit {
     me.readAt = Date.now();
     await tx.em.save(me);
     tx.onlyUsers(tx.user.id); // only your unread count changes
+  }
+
+  async photo(tx: Tx, p: Payload) {
+    const { g } = await this.adminOf(tx, p.groupId);
+    await tx.em.update(GroupChatEntity, { id: g.id }, { photo: thumbnail(p.photo) });
+    tx.onlyGroup(g.id);
+  }
+
+  async posting(tx: Tx, p: Payload) {
+    const { g } = await this.adminOf(tx, p.groupId);
+    if (typeof p.adminsOnly !== "boolean") throw badRequest("Choose who can send messages");
+    if (g.adminsOnly === p.adminsOnly) return;
+    g.adminsOnly = p.adminsOnly;
+    await this.notice(tx, g, g.adminsOnly ? "Only admins can send messages" : "All members can send messages");
+    tx.onlyGroup(g.id);
   }
 
   /** group.rename { groupId, name } — admins. */
@@ -496,7 +516,8 @@ export class GroupsService implements OnModuleInit {
 
   /** group.disappearing { groupId, seconds } — any member, like WhatsApp's default. */
   async disappearing(tx: Tx, p: Payload) {
-    const { g } = await this.membership(tx, p.groupId);
+    const { g, me } = await this.membership(tx, p.groupId);
+    if (g.adminsOnly && me.role !== "admin") throw forbidden("Only admins can post in this group");
     if (g.announcement) {
       const c = await tx.em.findOne(CommunityEntity, { where: { id: g.communityId ?? "" } });
       if (!c?.admins.includes(tx.user.id)) throw forbidden("Only community admins can change this");

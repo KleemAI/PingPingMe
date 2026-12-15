@@ -11,7 +11,7 @@ export default function ShopLayout() {
   if (!token || !state) return <Redirect href="/login" />;
   if (state.scope !== "customer") return <Redirect href={HOME[state.scope]} />;
   return (
-    <Stack screenOptions={{ headerStyle: { backgroundColor: c.header }, headerTintColor: c.text, contentStyle: { backgroundColor: c.screen }, headerBackButtonDisplayMode: "minimal" }}>
+    <Stack screenOptions={{ headerStyle: { backgroundColor: c.header }, headerShadowVisible: false, headerTitleStyle: { fontSize: 19, fontWeight: "600" }, headerTintColor: c.text, contentStyle: { backgroundColor: c.screen }, headerBackButtonDisplayMode: "minimal" }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="support" options={{ title: "Chat" }} />
     </Stack>

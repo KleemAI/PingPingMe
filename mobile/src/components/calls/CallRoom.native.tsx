@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { usbConnectOptions } from "@/shared/localCalls";
+import { playLoop } from "@/lib/playLoop";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,7 +37,7 @@ const FINAL = new Set<DisconnectReason | undefined>([
 
 /** Tiles per page in a group video grid (2 columns). */
 const PAGE = 6;
-const BG = "#0b0d10";
+const BG = "#0E1621";
 
 /**
  * The microphone with the phone's echo cancelling, noise suppression and auto gain on (one object, so LiveKitRoom's
@@ -73,7 +75,7 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
   const gone = useRef(false);
   const retries = useRef(0);
   const token = useRef(current.join.token);
-  token.current = current.join.token;
+  useLayoutEffect(() => { token.current = current.join.token; });
 
   // call audio mode (echo cancelling, earpiece / speaker routing) for as long as this screen is up
   useEffect(() => {
@@ -114,7 +116,7 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
   return (
     // a new token (rejoin) remounts the room so it connects again with it (the old room disconnects as it unmounts,
     // before the new one connects, so the other person is never heard twice)
-    <LiveKitRoom key={current.join.token} serverUrl={current.join.url} token={current.join.token} connect
+    <LiveKitRoom key={current.join.token} serverUrl={current.join.url} connectOptions={usbConnectOptions(current.join.url, __DEV__)} token={current.join.token} connect
       audio={MIC} video={current.media === "video"} options={{ adaptiveStream: true, dynacast: true, audioCaptureDefaults: MIC }}
       onDisconnected={(reason?: DisconnectReason) => { dropped(current.join.token, reason); }}>
       <InCall call={current.call} media={current.media} meId={meId} canEndForAll={canEndForAll} onHangUp={() => { gone.current = true; onHangUp(); }}
@@ -139,7 +141,7 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
   const [speaker, setSpeaker] = useState(media === "video");
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [page, setPage] = useState(0);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
   const [firstJoin, setFirstJoin] = useState<number | null>(null);
   const ringback = useAudioPlayer(require("../../../assets/sounds/ringback.wav"));
 
@@ -153,7 +155,7 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
   const speaking = useMemo(() => new Set(speakingList.map((p) => p.identity)), [speakingList]);
   const nameOf = (p: Participant) => (p.isLocal ? "You" : p.name || call.participants.find((x) => x.userId === userOf(p))?.name || "Someone");
 
-  useEffect(() => { if (!alone && firstJoin === null) setFirstJoin(Date.now()); }, [alone, firstJoin]);
+  if (!alone && firstJoin === null) setFirstJoin(now);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -163,20 +165,10 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
   // focus. It only plays a sound: it never calls setAudioModeAsync, so the call's audio mode stays as set above.
   useEffect(() => {
     if (!(ringing && connected)) return;
-    try { ringback.loop = true; ringback.seekTo(0); ringback.play(); } catch {}
+    try { playLoop(ringback); } catch {}
     return () => { try { ringback.pause(); } catch {} };
   }, [ringing, connected, ringback]);
 
-  // video calls start on the speaker, voice calls at the ear (like a phone call) — once, so a reconnect doesn't undo
-  // the person's own pick. On Android picking "earpiece"/"speaker" overrides a headset, so with Bluetooth or a wired
-  // headset connected the call goes there instead.
-  const routed = useRef(false);
-  useEffect(() => {
-    if (!connected || routed.current) return;
-    routed.current = true;
-    if (Platform.OS !== "android") { route(media === "video"); return; }
-    headsetOn().then((on) => route(!on && media === "video")).catch(() => route(media === "video"));
-  }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Android: the headset (Bluetooth first) when one is connected, null otherwise. */
   const headset = async () => {
@@ -184,13 +176,24 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
     return outs.includes("bluetooth") ? "bluetooth" : outs.includes("headset") ? "headset" : null;
   };
   const headsetOn = async () => !!(await headset());
-  const route = (loud: boolean) => {
-    setSpeaker(loud);
+  const selectOutput = (loud: boolean) => {
     if (Platform.OS === "ios") { AudioSession.selectAudioOutput(loud ? "force_speaker" : "default").catch(() => {}); return; }
     if (loud) { AudioSession.selectAudioOutput("speaker").catch(() => {}); return; }
     // "not the speaker" = the headset when there is one, else the earpiece
     headset().then((h) => AudioSession.selectAudioOutput(h ?? "earpiece")).catch(() => {});
   };
+
+  const route = (loud: boolean) => { setSpeaker(loud); selectOutput(loud); };
+  // video calls start on the speaker, voice calls at the ear (like a phone call) — once, so a reconnect doesn't undo
+  // the person's own pick. On Android picking "earpiece"/"speaker" overrides a headset, so with Bluetooth or a wired
+  // headset connected the call goes there instead.
+  const routed = useRef(false);
+  useEffect(() => {
+    if (!connected || routed.current) return;
+    routed.current = true;
+    if (Platform.OS !== "android") { selectOutput(media === "video"); return; }
+    headsetOn().then((on) => route(!on && media === "video")).catch(() => route(media === "video"));
+  }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
   const flip = async () => {
     const track = localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;
     if (!track) return;
@@ -215,7 +218,7 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
     const p = t.participant;
     const talking = speaking.has(p.identity);
     return (
-      <View key={`${p.identity}-${t.source}`} style={[{ overflow: "hidden", backgroundColor: "#1c1f26", borderWidth: 2, borderColor: talking ? "#22c55e" : "transparent" }, style]}>
+      <View key={`${p.identity}-${t.source}`} style={[{ overflow: "hidden", backgroundColor: "#202E3C", borderWidth: 2, borderColor: talking ? "#22c55e" : "transparent" }, style]}>
         {live(t) && isTrackReference(t)
           ? <VideoTrack trackRef={t} style={{ flex: 1 }} objectFit="cover" mirror={p.isLocal && facing === "user"} zOrder={small ? 1 : 0} />
           : <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><Avatar name={nameOf(p)} size={small ? 44 : 72} /></View>}
@@ -296,7 +299,7 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
 
   const btn = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, onPress: () => void, on = false) => (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => ({ width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center", backgroundColor: on ? "#f4f6f8" : "rgba(255,255,255,0.16)", opacity: pressed ? 0.7 : 1 })}>
+      style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: on ? "#F1F5F9" : "rgba(255,255,255,0.16)", opacity: pressed ? 0.7 : 1 })}>
       <Ionicons name={icon} size={26} color={on ? BG : "#fff"} />
     </Pressable>
   );
@@ -311,14 +314,14 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
           {status}{group && !alone ? ` · ${remotes.length + 1} in call` : ""}
         </Text>
       </View>
-      <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingBottom: insets.bottom + 22, paddingTop: 16, alignItems: "center", gap: 12, backgroundColor: "rgba(0,0,0,0.35)" }}>
-        <View style={{ flexDirection: "row", gap: 14, justifyContent: "center", flexWrap: "wrap" }}>
+      <View style={{ position: "absolute", left: 10, right: 10, bottom: insets.bottom + 16, padding: 12, alignItems: "center", gap: 12, borderRadius: 32, backgroundColor: "rgba(23,33,43,0.96)" }}>
+        <View style={{ flexDirection: "row", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
           {btn(isMicrophoneEnabled ? "mic" : "mic-off", isMicrophoneEnabled ? "Mute" : "Unmute", () => { localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled).catch(() => {}); }, !isMicrophoneEnabled)}
           {video && btn(isCameraEnabled ? "videocam" : "videocam-off", isCameraEnabled ? "Turn camera off" : "Turn camera on", () => { localParticipant.setCameraEnabled(!isCameraEnabled).catch(() => {}); }, !isCameraEnabled)}
           {video && isCameraEnabled && btn("camera-reverse", "Flip camera", flip)}
           {btn(speaker ? "volume-high" : "ear", speaker ? "Use earpiece" : "Use speaker", () => route(!speaker), speaker)}
           <Pressable onPress={onHangUp} accessibilityRole="button" accessibilityLabel={group ? "Leave call" : "End call"}
-            style={({ pressed }) => ({ width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center", backgroundColor: "#e5484d", opacity: pressed ? 0.7 : 1 })}>
+            style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: "#e5484d", opacity: pressed ? 0.7 : 1 })}>
             <Ionicons name="call" size={26} color="#fff" style={{ transform: [{ rotate: "135deg" }] }} />
           </Pressable>
         </View>

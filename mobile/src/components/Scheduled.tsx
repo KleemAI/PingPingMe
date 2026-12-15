@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -22,17 +22,25 @@ const versionOf = (s: unknown) => (s as { db?: { version?: number }; version?: n
 export function useScheduled(kind: ScheduledKind, targetId: string | null | undefined) {
   const { api, state, token } = useStore();
   const version = versionOf(state);
-  const [items, setItems] = useState<ScheduledMessage[]>([]);
-  const key = targetId === null || targetId === undefined || !token ? null : `${kind}:${targetId}`;
-  const load = useCallback(async () => {
-    if (key === null) { setItems([]); return; }
+  const key = targetId === null || targetId === undefined || !token ? null : JSON.stringify([token, kind, targetId]);
+  const [page, setPage] = useState<{ key: string; items: ScheduledMessage[] }>();
+  const items = page && page.key === key ? page.items : [];
+  const generation = useRef(0);
+  const load = useCallback(async (signal?: AbortSignal) => {
+    if (key === null) return;
+    const request = ++generation.current;
     try {
       const r = await api(`/api/v1/scheduled?kind=${kind}&target=${encodeURIComponent(targetId ?? "")}`);
-      if (r.ok) setItems(((await r.json()) as { scheduled?: ScheduledMessage[] }).scheduled ?? []);
+      if (!r.ok) return;
+      const data = await r.json() as { scheduled?: ScheduledMessage[] };
+      if (!signal?.aborted && request === generation.current) setPage({ key, items: data.scheduled ?? [] });
     } catch { /* offline: keep what we have */ }
-  }, [api, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setItems([]); }, [key]);
-  useEffect(() => { load(); }, [load, version]);
+  }, [api, key, kind, targetId]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.resolve().then(() => { if (!controller.signal.aborted) return load(controller.signal); });
+    return () => { controller.abort(); };
+  }, [load, version]);
   useEffect(() => onScheduledChange(() => { void load(); }), [load]);
   // one going out at its time: look again just after it (live updates do too; this covers a missed one)
   const next = items.filter((s) => s.state === "scheduled").reduce((m, s) => Math.min(m, s.sendAt), Infinity);
@@ -41,7 +49,7 @@ export function useScheduled(kind: ScheduledKind, targetId: string | null | unde
     const t = setTimeout(load, Math.max(1500, next - Date.now() + 2500));
     return () => clearTimeout(t);
   }, [next, load]);
-  return { items, reload: load };
+  return { items, reload: () => load() };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -196,10 +204,10 @@ function WheelColumn({ items, index, onChange, label, flex }: { items: string[];
   const [live, setLive] = useState(index); // the row in the middle right now (fading follows it while scrolling)
   const liveRef = useRef(index);
   const indexRef = useRef(index);
-  indexRef.current = index;
+  useLayoutEffect(() => { indexRef.current = index; });
   // timers fire with an older render's closures: always call the latest onChange (it knows the latest value)
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  useLayoutEffect(() => { onChangeRef.current = onChange; });
   const dragging = useRef(false);
   const pending = useRef<number | null>(null); // a tapped item being scrolled to
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -246,7 +254,7 @@ function WheelColumn({ items, index, onChange, label, flex }: { items: string[];
   };
   // rows are memoised: a stable tap handler means only the few rows whose fade changes re-render while scrolling
   const tapRef = useRef(tap);
-  tapRef.current = tap;
+  useLayoutEffect(() => { tapRef.current = tap; });
   const onTap = useCallback((i: number) => tapRef.current(i), []);
 
   return (
@@ -305,7 +313,7 @@ function WheelPicker({ value, onChange }: { value: number; onChange: (ms: number
   const parts = { day: dayIdx, hour: (h24 % 12 || 12) - 1, minute: v.getMinutes(), pm: h24 >= 12 ? 1 : 0 };
   // the latest value, also updated right as a column commits: two columns settling before a re-render must not undo each other
   const valueRef = useRef(value);
-  valueRef.current = value;
+  useLayoutEffect(() => { valueRef.current = value; });
   const set = (p: Partial<typeof parts>) => {
     const cur = new Date(valueRef.current);
     const ch = cur.getHours();
@@ -352,11 +360,14 @@ export const repeatBlocked = (m: { e2e?: unknown; viewOnce?: boolean }) =>
  * Pick when to send ("Schedule message"), and whether it repeats.
  * `repeatOff`: why repeating isn't offered here (shown instead of the Repeat choice); undefined = it is.
  */
-export function SchedulePicker({ open, onClose, onPick, repeatOff }: { open: boolean; onClose: () => void; onPick: (sendAt: number, repeat?: number[]) => Promise<unknown>; repeatOff?: string | null }) {
+export function SchedulePicker(props: { open: boolean; onClose: () => void; onPick: (sendAt: number, repeat?: number[]) => Promise<unknown>; repeatOff?: string | null }) {
+  return props.open ? <OpenPicker {...props} /> : null;
+}
+
+function OpenPicker({ open, onClose, onPick, repeatOff }: React.ComponentProps<typeof SchedulePicker>) {
   const [at, setAt] = useState<number>(inAnHour);
   const [repeat, setRepeat] = useState<RepeatChoice>(NEVER);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setAt(inAnHour()); setRepeat(NEVER); } }, [open]);
   const ok = inFuture(at);
   const days = repeatOff ? null : toDays(repeat, weekdayOf(at));
   const go = async () => {
@@ -395,7 +406,7 @@ export function ScheduledBar({ items, textOf, onSave }: {
   onSave: (s: ScheduledMessage, change: { text?: string; sendAt?: number; repeat?: number[] | null }) => Promise<unknown>;
 }) {
   const { c } = useTheme();
-  const { act, toast } = useStore();
+  const { act, toast, now } = useStore();
   // the bubbles never take more than a quarter of the screen, so the chat stays visible while typing
   const { height: screenH } = useWindowDimensions();
   const [more, setMore] = useState(false);
@@ -430,7 +441,7 @@ export function ScheduledBar({ items, textOf, onSave }: {
 
   const editing = sheet?.edit ? sheet.s : null;
   const startEdit = (s: ScheduledMessage) => {
-    const t = s.state === "failed" || s.sendAt < Date.now() + 60_000 ? inAnHour() : s.sendAt;
+    const t = s.state === "failed" || s.sendAt < now + 60_000 ? inAnHour() : s.sendAt;
     setText(textOf(s) ?? ""); setAt(t);
     setRepeat(fromDays(s.repeat, new Date(t).getDay()));
     setSheet({ s, edit: true });

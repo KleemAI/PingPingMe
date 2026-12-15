@@ -7,7 +7,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { File, Paths } from "expo-file-system";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { editedAgo, fileSize, KIND_COLOR, officeCall, openableType, settleSaves, type OfficeDoc, type OfficeDocInfo } from "@/lib/office";
 import { PageHost } from "@/components/office/PageHost";
 import { confirm, notice } from "@/components/Confirm";
@@ -91,7 +91,7 @@ export default function Scanner() {
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         up = await upload({ uri: "", name, mimeType: "application/pdf", size: bytes.length, file: new Blob([bytes], { type: "application/pdf" }) }, { raw: true });
       } else {
-        const f = new File(Paths.cache, `scan-${Date.now()}.pdf`);
+        const f = new File(Paths.cache, `scan-${new Date().getTime()}.pdf`);
         await f.write(b64, { encoding: "base64" }); // (wait: the upload must see the whole file)
         up = await upload({ uri: f.uri, name, mimeType: "application/pdf", size: f.size ?? undefined }, { raw: true });
       }
@@ -186,7 +186,7 @@ export default function Scanner() {
   const headerRight = () => (saving ? <ActivityIndicator size="small" color={c.accentStrong} /> : null);
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.screen }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
       <Stack.Screen options={{ title: "Scanner", headerRight }} />
       <PageHost server={server} page="scan.html" title="Scanner" sendRef={page}
         load={() => {
@@ -209,7 +209,7 @@ export default function Scanner() {
 
       <Sheet open={signing} onClose={() => !busy && setSigning(false)} title="Sign a PDF">
         <T muted size={13.5} style={{ marginTop: -6 }}>Choose a PDF or a document photo. Photos become PDFs for signing.</T>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, height: 46, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: c.borderStrong, backgroundColor: c.input }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: c.borderStrong, backgroundColor: c.input }}>
           <Ionicons name="search" size={18} color={c.muted} />
           <TextInput value={query} onChangeText={setQuery} placeholder="Search your PDFs" placeholderTextColor={c.muted} editable={!busy}
             autoCorrect={false} returnKeyType="search" accessibilityLabel="Search your PDFs"

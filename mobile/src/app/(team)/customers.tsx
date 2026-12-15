@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { router } from "expo-router";
-import { FlatList, Platform, View } from "react-native";
+import { FlatList, View } from "react-native";
 import { useTeam } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { dateTime } from "@/lib/format";
 import type { User } from "@/lib/types";
 import { Avatar, Button, Chips, Empty, Pill, SearchBar, T } from "@/components/ui";
@@ -30,8 +30,8 @@ export default function Customers() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.screen }}>
-      <SearchBar value={q} onChange={setQ} placeholder="Search name or email" />
+    <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
+      <SearchBar clearable value={q} onChange={setQ} placeholder="Search name or email" />
       <Chips<F> value={f} onChange={setF} items={[
         { id: "unverified", label: "Not verified", count: all.filter((u) => !u.verified).length },
         { id: "verified", label: "Verified", count: all.filter((u) => u.verified).length },

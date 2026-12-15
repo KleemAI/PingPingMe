@@ -43,7 +43,7 @@ export default function Market() {
   return (
     <GlassScreen>
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 6, flexDirection: "row", alignItems: "center" }}>
-        <Text style={{ flex: 1, color: g.text, fontSize: 32, fontWeight: "800", letterSpacing: -0.5 }}>P2P</Text>
+        <Text style={{ flex: 1, color: g.text, fontSize: 24, fontWeight: "600", letterSpacing: -0.4 }}>P2P market</Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginRight: 6 }}>
           <Text style={{ color: g.text, fontSize: 16, fontWeight: "600" }}>INR</Text>
         </View>
@@ -56,7 +56,7 @@ export default function Market() {
         keyExtractor={(a) => a.id}
         refreshing={busy}
         onRefresh={async () => { setBusy(true); await reload(); setBusy(false); }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: cats.length > 1 ? 0 : 12, gap: 14, paddingBottom: 40 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: cats.length > 1 ? 0 : 12, gap: 12, paddingBottom: 56 }}
         ListEmptyComponent={<Empty icon="storefront-outline" title={term || cat !== "All" ? "Nothing matches" : "Nothing for sale yet"} text="Sell something of your own — it shows up here for everyone." />}
         ListFooterComponent={<Pressable onPress={() => router.push("/p2p/new-ad")} style={{ alignSelf: "center", paddingVertical: 14 }}><Text style={{ color: g.accent, fontWeight: "600", fontSize: 15 }}>+ Sell a product</Text></Pressable>}
         renderItem={({ item }) => <ListingCard ad={item} m={merchant(item.merchantId)} />}

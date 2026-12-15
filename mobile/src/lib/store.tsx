@@ -27,7 +27,7 @@ export type CodeSent = { email: string; retryIn: number; devCode?: string };
  * The web app's address (:3000) works too — it forwards /api/* to the backend.
  * The web preview (/m) is served by the web app itself, so it uses relative paths ("").
  */
-const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === "web" ? "" : "http://192.168.1.10:4000");
+const DEFAULT_SERVER = normalizeServer(process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === "web" ? "" : Platform.OS === "android" ? "http://10.0.2.2:4000" : "http://127.0.0.1:4000"));
 /**
  * Scheduled messages changed here (scheduled, edited, cancelled, sent now): the lists (useScheduled) re-read at once
  * instead of waiting for the whole app state to reload first.
@@ -97,13 +97,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<ServerState | null>(null);
   const peopleFeed = useMemo(() => createPeopleFeed(server, token), [server, token]);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const version = useRef(0);
   const tokenRef = useRef<string | null>(null);
   const serverRef = useRef(server);
-  tokenRef.current = token;
-  serverRef.current = server;
+
 
   const toast = useCallback((text: string, kind: Toast["kind"] = "ok") => {
     const id = Math.random();
@@ -121,6 +120,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     clearOutbox(); // unsent messages belong to this account only
     await storage.remove("bm_token");
     version.current = 0;
+    tokenRef.current = null;
     setToken(null);
     setState(null);
   }, []);
@@ -152,6 +152,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       const [s, t] = await Promise.all([storage.get("bm_server"), storage.get("bm_token")]);
+      if (process.env.EXPO_PUBLIC_APP_ENV === "production" && s !== DEFAULT_SERVER) {
+        // An old test session belongs only to its original server.
+        setReady(true);
+        return;
+      }
       if (s !== null) setServer(s);
       serverRef.current = s ?? DEFAULT_SERVER;
       if (t) { tokenRef.current = t; setToken(t); await refresh(); }
@@ -226,6 +231,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     await storage.set("bm_server", base);
     await storage.set("bm_token", t);
     setServer(base);
+    serverRef.current = base;
     tokenRef.current = t;
     version.current = 0;
     setToken(t);

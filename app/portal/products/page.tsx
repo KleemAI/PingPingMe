@@ -18,12 +18,12 @@ export default function PortalProducts() {
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight">My products</h1>
-          <p className="text-[13.5px] text-[var(--muted)]">Propose products or services you can supply. Our team reviews them, sets the customer price and publishes them. Customers don&apos;t see your name or your price.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">My products</h1>
+          <p className="text-sm text-[var(--muted)]">Propose products or services you can supply. Our team reviews them, sets the customer price and publishes them. Customers don&apos;t see your name or your price.</p>
         </div>
         <Button onClick={() => setEdit("new")}><Plus size={16} /> Propose a product</Button>
       </div>
-      <div className="glass overflow-hidden rounded-[20px]">
+      <div className="glass overflow-hidden rounded-2xl">
         {rs.products.length === 0 && <Empty icon={ShoppingBag} title="No products yet" text="Propose what you can supply — our team publishes it after a quick review." />}
         {rs.products.map((p) => (
           <div key={p.id} className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-4 py-3 last:border-0">

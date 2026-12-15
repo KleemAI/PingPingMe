@@ -14,8 +14,9 @@ export default function PortalTabs() {
   const { unread } = usePersonalChats();
   const needs = rs.requests.filter((r) => r.resellerId === rs.reseller.id && (r.resellerResponse === "pending" || r.resellerResponse === "clarification")).length;
   const active = rs.orders.filter((o) => ["confirmed", "in_progress"].includes(o.status)).length;
-  const icon = (name: keyof typeof Ionicons.glyphMap) => ({ color, focused }: { color: ColorValue; focused: boolean }) =>
-    <Ionicons name={(focused ? name : `${name}-outline`) as keyof typeof Ionicons.glyphMap} size={24} color={color as string} />;
+  const icon = (name: keyof typeof Ionicons.glyphMap) => function TabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
+    return <Ionicons name={(focused ? name : `${name}-outline`) as keyof typeof Ionicons.glyphMap} size={24} color={color as string} />;
+  };
   return (
     <Tabs screenOptions={{
       headerRight: () => <HeaderActions />,

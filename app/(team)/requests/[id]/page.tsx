@@ -105,12 +105,12 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
           <Card title={<span className="flex items-center gap-2"><MessageCircle size={15} /> Customer</span>}>
             <div className="space-y-2 p-4 text-[13px]">
               <div className="flex items-center gap-2.5"><Avatar name={ct.name} size={36} /><div><div className="font-medium">{ct.name}</div><div className="text-[var(--muted)]">{co ? co.name : ct.type === "business" ? "Business" : "Customer"} · {ct.phone}</div></div></div>
-              {conv && <Link href={`/inbox/${ct.type}?c=${conv.id}`} className="inline-block font-medium text-[var(--accent)] hover:underline">Open conversation →</Link>}
+              {conv && <Link href={`/inbox/${ct.type}?c=${conv.id}`} className="inline-block font-medium text-[var(--accent-strong)] hover:underline">Open conversation →</Link>}
               <div className="rounded-[14px] bg-[var(--panel-2)] p-3">
-                <div className="mb-1 text-[11.5px] font-semibold text-[var(--muted)]">REQUIREMENT · shared with reseller</div>
+                <div className="mb-1 text-xs font-semibold text-[var(--muted)]">REQUIREMENT · shared with reseller</div>
                 <p className="whitespace-pre-wrap">{r.requirement}</p>
               </div>
-              <p className="text-[11.5px] text-[var(--muted)]"><ShieldCheck size={12} className="mr-1 inline" />Reseller sees only first name & city — no phone, chat, or internal notes.</p>
+              <p className="text-xs text-[var(--muted)]"><ShieldCheck size={12} className="mr-1 inline" />Reseller sees only first name & city — no phone, chat, or internal notes.</p>
             </div>
           </Card>
 
@@ -129,7 +129,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
               ) : <p className="text-[var(--muted)]">No reseller yet. {r.assignments.length ? "Previous reseller declined or was removed." : "Pick a match to share the requirement."}</p>}
               {r.assignments.length > 0 && (
                 <div className="mt-3 border-t border-[var(--border)] pt-3">
-                  <div className="mb-1.5 text-[11.5px] font-semibold text-[var(--muted)]">ASSIGNMENT HISTORY</div>
+                  <div className="mb-1.5 text-xs font-semibold text-[var(--muted)]">ASSIGNMENT HISTORY</div>
                   <ol className="space-y-1.5">
                     {[...r.assignments].reverse().map((a, i) => (
                       <li key={i} className="text-[12.5px]">
@@ -148,7 +148,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
         <Card className="flex h-[640px] flex-col overflow-hidden xl:sticky xl:top-4 xl:h-[calc(100dvh-140px)] xl:min-h-[520px]">
           <div className="flex border-b border-[var(--border)]">
             {([["reseller", `Reseller thread`, Store, resShown.length], ["customer", "Customer thread", MessageCircle, custShown.length]] as const).map(([k, l, Icon, n]) => (
-              <button key={k} onClick={() => setTab(k)} className={`flex flex-1 items-center justify-center gap-2 border-b-2 py-3 text-[13.5px] font-medium ${tab === k ? (k === "reseller" ? "border-sky-500 text-sky-600 dark:text-sky-300" : "border-[var(--accent)] text-[var(--accent-strong)]") : "border-transparent text-[var(--muted)]"}`}>
+              <button key={k} onClick={() => setTab(k)} className={`flex flex-1 items-center justify-center gap-2 border-b-2 py-3 text-sm font-medium ${tab === k ? (k === "reseller" ? "border-sky-500 text-sky-600 dark:text-sky-300" : "border-[var(--accent)] text-[var(--accent-strong)]") : "border-transparent text-[var(--muted)]"}`}>
                 <Icon size={15} /> {l} <span className="text-[11px] opacity-70">{n}</span>
               </button>
             ))}
@@ -222,7 +222,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
           {cases.length > 0 && (
             <Card title={<span className="flex items-center gap-2"><Scale size={15} /> Cases</span>}>
               <ul className="divide-y divide-[var(--border)]">
-                {cases.map((c) => <li key={c.id}><Link href={`/mediation?case=${c.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-[var(--hover)]"><span className="font-mono text-[11.5px] text-[var(--muted)]">{c.ref}</span><span className="min-w-0 flex-1 truncate">{c.title}</span><StatusPill meta={CASE_STATUS[c.status]} /></Link></li>)}
+                {cases.map((c) => <li key={c.id}><Link href={`/mediation?case=${c.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-[var(--hover)]"><span className="font-mono text-xs text-[var(--muted)]">{c.ref}</span><span className="min-w-0 flex-1 truncate">{c.title}</span><StatusPill meta={CASE_STATUS[c.status]} /></Link></li>)}
               </ul>
             </Card>
           )}
@@ -267,7 +267,7 @@ function AssignModal({ r, onClose }: { r: Request; onClose: () => void }) {
 
   return (
     <Modal open onClose={onClose} title={r.resellerId ? "Reassign reseller" : "Assign reseller"} wide>
-      <p className="mb-3 flex items-center gap-1.5 text-[13px] text-[var(--muted)]"><Sparkles size={14} className="text-[var(--accent)]" /> Ranked by category, service area, availability and current workload. One active reseller per request.</p>
+      <p className="mb-3 flex items-center gap-1.5 text-[13px] text-[var(--muted)]"><Sparkles size={14} className="text-[var(--accent-strong)]" /> Ranked by category, service area, availability and current workload. One active reseller per request.</p>
       <div className="scroll-thin max-h-72 space-y-2 overflow-y-auto">
         {ranked.map(({ x, cat, area, eligible }) => (
           <button key={x.id} disabled={!eligible || x.id === r.resellerId} onClick={() => setPick(x.id)}

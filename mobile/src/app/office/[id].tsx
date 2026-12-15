@@ -6,7 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { shrinkPhoto } from "@/lib/media";
 import { makeSaver, OFFICE_TITLE_MAX, officeCall, OfficeError, openFile, pdfFileId, UNTITLED, type OfficeDoc, type OfficeDocInfo, type SaveState } from "@/lib/office";
 import { File, Paths } from "expo-file-system";
@@ -48,7 +48,7 @@ export default function OfficeFile() {
   const versionRef = useRef<number | undefined>(undefined);
   const [title, setTitle] = useState<string | null>(null);
   const autoTitle = useRef(false);
-  const saver = useMemo(() => makeSaver(api, id, setSave, 500, versionRef.current), [api, id, doc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saver = useMemo(() => makeSaver(api, id, setSave, 500, doc?.updatedAt), [api, id, doc?.updatedAt]);
   const base = server.replace(/\/$/, "");
   const fileUrl = (fileId: string) => `${base}/api/v1/files/${fileId}?access_token=${encodeURIComponent(token ?? "")}`;
 
@@ -169,7 +169,6 @@ export default function OfficeFile() {
   const hits = useMemo(() => (deck ? findInDeck(deck, findRegex(search.query, search.matchCase, search.wholeWord)) : []), [deck, search]);
   const at = hits.length ? Math.min(hitAt, hits.length - 1) : -1;
   const goTo = (i: number) => { setHitAt(i); if (hits[i]) setJump((j) => ({ slide: hits[i].slide, n: (j?.n ?? 0) + 1 })); };
-  useEffect(() => { if (hits.length) goTo(Math.min(hitAt, hits.length - 1)); }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [sharing, setSharing] = useState(false);
   const share = async () => {
@@ -241,7 +240,11 @@ export default function OfficeFile() {
       <>
         {finding && (
           <FindPanel count={hits.length} at={at} lastReplaced={lastReplaced} canUndo={!!undoDeck}
-            onFind={(o) => { setSearch(o); setHitAt(0); setLastReplaced(null); }}
+            onFind={(o) => {
+              setSearch(o); setHitAt(0); setLastReplaced(null);
+              const first = findInDeck(deck, findRegex(o.query, o.matchCase, o.wholeWord))[0];
+              if (first) setJump((j) => ({ slide: first.slide, n: (j?.n ?? 0) + 1 }));
+            }}
             onStep={(dir) => { if (hits.length) goTo((at + dir + hits.length) % hits.length); }}
             onReplace={(w) => {
               if (at < 0) return;
@@ -263,7 +266,7 @@ export default function OfficeFile() {
   } else body = <Empty icon="document-outline" title="This file opens from the Office list" />;
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.screen }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
       <Stack.Screen options={{ title: title ?? doc?.title ?? (name || "Opening…"), headerRight }} />
       {doc && <OfficeTip kind={doc.kind} />}
       {body}

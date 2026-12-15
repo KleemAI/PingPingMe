@@ -1,12 +1,17 @@
 "use client";
 
+import { createdContact, reportInvitation } from "../mobile/src/shared/invitations";
+import { ChatPhoto } from "@/components/ChatPhoto";
+import { indexMessages } from "@/mobile/src/shared/inbox";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { OpenNavigation, WelcomeToolbar } from "./layout/TeamRail";
+import ChatWelcome from "./layout/ChatWelcome";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
+import { validPhone, indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
 import { ForwardDialog, GroupView, NewGroup, PersonalChatView, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
 import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
-import { arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
+import { arrange, hasUnread, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { useE2E } from "@/lib/client/e2e";
 import { typingText, useTypingAll } from "@/lib/client/typing";
 import { NewCommunity } from "./Community";
@@ -14,7 +19,7 @@ import { SearchChips, SearchResults, useGlobalSearch, type SearchHit, type Searc
 import { fuzzyScore } from "@/lib/fuzzy";
 import { matchesChatUsername } from "@/lib/username";
 import {
-  Loader2, Search, ArrowLeft, PanelRightOpen, PanelRightClose, Tag, Plus, ClipboardList, Bell, Scale, Building2, User as UserIcon, Pencil, RefreshCw,
+  Menu, SlidersHorizontal, Check, ListChecks, Loader2, Search, ArrowLeft, PanelRightOpen, PanelRightClose, Tag, Plus, ClipboardList, Bell, Scale, Building2, User as UserIcon, Pencil, RefreshCw,
   Phone, Mail, MapPin, MessageSquarePlus, Inbox as InboxIcon, AlertCircle, Users, Megaphone, X, Package, Download, MoreVertical, Ban,
 } from "lucide-react";
 import { ask } from "./Confirm";
@@ -43,26 +48,37 @@ export function useContactBlock() {
 type Filter = "open" | "all" | "blocked" | "mine" | "unassigned" | "unread" | "unanswered" | "failed" | "waiting_customer" | "waiting_reseller" | "resolved" | `label:${string}`;
 
 export default function Inbox({ kind }: { kind: ContactType }) {
+  const openNavigation = useContext(OpenNavigation);
+  const welcomeToolbar = useContext(WelcomeToolbar);
   const { team, now, act } = useTeam();
   const db = team!.db;
   const me = team!.me;
   const params = useSearchParams();
+  const scope = kind === "business" ? "business" : params.get("scope") ?? "all";
+  const combined = scope === "all";
+  const showPersonal = combined || scope === "personal";
+  const showGroups = combined || scope === "groups";
   const router = useRouter();
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<Filter>((params.get("filter") as Filter) ?? "open");
+  const [filter, setFilter] = useState<Filter>((params.get("filter") as Filter) ?? "all");
   const activeId = params.get("c");
   const [details, setDetails] = useState(false);
-  useEffect(() => { if (window.innerWidth >= 1536) setDetails(true); }, []);
+
   const [newChat, setNewChat] = useState(false);
+  const [businessForm, setBusinessForm] = useState(false);
+  const [create, setCreate] = useState(false);
   const [simulate, setSimulate] = useState(false);
 
   useEffect(() => { const f = params.get("filter"); if (f) setFilter(f as Filter); }, [params]);
 
-  const contactOf = (c: Conversation) => db.contacts.find((x) => x.id === c.contactId)!;
+  const contactIndex = useMemo(() => new Map(db.contacts.map(ct => [ct.id, ct])), [db.contacts]);
+  const ix = useChatPrefs();
+  const { latest, failedIds } = useMemo(() => indexMessages(db.messages), [db.messages]);
+  const contactOf = (c: Conversation) => contactIndex.get(c.contactId)!;
   const companyOf = (ct?: Contact) => db.companies.find((x) => x.id === ct?.companyId);
-  const lastMsg = (cid: string) => db.messages.filter((m) => m.conversationId === cid && m.audience !== "reseller").at(-1);
+  const lastMsg = (cid: string) => latest.get(cid);
 
-  const convs = useMemo(() => db.conversations.filter((c) => contactOf(c)?.type === kind), [db, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const convs = useMemo(() => db.conversations.filter((c) => combined || contactOf(c)?.type === scope), [db, scope, combined]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const term = useMemo(() => searchTerm(q), [q]);
   const customerByContact = useMemo(() => indexCustomerAccounts(db.customers), [db.customers]);
@@ -76,23 +92,23 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           case "open": if (c.status === "resolved") return false; break;
           case "mine": if (c.assigneeId !== me.id || c.status === "resolved") return false; break;
           case "unassigned": if (c.assigneeId || c.status === "resolved") return false; break;
-          case "unread": if (!c.unread) return false; break;
+          case "unread": if (!hasUnread(ix, "conv", c)) return false; break;
           case "unanswered": if (!isUnanswered(db, c.id, now)) return false; break;
-          case "failed": if (!db.messages.some((m) => m.conversationId === c.id && m.status === "failed")) return false; break;
+          case "failed": if (!failedIds.has(c.id)) return false; break;
           case "waiting_customer": case "waiting_reseller": case "resolved": if (c.status !== filter) return false; break;
           default: if (filter.startsWith("label:") && !c.labels.includes(filter.slice(6))) return false;
         }
         if (!term.text) return true;
         const ct = contactOf(c);
         const customerMatch = matchesChatUsername(term.text, customerByContact.get(ct.id)?.username);
-        const contactMatch = kind === "business" && matches(term, { name: ct.name, phone: ct.phone, email: ct.email, company: companyOf(ct)?.name });
+        const contactMatch = matches(term, { name: ct.name, phone: ct.phone, email: ct.email, company: companyOf(ct)?.name });
         return customerMatch || contactMatch ||
           db.messages.some((m) => m.conversationId === c.id && m.text.toLowerCase().includes(term.text));
       })
       .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-  }, [convs, filter, term, db, now, me.id, kind, customerByContact]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [convs, filter, term, db, now, me.id, kind, customerByContact, ix]); // eslint-disable-line react-hooks/exhaustive-deps
   // people found by the search who have no chat yet (contacts and app customers)
-  const fresh = useMemo(() => newChatCandidates(db, kind, term), [db, kind, term]);
+  const fresh = useMemo(() => [...newChatCandidates(db, kind, term), ...(combined ? newChatCandidates(db, "business", term) : [])], [db, kind, term, combined]);
   const [starting, setStarting] = useState<string | null>(null);
   const startChat = async (n: NewChat) => {
     setStarting(n.key);
@@ -116,7 +132,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const matchedConversations = new Set(list.map((c) => c.id));
   const matchedCustomers = new Set([...list.map((c) => customerByContact.get(c.contactId)?.id), ...fresh.map((c) => c.userId)]);
   const extraHits = (hits ?? []).filter((h) => {
-    if (h.type === "business") return h.target.inbox === kind && !matchedConversations.has(h.target.conversationId);
+    if (h.type === "business") return (combined || h.target.inbox === kind) && !matchedConversations.has(h.target.conversationId);
     if (stype !== "all") return false;
     if (h.type === "person") return !matchedCustomers.has(h.target.userId);
     return h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:"));
@@ -137,14 +153,13 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   // a personal chat opened here (?p=<their user id>), like a group: the inbox list stays beside it
   const activePm = kind === "customer" && !activeGroup ? personal?.find((pc) => pc.with.id === params.get("p")) ?? null : null;
   // member names: in a large group only the listed page (admins + first 200) is matched
-  const shownGroups = kind !== "customer" || (term.text && stype === "business") ? [] : groups.filter((g) => term.text
+  const shownGroups = !showGroups || (term.text && stype === "business") ? [] : groups.filter((g) => term.text
     ? fuzzyScore(term.text, g.name) >= 0.55 || g.members.some((m) => matchesChatUsername(term.text, m.username))
-    : filter === "open" || filter === "all" || (filter === "unread" && g.unread > 0));
+    : filter === "open" || filter === "all" || (filter === "unread" && hasUnread(ix, "group", g)));
   // personal chats too, like WhatsApp: one list, the latest chat on top (a search finds people through the results below)
-  const shownChats = kind !== "customer" || term.text ? [] : (personal ?? []).filter((pc) => pc.messages.length > 0 &&
-    (filter === "open" || filter === "all" || (filter === "unread" && pc.unread > 0)));
+  const shownChats = !showPersonal || term.text ? [] : (personal ?? []).filter((pc) => pc.messages.length > 0 &&
+    (filter === "open" || filter === "all" || (filter === "unread" && hasUnread(ix, "pm", pc))));
   // pinned chats and folders (yours only; the phone shows the same)
-  const ix = useChatPrefs();
   const [tab, setTab] = useFolderTab(ix);
   const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
   const pmBlock = useBlocking(reloadGroups);
@@ -160,11 +175,13 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   // a search lists every match newest first; otherwise the folder tab's chats, pinned on top
   const rows = term.text ? rowsAll.sort((a, b) => b.at - a.at) : arrange(rowsAll, ix, tab, refOf, (r) => r.at);
   // folder badges: unread chats of this inbox (blocked contacts left out)
-  const folderPool: Row[] = [
-    ...convs.filter((c) => !contactOf(c)?.blockedAt).map((c) => ({ kind: "conv" as const, c, at: c.lastMessageAt })),
-    ...(kind === "customer" ? groups.map((g) => ({ kind: "group" as const, g, at: g.lastMessageAt })) : []),
-    ...(kind === "customer" ? (personal ?? []).filter((pc) => pc.messages.length > 0).map((pc) => ({ kind: "pm" as const, pc, at: pc.lastMessageAt })) : []),
+  const allChats: Row[] = [
+    ...db.conversations.filter((c) => !contactOf(c)?.blockedAt).map((c) => ({ kind: "conv" as const, c, at: c.lastMessageAt })),
+    ...groups.map((g) => ({ kind: "group" as const, g, at: g.lastMessageAt })),
+    ...(personal ?? []).filter((pc) => pc.messages.length > 0).map((pc) => ({ kind: "pm" as const, pc, at: pc.lastMessageAt })),
   ];
+  const folderPool = combined ? allChats : allChats.filter(row =>
+    row.kind === "pm" ? showPersonal : row.kind === "group" ? showGroups : contactOf(row.c)?.type === scope);
   const folderUnread = (f: string) => unreadChats(folderPool, ix, f, refOf, unreadOf);
   const menuOf = (r: Row): MenuChat => {
     if (r.kind === "pm") {
@@ -208,49 +225,115 @@ export default function Inbox({ kind }: { kind: ContactType }) {
     router.replace(`?${sp.toString()}`, { scroll: false });
   };
 
-  const count = (f: (c: Conversation) => boolean) => convs.filter((c) => !contactOf(c)?.blockedAt && f(c)).length;
-  const blockedCount = convs.filter((c) => !!contactOf(c)?.blockedAt).length;
+  const [selection, setSelection] = useState<ChatRef[] | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const checked = (row: Row) => selection?.some(chat => chat.kind === refOf(row).kind && chat.id === refOf(row).id) ?? false;
+  function toggleRow(row: Row) {
+    if (!selection || clearing) return;
+    if (checked(row)) setSelection(selection.filter(chat => chat.kind !== refOf(row).kind || chat.id !== refOf(row).id));
+    else if (selection.length < 50) setSelection([...selection, refOf(row)]);
+  }
+  async function clearSelected() {
+    if (!selection?.length || clearing) return;
+    const title = "Clear " + selection.length + (selection.length === 1 ? " chat?" : " chats?");
+    if (!await ask({title, message:"Your message history in the selected chats will be cleared. Others keep their copies. This cannot be undone.", ok:"Clear selected", danger:true})) return;
+    setClearing(true);
+    try {
+      await act("chat.clearSelected", {chats:selection}, "Selected chats cleared");
+      setSelection(null);
+      await reloadGroups();
+    } catch { /* Store reports errors. */ } finally { setClearing(false); }
+  }
+
+  const [filters,setFilters] = useState(false);
+  const quick = [
+    {id:"all", label:"All chats", icon:InboxIcon}, {id:"unread", label:"Unread", icon:Mail},
+    {id:"category:personal", label:"Personal", icon:UserIcon}, {id:"category:groups", label:"Groups", icon:Users},
+    {id:"category:customer", label:"Customers", icon:MessageSquarePlus}, {id:"category:business", label:"Business", icon:Building2},
+  ];
+  const current = combined ? filter : "category:" + scope;
+  function choose(value:string) {
+    setFilters(false);
+    const category = value.startsWith("category:") ? value.slice(9) : "all";
+    setFilter(category === "all" ? value as Filter : "all");
+    if (scope !== category || params.has("filter")) router.push(category === "business" ? "/inbox/business" : category === "all" ? "/inbox/customer?filter=" + encodeURIComponent(value) : "/inbox/customer?scope=" + category);
+  }
+  const count = (f: (c: Conversation) => boolean) => db.conversations.filter((c) => !contactOf(c)?.blockedAt && f(c)).length;
+  const blockedCount = db.conversations.filter((c) => !!contactOf(c)?.blockedAt).length;
   const tabs: { id: Filter; label: string; count?: number }[] = [
     { id: "open", label: "Open", count: count((c) => c.status !== "resolved") },
     { id: "mine", label: "Mine", count: count((c) => c.assigneeId === me.id && c.status !== "resolved") },
     { id: "unassigned", label: "Unassigned", count: count((c) => !c.assigneeId && c.status !== "resolved") },
-    { id: "unread", label: "Unread", count: count((c) => c.unread > 0) },
+    { id: "unread", label: "Unread", count: unreadChats(allChats, ix, tab, refOf, unreadOf) },
     { id: "unanswered", label: "Unanswered", count: count((c) => isUnanswered(db, c.id, now)) },
     { id: "waiting_customer", label: "Waiting on customer" },
     { id: "waiting_reseller", label: "Waiting on reseller" },
     { id: "resolved", label: "Resolved" },
-    { id: "failed", label: "Failed sends", count: count((c) => db.messages.some((m) => m.conversationId === c.id && m.status === "failed")) },
+    { id: "failed", label: "Failed sends", count: count((c) => failedIds.has(c.id)) },
     { id: "all", label: "All" },
     ...db.settings.labels.map((l) => ({ id: `label:${l.id}` as Filter, label: l.name })),
     ...(blockedCount || filter === "blocked" ? [{ id: "blocked" as Filter, label: "Blocked", count: blockedCount }] : []),
   ];
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="pp-inbox flex h-full min-h-0">
       {/* list */}
-      <section className={`${active || activeGroup || activePm ? "hidden md:flex" : "flex"} glass-bar w-full flex-col border-r border-[var(--border)] md:w-[340px] md:shrink-0 xl:w-[380px]`}>
-        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
-          <div>
-            <h1 className="text-[20px] font-bold">{kind === "customer" ? "Customer inbox" : "Business inbox"}</h1>
-            <p className="text-[12px] text-[var(--muted)]">{kind === "customer" ? "Individual customers" : "Companies, bulk enquiries & quote requests"}</p>
-          </div>
-          <div className="flex gap-1">
-            <button onClick={() => setSimulate(true)} title="Simulate incoming message" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><Download size={18} /></button>
-            <button onClick={() => setNewChat(true)} title="New chat" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MessageSquarePlus size={19} /></button>
-            {kind === "customer" && <button onClick={() => setNewGroup(true)} title="New group" aria-label="New group" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><Users size={19} /></button>}
-            {kind === "customer" && <button onClick={() => setNewCommunity(true)} title="New community" aria-label="New community" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><Megaphone size={19} /></button>}
-          </div>
+      <section className={`${active || activeGroup || activePm ? "hidden md:flex" : "flex"} pp-list w-full flex-col border-r border-[var(--border)] md:w-[340px] md:shrink-0 xl:w-[360px]`}>
+        <div className="flex items-center justify-between gap-2 px-4 py-3">
+          {selection ? <>
+            <button aria-label="Cancel selection" disabled={clearing} className="grid size-11 place-items-center" onClick={()=>setSelection(null)}><X size={20}/></button>
+            <span className="text-sm font-medium">{selection.length} / 50 selected</span>
+            <button className="min-h-11 text-sm font-semibold text-[var(--danger)] disabled:opacity-50" disabled={!selection.length || clearing} onClick={clearSelected}>Clear selected</button>
+          </> : <>
+          {openNavigation && <button aria-label="Open navigation" onClick={openNavigation} className="pp-icon grid lg:hidden"><Menu size={20}/></button>}
+          <h1 className="mr-auto text-2xl font-semibold tracking-tight">Chats</h1>
+          {!term.text && <button aria-label="Select chats" title="Select chats" className="grid size-11 place-items-center rounded-full hover:bg-[var(--hover)]" onClick={()=>setSelection([])}><ListChecks size={22}/></button>}
+          <button onClick={() => setCreate(true)} title="New chat" aria-label="New chat" className="pp-action grid size-11 place-items-center rounded-2xl"><Plus size={22} /></button></>}
         </div>
-        <div className="px-3 pb-2">
-          <label className="flex items-center gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--input)] px-3 py-[7px] focus-within:border-[var(--accent)]">
+        <Modal open={create} onClose={() => setCreate(false)} title="New chat">
+          <div className="grid gap-3">
+            <ChatPhoto />
+            <Button onClick={() => { setCreate(false); setNewChat(true); }}><MessageSquarePlus size={19} />{kind === "customer" ? "New customer" : "New business contact"}</Button>
+            {combined && <Button onClick={() => { setCreate(false); setBusinessForm(true); setNewChat(true); }}><Building2 size={19} />New business contact</Button>}
+            {kind === "customer" && <>
+              <Button onClick={() => { setCreate(false); setNewGroup(true); }}><Users size={19} />New group</Button>
+              <Button onClick={() => { setCreate(false); setNewCommunity(true); }}><Megaphone size={19} />New community</Button>
+            </>}
+            {process.env.NODE_ENV === "development" && params.get("devTools") === "1" && <Button onClick={() => { setCreate(false); setSimulate(true); }}><Download size={18} />Simulate incoming message</Button>}
+          </div>
+        </Modal>
+        <div className={selection ? "hidden" : "flex items-center gap-2 px-3 pb-2"}>
+          <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl border border-transparent bg-[var(--panel-2)] px-3 py-2 focus-within:border-[var(--accent)]">
             <Search size={16} className="text-[var(--muted)]" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "business" ? "Search company, contact or message" : "Search @username or message"} spellCheck={false} className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "business" ? "Search business chats" : "Search chats or people"} spellCheck={false} className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
             {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-[var(--muted)]"><X size={15} /></button>}
           </label>
+          {!term.text && !selection && <button title="Filters" aria-label="Filter chats" aria-haspopup="dialog" onClick={() => setFilters(true)}
+            className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--accent-soft)] px-3 text-sm font-semibold text-[var(--accent-strong)]"><SlidersHorizontal size={17}/> Filters</button>}
+          <Modal open={filters} onClose={() => setFilters(false)} title="Filter chats">
+            <div className="grid grid-cols-2 gap-2">
+              {quick.map(({id,label,icon:Icon}) => <button key={id} aria-pressed={current === id} onClick={() => choose(id)}
+                className={"flex min-h-14 items-center gap-2 rounded-2xl border px-3 text-left text-sm font-medium " + (current === id ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-[var(--border)] hover:bg-[var(--hover)]")}>
+                <Icon size={18} className="shrink-0 text-[var(--accent-strong)]"/>{label}
+                {id === "unread" && <span className="ml-auto tabular-nums">{tabs.find(t=>t.id==="unread")?.count}</span>}
+                {current === id && <Check className="ml-auto shrink-0" size={16}/>}
+              </button>)}
+            </div>
+            <details className="mt-3 border-t border-[var(--border)]" open={!quick.some(t=>t.id===current)}>
+              <summary className="cursor-pointer py-4 text-sm font-semibold">More filters</summary>
+              {tabs.filter(t=>t.id !== "all" && t.id !== "unread").map(t=><button key={t.id} aria-pressed={current===t.id} onClick={()=>choose(t.id)}
+                className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)] aria-pressed:bg-[var(--accent-soft)]">
+                {t.id.startsWith("label:") && <Tag size={16}/>}{t.label}<span className="ml-auto text-[var(--muted)]">{t.count}</span>{current===t.id && <Check size={16}/>}
+              </button>)}
+            </details>
+          </Modal>
         </div>
-        {term.text && !unavailable ? <SearchChips value={stype} onChange={setStype} /> : <>
+        {!selection && current !== "all" && <button aria-label="Reset filter" onClick={()=>choose("all")} className="mx-3 mb-2 flex min-h-10 max-w-[90%] items-center gap-2 self-start rounded-full bg-[var(--accent-soft)] px-4 text-sm font-semibold text-[var(--accent-strong)]">
+          <span className="truncate">{[...quick,...tabs].find(t=>t.id===current)?.label ?? current}</span><X size={16}/>
+        </button>}
+        {selection ? null : term.text && !unavailable ? <SearchChips value={stype} onChange={setStype} /> : <>
           <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />
-          <div className="px-3 pt-2 pb-2"><Tabs tabs={tabs} value={filter} onChange={setFilter} /></div>
+
         </>}
         {!localOnly ? (
           <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} error={searchError} onOpen={openHit} /></ul>
@@ -273,22 +356,22 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               const typing = pc.blocked ? null : typingText(typingByChat[`pm:${pc.id}`] ?? [], false);
               return (
                 <li key={pc.id} className="group relative">
-                  <button onClick={() => selectPm(pc.with.id)} onContextMenu={onMenu(row)} className={`flex w-full items-center gap-3 px-3 text-left transition ${pc.id === activePm?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
-                    <Avatar name={pc.with.name} size={46} />
+                  <button aria-pressed={selection ? checked(row) : undefined} onClick={() => selection ? toggleRow(row) : selectPm(pc.with.id)} onContextMenu={selection ? undefined : onMenu(row)} className={`flex w-full items-center gap-3 px-4 text-left transition-shadow ${pc.id === activePm?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
+                  {selection && <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full border border-[var(--accent-strong)] text-[var(--accent-strong)]">{checked(row) && <Check size={15}/>}</span>}
+                    <Avatar photo={pc.with.photo} name={pc.with.name} size={48} />
                     <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate text-[15px]">{pc.with.name}</span>
-                        <span className={`shrink-0 text-[11.5px] ${pc.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(pc.lastMessageAt)}</span>
+                        <span title={pc.with.role === "team" ? "Personal · our team" : "Personal"} className="truncate text-base font-semibold">{pc.with.name}</span>
+                        <span className={`shrink-0 text-xs ${pc.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent-strong)]" : "text-[var(--muted)]"}`}>{listTime(pc.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
                         {typing ? <span className="truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="truncate">{callPreview(last, me.id, false) ?? (last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}` : "")}</span>}
                         <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={pc.unread} />
-                        {pc.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{pc.unread}</span>}
+                        {pc.unread > 0 && <span className="pp-unread ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{pc.unread}</span>}
                       </div>
-                      <div className="mt-1 flex items-center gap-1"><span className="rounded-full border border-[var(--border)] bg-[var(--input)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{pc.with.role === "team" ? "Personal · our team" : "Personal"}</span></div>
                     </div>
                   </button>
-                  <RowMenuButton onOpen={onMenu(row)} />
+                  {!selection && <RowMenuButton onOpen={onMenu(row)} />}
                 </li>
               );
             }
@@ -298,22 +381,22 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               const typing = typingText(typingByChat[`group:${g.id}`] ?? [], true);
               return (
                 <li key={g.id} className="group relative">
-                  <button onClick={() => selectGroup(g.id)} onContextMenu={onMenu(row)} className={`flex w-full items-center gap-3 px-3 text-left transition ${g.id === activeGroup?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
-                    <Avatar name={g.name} size={46} group announcement={g.announcement} />
+                  <button aria-pressed={selection ? checked(row) : undefined} onClick={() => selection ? toggleRow(row) : selectGroup(g.id)} onContextMenu={selection ? undefined : onMenu(row)} className={`flex w-full items-center gap-3 px-4 text-left transition-shadow ${g.id === activeGroup?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
+                  {selection && <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full border border-[var(--accent-strong)] text-[var(--accent-strong)]">{checked(row) && <Check size={15}/>}</span>}
+                    <Avatar photo={g.photo} name={g.name} size={50} group announcement={g.announcement} />
                     <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate text-[15px]">{g.name}</span>
-                        <span className={`shrink-0 text-[11.5px] ${g.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(g.lastMessageAt)}</span>
+                        <span title={"Group · "+memberCountOf(g)+" members"} className="truncate text-base font-semibold">{g.name}</span>
+                        <span className={`shrink-0 text-xs ${g.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent-strong)]" : "text-[var(--muted)]"}`}>{listTime(g.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
                         {typing ? <span className="truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="truncate">{!last ? `${memberCountOf(g).toLocaleString("en-US")} members` : callPreview(last, me.id, true) ?? (last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}`)}</span>}
                         <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={g.unread} />
-                        {g.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{g.unread}</span>}
+                        {g.unread > 0 && <span className="pp-unread ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{g.unread}</span>}
                       </div>
-                      <div className="mt-1 flex items-center gap-1"><span className="rounded-full border border-[var(--border)] bg-[var(--input)] px-2 py-0.5 text-[11px] text-[var(--muted)]">Group · {memberCountOf(g).toLocaleString("en-US")}</span></div>
                     </div>
                   </button>
-                  <RowMenuButton onOpen={onMenu(row)} />
+                  {!selection && <RowMenuButton onOpen={onMenu(row)} />}
                 </li>
               );
             }
@@ -321,37 +404,38 @@ export default function Inbox({ kind }: { kind: ContactType }) {
             const ct = contactOf(c);
             const co = companyOf(ct);
             const last = lastMsg(c.id);
-            const failed = db.messages.some((m) => m.conversationId === c.id && m.status === "failed");
+            const failed = failedIds.has(c.id);
             const assignee = db.users.find((u) => u.id === c.assigneeId);
             const blockedRow = !!ct.blockedAt && filter === "blocked" && !term.text;
             return (
               <li key={c.id} className="group relative">
-                <button onClick={() => select(c.id)} onContextMenu={onMenu(row)} className={`flex w-full items-center gap-3 px-3 text-left transition ${c.id === activeId ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
-                  <Avatar name={co?.name ?? ct.name} size={46} />
+                <button aria-pressed={selection ? checked(row) : undefined} onClick={() => selection ? toggleRow(row) : select(c.id)} onContextMenu={selection ? undefined : onMenu(row)} className={`flex w-full items-center gap-3 px-4 text-left transition-shadow ${c.id === activeId ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
+                  {selection && <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full border border-[var(--accent-strong)] text-[var(--accent-strong)]">{checked(row) && <Check size={15}/>}</span>}
+                  <Avatar name={co?.name ?? ct.name} size={50} />
                   <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate text-[15px]">{co ? co.name : ct.name}</span>
-                      <span className={`shrink-0 text-[11.5px] ${c.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(c.lastMessageAt)}</span>
+                      <span title={[ct.name,ct.designation,c.channel,assignee?.name ?? "Unassigned",CONV_STATUS[c.status].label].filter(Boolean).join(" · ")} className="truncate text-base font-semibold">{co ? co.name : ct.name}</span>
+                      <span className={`shrink-0 text-xs ${c.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent-strong)]" : "text-[var(--muted)]"}`}>{listTime(c.lastMessageAt)}</span>
                     </div>
-                    {co && <div className="truncate text-[12px] text-[var(--muted)]">{ct.name}{ct.designation ? ` · ${ct.designation}` : ""}</div>}
+
                     <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
                       {failed ? <AlertCircle size={13} className="shrink-0 text-rose-500" /> : last?.direction === "out" && last.audience === "customer" && <Ticks m={last} />}
-                      <span className="truncate">{last?.deleted ? "🚫 This message was deleted" : last?.audience === "internal" ? `📝 ${plain(last.text)}` : last ? plain(last.text) : ""}</span>
+                      <span className="truncate">{last?.deleted ? "🚫 This message was deleted" : last?.audience === "internal" ? `📝 ${plain(last.text)}` : last ? plain(last.text) || "Attachment" : (ct.type === "business" ? "Business" : "Customer") + " · " + c.channel}</span>
                       <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={c.unread} />
-                      {c.unread > 0 && <span className="ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{c.unread}</span>}
+                      {c.unread > 0 && <span className="pp-unread ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{c.unread}</span>}
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {(ct.blockedAt || c.priority !== "normal" || c.status !== "open" || c.labels.length > 0) && <div className="mt-1 flex flex-wrap items-center gap-1">
                       {ct.blockedAt ? <BlockedPill /> : <>
                         <StatusPill meta={CONV_STATUS[c.status]} />
                         {c.priority !== "normal" && <StatusPill meta={PRIORITY[c.priority]} />}
                         {c.labels.map((id) => { const l = db.settings.labels.find((x) => x.id === id); return l ? <Tag key={id} size={12} style={{ color: l.color }} fill={l.color} /> : null; })}
                       </>}
                       {!blockedRow && <span className="ml-auto truncate text-[11px] text-[var(--muted)]">{assignee ? assignee.name.split(" ")[0] : "Unassigned"}</span>}
-                    </div>
+                    </div>}
                   </div>
                 </button>
                 {/* the Blocked tab is the team's list of blocked contacts */}
-                {!blockedRow && <RowMenuButton onOpen={onMenu(row)} />}
+                {!selection && !blockedRow && <RowMenuButton onOpen={onMenu(row)} />}
                 {blockedRow && (
                   <button onClick={() => unblockContact(ct)} className="absolute right-3 bottom-2.5 rounded-full border border-[var(--border-strong)] bg-[var(--input)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--hover)]">Unblock</button>
                 )}
@@ -364,9 +448,9 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               {fresh.map((n) => (
                 <li key={n.key}>
                   <button onClick={() => startChat(n)} disabled={!!starting} className="flex w-full items-center gap-3 px-3 text-left hover:bg-[var(--hover)] disabled:opacity-60">
-                    <Avatar name={n.name} size={46} />
+                    <Avatar name={n.name} size={50} />
                     <div className="min-w-0 flex-1 border-b border-[var(--border)] py-3">
-                      <div className="truncate text-[15px]">{n.name}</div>
+                      <div className="truncate text-base font-semibold">{n.name}</div>
                       <div className="truncate text-[12.5px] text-[var(--muted)]">{n.sub}</div>
                     </div>
                     <span className="shrink-0 text-[12px] font-medium text-[var(--accent)]">{starting === n.key ? <Loader2 size={15} className="animate-spin" /> : n.app ? "Chat in app" : "Message"}</span>
@@ -397,7 +481,12 @@ export default function Inbox({ kind }: { kind: ContactType }) {
       ) : active ? (
         <Chat key={active.id} conv={active} onBack={() => select(null)} details={details} setDetails={setDetails} meId={me.id} starred={starred} reloadStars={reloadGroups} />
       ) : (
-        <div className="hidden flex-1 flex-col items-center justify-center gap-3 bg-transparent text-center text-[var(--muted)] md:flex">
+        <section className="hidden min-w-0 flex-1 flex-col md:flex">
+          <header className="pp-top relative z-30 flex h-[68px] shrink-0 items-center gap-2 border-b border-[var(--border)] px-4">
+            <span className="truncate text-lg font-semibold tracking-tight">pingpingme</span>
+            <div ref={welcomeToolbar} className="ml-auto shrink-0" />
+          </header>
+          <div className="pp-home flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto text-center text-[var(--muted)]">
           {moved ? (
             <>
               <RefreshCw size={36} />
@@ -405,19 +494,17 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               <Link className="text-sm font-medium text-[var(--accent)]" href={`/inbox/${contactOf(moved).type}?c=${moved.id}`}>Open in {contactOf(moved).type} inbox →</Link>
             </>
           ) : (
-            <>
-              {kind === "customer" ? <UserIcon size={46} strokeWidth={1.3} /> : <Building2 size={46} strokeWidth={1.3} />}
-              <p className="max-w-xs text-sm">Select a conversation. Customer replies, reseller threads and internal notes are kept clearly separate.</p>
-            </>
+            <ChatWelcome start={()=>setCreate(true)}/>
           )}
         </div>
+        </section>
       )}
 
       {menuAt && <ChatMenu at={menuAt} ix={ix} folder={tab} onClose={() => setMenuAt(null)} />}
       {newCommunity && <NewCommunity groups={groups} onClose={() => setNewCommunity(false)} onCreated={async () => { setNewCommunity(false); await reloadGroups(); }} />}
       {newGroup && <NewGroup onClose={() => setNewGroup(false)} onCreated={async (id) => { setNewGroup(false); await reloadGroups(); selectGroup(id); }} />}
-      <NewChatModal open={newChat} onClose={() => setNewChat(false)} kind={kind} phone={term.digits.length >= 8 ? q.trim() : ""} onCreated={(id) => { setQ(""); select(id); }} />
-      <SimulateModal open={simulate} onClose={() => setSimulate(false)} />
+      <NewChatModal open={newChat} onClose={() => { setNewChat(false); setBusinessForm(false); }} kind={businessForm ? "business" : kind} phone={term.digits.length >= 8 ? q.trim() : ""} onCreated={(id) => { setQ(""); select(id); }} />
+      {process.env.NODE_ENV === "development" && <SimulateModal open={simulate} onClose={() => setSimulate(false)} />}
     </div>
   );
 }
@@ -426,7 +513,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
   conv: Conversation; onBack: () => void; details: boolean; setDetails: (v: boolean) => void;
   meId: string; starred: Set<string>; reloadStars: () => Promise<void>;
 }) {
-  const { team, act } = useTeam();
+  const { team, act, toast } = useTeam();
   const db = team!.db;
   const ct = db.contacts.find((c) => c.id === conv.contactId)!;
   const co = db.companies.find((x) => x.id === ct.companyId);
@@ -465,17 +552,17 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
   return (
     <div className="flex min-w-0 flex-1">
       <section className="flex min-w-0 flex-1 flex-col">
-        <header className="glass-bar @container relative z-[6] flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
+        <header className="glass-bar @container relative z-[6] flex min-h-[68px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
           <button onClick={onBack} className="rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--active)] md:hidden"><ArrowLeft size={20} /></button>
           <Avatar name={co?.name ?? ct.name} size={40} />
           <div className="min-w-[96px] flex-1">
-            <div className="truncate font-medium">{co ? `${co.name} · ${ct.name}` : ct.name}</div>
+            <button type="button" aria-label="Contact details" onClick={() => setDetails(!details)} className="block max-w-full truncate text-left font-semibold">{co ? `${co.name} · ${ct.name}` : ct.name}</button>
             <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--muted)]">
               {blocked && <BlockedPill />}
               <span className="truncate">{channel} · {ct.phone} · Owner: <b className="font-medium text-[var(--text)]">{owner?.name ?? "Unassigned"}</b></span>
             </div>
           </div>
-          <select value={conv.status} onChange={(e) => act("conv.update", { id: conv.id, status: e.target.value }, "Status updated")} className="hidden rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-2.5 py-1.5 text-[13px] outline-none focus:border-[var(--accent)] sm:block">
+          <select aria-label="Conversation status" value={conv.status} onChange={(e) => act("conv.update", { id: conv.id, status: e.target.value }, "Status updated")} className="hidden rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-2.5 py-1.5 text-[13px] outline-none focus:border-[var(--accent)] @min-[740px]:block">
             {Object.entries(CONV_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
           <CallHeaderButtons target={{ type: "personal", userId: appCustomer?.id ?? "" }} blockedText={noCall} />
@@ -486,6 +573,11 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
               <>
                 <div className="animate-pop absolute top-full right-0 z-30 mt-1 min-w-[200px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
                   {chatOptions.items(() => setMenu(false))}
+                  {ct.invitationPending && !blocked && <button className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-[var(--hover)]" onClick={async () => {
+                    setMenu(false);
+                    if (!await ask({title:"Resend invitation?", message:"Send a new 24-hour setup link to " + ct.email + "? The old link will expire.", ok:"Send invitation"})) return;
+                    await act("contact.resendInvitation", {id:ct.id}).then(result => reportInvitation(result,toast)).catch(() => {});
+                  }}><Mail size={15} /> Resend invitation</button>}
                   <button onClick={() => { setMenu(false); if (blocked) unblock(ct); else block(ct); }}
                     className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-[var(--hover)] ${blocked ? "" : "text-[var(--danger)]"}`}>
                     <Ban size={15} /> {blocked ? "Unblock" : "Block"} {ct.name}
@@ -762,7 +854,7 @@ function CompanyModal({ open, onClose, contactId }: { open: boolean; onClose: ()
 }
 
 function NewChatModal({ open, onClose, kind, onCreated, phone = "" }: { open: boolean; onClose: () => void; kind: ContactType; onCreated: (id: string) => void; phone?: string }) {
-  const { team, act } = useTeam();
+  const { team, act, toast } = useTeam();
   const [f, setF] = useState({ name: "", phone, email: "", city: "", companyId: "" });
   useEffect(() => { if (open && phone) setF((x) => ({ ...x, phone })); }, [open, phone]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -770,20 +862,22 @@ function NewChatModal({ open, onClose, kind, onCreated, phone = "" }: { open: bo
     <Modal open={open} onClose={onClose} title={kind === "business" ? "New business contact" : "New customer"}>
       <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault();
-        const id = await act("contact.create", { ...f, type: kind }, "Contact added").catch(() => null);
+        if (!validPhone(f.phone)) return;
+        const id = createdContact(await act("contact.create", { ...f, type: kind, reportInvitation: true }).catch(() => null), toast);
         if (id) { onClose(); onCreated(id as string); }
       }}>
         <Field label="Name"><input className={inputCls} value={f.name} onChange={set("name")} required /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Phone (with country code)"><input className={inputCls} value={f.phone} onChange={set("phone")} placeholder="+91…" required /></Field>
+          <Field label="Phone (with country code)"><input className={inputCls} type="tel" value={f.phone} onChange={set("phone")} placeholder="+91…" required />{f.phone && !validPhone(f.phone) && <span role="alert">Enter 8–15 digits including country code.</span>}</Field>
           <Field label="City"><input className={inputCls} value={f.city} onChange={set("city")} /></Field>
         </div>
+        {kind === "customer" && <p className="text-sm text-[var(--muted)]">Private until assigned. Add an email for a 24-hour password setup link.</p>}
         <Field label="Email"><input className={inputCls} value={f.email} onChange={set("email")} /></Field>
         {kind === "business" && (
           <Field label="Company"><select className={inputCls} value={f.companyId} onChange={set("companyId")}><option value="">— add later —</option>{team!.db.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         )}
         <p className="text-[12px] text-[var(--muted)]">Note: on WhatsApp, the first message to a new contact must use an approved template and the contact&apos;s consent.</p>
-        <div className="flex justify-end gap-2 pt-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button>Create</Button></div>
+        <div className="flex justify-end gap-2 pt-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!validPhone(f.phone)}>Create</Button></div>
       </form>
     </Modal>
   );

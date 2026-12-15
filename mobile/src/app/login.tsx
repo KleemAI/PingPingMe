@@ -27,7 +27,8 @@ export default function Login() {
   const g = useGlass();
   const insets = useSafeAreaInsets();
   const { server, checkEmail, login, signup, verifyEmail, resendCode, token, state } = useStore();
-  const [srv, setSrv] = useState(server);
+  const [address, setSrv] = useState<string>();
+  const srv = address ?? server;
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -39,8 +40,7 @@ export default function Login() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const askCode = (s: CodeSent) => { setSent({ ...s, at: Date.now() }); setCode(""); setStep("code"); setErr(""); setPassword(""); };
-  useEffect(() => setSrv(server), [server]);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
   useEffect(() => { // ticks for the "Resend in 42s" countdown
     if (step !== "code") return;
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -92,21 +92,21 @@ export default function Login() {
   return (
     <ScreenKeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: c.screen }}>
       <Glows />
-      <Pressable onPress={toggle} hitSlop={10} style={{ position: "absolute", zIndex: 10, top: insets.top + 12, right: 16, width: 40, height: 40, borderRadius: 20, backgroundColor: g.field, borderWidth: 1, borderColor: g.fieldBorder, alignItems: "center", justifyContent: "center" }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Switch appearance" onPress={toggle} hitSlop={10} style={{ position: "absolute", zIndex: 10, top: insets.top + 12, right: 16, width: 40, height: 40, borderRadius: 20, backgroundColor: g.field, borderWidth: 1, borderColor: g.fieldBorder, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={20} color={c.text} />
       </Pressable>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20, paddingTop: insets.top + 20 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ flexGrow: 1, width: "100%", maxWidth: 480, alignSelf: "center", justifyContent: "center", padding: 20, paddingTop: insets.top + 20 }} keyboardShouldPersistTaps="handled">
         <View style={{ alignItems: "center", marginBottom: 22, gap: 8 }}>
-          <View style={{ width: 68, height: 68, borderRadius: 22, backgroundImage: g.tile, borderWidth: 1, borderColor: g.border, alignItems: "center", justifyContent: "center", boxShadow: g.pillGlow }}>
-            <Ionicons name="chatbubbles" size={34} color={g.accent} />
+          <View style={{ width: 68, height: 68, borderRadius: 22, backgroundColor: c.accent, alignItems: "center", justifyContent: "center", boxShadow: g.pillGlow }}>
+            <Ionicons name="chatbubbles" size={34} color="#fff" />
           </View>
-          <Text style={{ color: c.text, fontSize: 26, fontWeight: "800", letterSpacing: -0.3 }}>Business Messaging</Text>
-          <Text style={{ color: g.muted, fontSize: 14 }}>Team app, reseller portal & P2P market</Text>
+          <Text style={{ color: c.text, fontSize: 24, fontWeight: "600", letterSpacing: -0.3 }}>pingpingme</Text>
+          <Text style={{ color: g.muted, fontSize: 14 }}>Chats, orders and your workspace</Text>
         </View>
-        <View style={{ backgroundColor: g.card, backgroundImage: g.sheen, borderRadius: 24, borderWidth: 1, borderColor: g.border, boxShadow: g.cardShadow, padding: 20, gap: 14 }}>
+        <View style={{ backgroundColor: g.card, backgroundImage: g.sheen, borderRadius: 22, borderWidth: 1, borderColor: g.border, boxShadow: g.cardShadow, padding: 20, gap: 14 }}>
           {step === "email" ? (
             <>
-              {Platform.OS !== "web" && (
+              {process.env.EXPO_PUBLIC_APP_ENV !== "production" && Platform.OS !== "web" && (
                 <Input label="Server address" value={srv} onChangeText={setSrv} autoCapitalize="none" autoCorrect={false} keyboardType="url"
                   placeholder="http://192.168.1.10:4000" hint="Backend: your computer's Wi-Fi IP + :4000 while testing (same Wi-Fi), or your live https:// API address." />
               )}
@@ -114,7 +114,7 @@ export default function Login() {
               {!!err && <Text style={{ color: c.danger, fontSize: 13.5 }}>{err}</Text>}
               <Button title="Continue" onPress={next} disabled={!email.trim()} />
               <T muted size={12.5}>New here? Enter your email and we&apos;ll help you create an account.</T>
-              <View style={{ borderTopWidth: 1, borderColor: c.border, paddingTop: 12, gap: 8 }}>
+              {process.env.EXPO_PUBLIC_APP_ENV !== "production" && <View style={{ borderTopWidth: 1, borderColor: c.border, paddingTop: 12, gap: 8 }}>
                 <T muted size={12}>Demo accounts (password demo123)</T>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                   {DEMO.map(([em, label]) => (
@@ -123,7 +123,7 @@ export default function Login() {
                     </Pressable>
                   ))}
                 </View>
-              </View>
+              </View>}
             </>
           ) : step === "code" ? (
             <>
@@ -137,7 +137,7 @@ export default function Login() {
               <Input label="Code" value={code} onChangeText={(v) => { const d = v.replace(/\D/g, "").slice(0, 6); setCode(d); setErr(""); if (d.length === 6) confirm(d); }}
                 keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} placeholder="••••••" autoFocus
                 style={{ fontSize: 24, letterSpacing: 8, textAlign: "center" }} />
-              {!!sent?.devCode && <T muted size={12}>Testing: the server has no email set up, so here is the code — {sent.devCode}</T>}
+              {process.env.EXPO_PUBLIC_APP_ENV !== "production" && !!sent?.devCode && <T muted size={12}>Testing: the server has no email set up, so here is the code — {sent.devCode}</T>}
               {!!note && <T size={13.5} color={c.accentStrong}>{note}</T>}
               {!!err && <Text style={{ color: c.danger, fontSize: 13.5 }}>{err}</Text>}
               <Button title={busy ? "Checking…" : "Confirm email"} onPress={() => confirm()} disabled={code.length !== 6 || busy} />
@@ -145,7 +145,7 @@ export default function Login() {
                 <Pressable onPress={() => { go("email"); setNote(""); setSent(null); }} hitSlop={8}><T size={13.5} color={c.accentStrong}>Use a different email</T></Pressable>
                 <Pressable onPress={resend} disabled={wait > 0} hitSlop={8}><T size={13.5} weight="600" color={wait > 0 ? c.muted : c.accentStrong}>{wait > 0 ? `Resend in ${wait}s` : "Resend code"}</T></Pressable>
               </View>
-              <T muted size={12}>Can't find it? Check spam / promotions. The code works for 15 minutes.</T>
+              <T muted size={12}>Can’t find it? Check spam / promotions. The code works for 15 minutes.</T>
             </>
           ) : (
             <>

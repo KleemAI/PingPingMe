@@ -24,7 +24,7 @@ function DeliveryCard({ o, role }: { o: P2POrder; role: "buyer" | "seller" }) {
   return (
     <Card className={`space-y-3 p-5 ${buyer ? "!border-emerald-400/50" : ""}`}>
       <div>
-        <h2 className="flex items-center gap-2 text-[16px] font-semibold"><Gift size={18} className="text-[var(--accent)]" /> {buyer ? "Your product" : "Automatic delivery"}</h2>
+        <h2 className="flex items-center gap-2 text-[16px] font-semibold"><Gift size={18} className="text-[var(--accent-strong)]" /> {buyer ? "Your product" : "Automatic delivery"}</h2>
         <p className="mt-0.5 text-[13px] text-[var(--muted)]">{buyer ? "Delivered by the seller. Keep it safe." : o.status === "completed" ? "The buyer can now open this." : "The buyer gets this as soon as you release."}</p>
       </div>
       {d.link && (
@@ -58,9 +58,9 @@ function Steps({ o }: { o: P2POrder }) {
         const done = o.status !== "cancelled" && n < reached;
         const current = o.status !== "cancelled" && n === reached;
         return (
-          <li key={st.title} className={`glass rounded-[20px] p-3 ${done ? "!border-emerald-400/50" : current ? "!border-[var(--accent)]" : ""}`}>
+          <li key={st.title} className={`glass rounded-2xl p-3 ${done ? "!border-emerald-400/50" : current ? "!border-[var(--accent)]" : ""}`}>
             <span className={`mb-1 flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-bold ${done ? "bg-emerald-500 text-white" : current ? "bg-[var(--accent)] text-white" : "border border-[var(--border-strong)] text-[var(--muted)]"}`}>{n}</span>
-            <div className="text-[13.5px] font-semibold">{st.title}</div>
+            <div className="text-sm font-semibold">{st.title}</div>
             <div className="text-[12px] text-[var(--muted)]">{st.note}</div>
           </li>
         );
@@ -125,14 +125,14 @@ export default function OrderPage() {
                 <Pill tone={STATUS[o.status].tone}>{STATUS[o.status].label}</Pill>
                 <span>You are the {role}</span>
               </div>
-              <h1 className="text-[22px] font-bold">{headline}</h1>
+              <h1 className="text-2xl font-semibold">{headline}</h1>
               {o.status === "cancelled" && <p className="text-[14px] text-[var(--muted)]">{o.cancelReason}. The stock went back to the seller.</p>}
               {o.appealResolution && o.status !== "appeal" && <p className="text-[14px]"><strong>Appeal outcome:</strong> {o.appealResolution}</p>}
               {o.status === "appeal" && <p className="text-[14px] text-[var(--muted)]">Reason: {o.appealReason}. Both sides can still add proof in the chat.</p>}
             </div>
             {o.status === "pending_payment" && (
               <div className={`flex flex-col items-center rounded-[14px] border px-5 py-2.5 ${left < 5 * 60_000 ? "border-rose-400/40 bg-rose-500/10 text-rose-700 dark:text-rose-300" : "border-amber-400/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"}`}>
-                <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Timer size={13} /> TIME LEFT TO PAY</span>
+                <span className="flex items-center gap-1 text-xs font-semibold"><Timer size={13} /> TIME LEFT TO PAY</span>
                 <span className="text-[28px] font-bold tabular-nums">{mmss(left)}</span>
               </div>
             )}
@@ -142,7 +142,7 @@ export default function OrderPage() {
 
           <Card className="space-y-4 p-5">
             <h2 className="text-[16px] font-semibold">Order details</h2>
-            <dl className="grid grid-cols-2 gap-4 text-[13.5px] sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
               <div><dt className="text-[var(--muted)]">Product</dt><dd className="font-semibold">{o.product}</dd></div>
               <div><dt className="text-[var(--muted)]">Quantity</dt><dd className="font-semibold">{o.qty} unit{o.qty === 1 ? "" : "s"}</dd></div>
               <div><dt className="text-[var(--muted)]">Price</dt><dd className="font-semibold">{inr(o.price)} / unit</dd></div>
@@ -155,7 +155,7 @@ export default function OrderPage() {
             {o.buyerEmail && (
               <div className="flex items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3 py-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <Mail size={17} className="shrink-0 text-[var(--accent)]" />
+                  <Mail size={17} className="shrink-0 text-[var(--accent-strong)]" />
                   <div className="min-w-0"><div className="text-[12px] text-[var(--muted)]">{role === "seller" ? "Activate on" : "Your email for activation"}</div><div className="truncate font-semibold">{o.buyerEmail}</div></div>
                 </div>
                 {role === "seller" && <button type="button" aria-label="Copy email" onClick={() => { navigator.clipboard?.writeText(o.buyerEmail ?? ""); setCopiedEmail(true); setTimeout(() => setCopiedEmail(false), 1500); }} className="glass-pill flex h-9 shrink-0 items-center gap-1 rounded-full px-3 text-[12.5px] font-semibold hover:brightness-110"><Copy size={13} /> {copiedEmail ? "Copied" : "Copy"}</button>}
@@ -165,7 +165,7 @@ export default function OrderPage() {
 
           <DeliveryCard o={o} role={role} />
           {role === "buyer" && o.autoDelivery && !o.delivery && o.status !== "cancelled" && (
-            <p className="flex items-start gap-2 rounded-[14px] border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 text-[13.5px] text-emerald-800 dark:text-emerald-200"><Zap size={15} className="mt-0.5 shrink-0" /> Delivered automatically once the seller confirms your payment.</p>
+            <p className="flex items-start gap-2 rounded-[14px] border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"><Zap size={15} className="mt-0.5 shrink-0" /> Delivered automatically once the seller confirms your payment.</p>
           )}
 
           {/* ---------- buyer: pay ---------- */}
@@ -184,9 +184,9 @@ export default function OrderPage() {
               <label className="block text-[13px] font-semibold">
                 Payment screenshot (proof)
                 <input type="file" accept="image/*,application/pdf" onChange={(e) => setProof(e.target.files?.[0] ?? null)}
-                  className="mt-1.5 block w-full rounded-[14px] border border-dashed border-[var(--border-strong)] bg-[var(--input)] p-3 text-[13.5px] font-normal" />
+                  className="mt-1.5 block w-full rounded-[14px] border border-dashed border-[var(--border-strong)] bg-[var(--input)] p-3 text-sm font-normal" />
               </label>
-              {err && <p role="alert" className="text-[13.5px] font-medium text-[var(--danger)]">{err}</p>}
+              {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
               <div className="flex flex-wrap gap-3">
                 <button onClick={() => run(p2p.markPaid(o.id, proof ?? undefined))} className="min-h-11 rounded-[14px] bg-[var(--primary)] px-5 text-[15px] font-semibold text-[var(--on-primary)] hover:brightness-90">I have paid — notify seller</button>
                 <Button variant="outline" className="!h-11" onClick={async () => { if (await ask({ title: "Cancel this order?", message: "Don't cancel if you already paid.", ok: "Cancel order", cancel: "Back", danger: true })) run(p2p.cancel(o.id)); }}>Cancel order</Button>
@@ -225,7 +225,7 @@ export default function OrderPage() {
                 </div>
                 <div className="min-w-[260px] flex-1 space-y-3">
                   <h2 className="text-[16px] font-semibold">Check before you release</h2>
-                  <ul className="list-disc space-y-1.5 pl-5 text-[13.5px]">
+                  <ul className="list-disc space-y-1.5 pl-5 text-sm">
                     <li>Open your own bank / UPI app — not just the screenshot.</li>
                     <li><strong>{inr(o.amount)}</strong> has arrived in <strong>{payTo}</strong>.</li>
                     <li>The sender&apos;s name matches <strong>{other.name}</strong>.</li>
@@ -234,7 +234,7 @@ export default function OrderPage() {
                     <input type="checkbox" checked={checked} onChange={(e) => { setChecked(e.target.checked); setErr(""); }} className="mt-1 h-4 w-4 accent-[var(--accent)]" />
                     I have checked my account and received {inr(o.amount)}
                   </label>
-                  {err && <p role="alert" className="text-[13.5px] font-medium text-[var(--danger)]">{err}</p>}
+                  {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
                   <div className="flex flex-wrap gap-3">
                     <button onClick={() => { if (!checked) return setErr("Tick the box first — release cannot be undone."); run(p2p.release(o.id)); }}
                       className="min-h-11 rounded-[14px] bg-[var(--primary)] px-5 text-[15px] font-semibold text-[var(--on-primary)] hover:brightness-90">Release {o.qty} unit{o.qty === 1 ? "" : "s"}</button>
@@ -249,9 +249,9 @@ export default function OrderPage() {
           {appealOpen && o.status === "paid" && (
             <Card className="space-y-3 p-5">
               <h2 className="text-[16px] font-semibold">Open an appeal</h2>
-              <p className="text-[13.5px] text-[var(--muted)]">Our support team will look at the chat and both sides&apos; proof, then decide. The goods stay held until then.</p>
+              <p className="text-sm text-[var(--muted)]">Our support team will look at the chat and both sides&apos; proof, then decide. The goods stay held until then.</p>
               <textarea value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} rows={3} placeholder={role === "buyer" ? "e.g. I paid 25 minutes ago but the seller is not responding" : "e.g. The money has not arrived in my account"} className={inputCls} aria-label="Reason for appeal" />
-              {err && <p role="alert" className="text-[13.5px] font-medium text-[var(--danger)]">{err}</p>}
+              {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
               <div className="flex gap-3">
                 <Button variant="danger" className="!h-11" onClick={async () => { if (await run(p2p.appeal(o.id, reason))) setAppealOpen(false); }}>Submit appeal</Button>
                 <Button variant="ghost" className="!h-11" onClick={() => setAppealOpen(false)}>Back</Button>
@@ -271,7 +271,7 @@ export default function OrderPage() {
                   <Button variant="outline" className="!h-10" onClick={() => run(p2p.rate(o.id, false))}><ThumbsDown size={15} /> Bad</Button>
                 </div>
               )}
-              {o.rating && <p className="text-[13.5px] text-[var(--muted)]">Rating given: {o.rating === "positive" ? "👍 Good" : "👎 Bad"}</p>}
+              {o.rating && <p className="text-sm text-[var(--muted)]">Rating given: {o.rating === "positive" ? "👍 Good" : "👎 Bad"}</p>}
             </Card>
           )}
 
@@ -282,7 +282,7 @@ export default function OrderPage() {
         </div>
 
         {/* ---------- chat ---------- */}
-        <aside aria-label="Order chat" className="glass flex min-w-0 flex-[1_1_340px] flex-col overflow-hidden rounded-[20px]">
+        <aside aria-label="Order chat" className="glass flex min-w-0 flex-[1_1_340px] flex-col overflow-hidden rounded-2xl">
           <div className="border-b border-[var(--border)] px-4 py-3 text-[15px] font-semibold">Chat with {other.name}</div>
           <div ref={chatRef} className="chat-wallpaper scroll-thin flex max-h-[520px] min-h-[360px] flex-col gap-2 overflow-y-auto p-4">
             {o.messages.map((m) => {

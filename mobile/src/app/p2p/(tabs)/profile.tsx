@@ -51,7 +51,7 @@ export default function P2PProfile() {
       )}
 
       <Card title="Where buyers pay you" icon="wallet-outline">
-        <View style={{ padding: 14, gap: 10 }}>
+        <View style={{ padding: 16, gap: 12 }}>
           <T muted size={12.5}>Needed before you sell. Only the buyer of an open order sees these details.</T>
           <Input label="UPI ID" value={f.upi} onChangeText={set("upi")} autoCapitalize="none" placeholder="name@bank" maxLength={100} />
           <Input label="Bank account (optional)" value={f.bank} onChangeText={set("bank")} placeholder="e.g. HDFC ••4421" maxLength={100} />

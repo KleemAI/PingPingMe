@@ -1,3 +1,4 @@
+import { thumbnail } from "./photo";
 import { Injectable } from "@nestjs/common";
 import { lockedPreview, readEnvelope } from "../common/e2e";
 import { chatUsernameQuery } from "../users/username";
@@ -34,8 +35,8 @@ export const canContact = (from: { role: string }, to: { role: string }) => pers
 export const isActiveContact = async (em: EntityManager, user: UserEntity) =>
   user.active && (user.role !== "reseller" || !!(user.resellerId && await em.existsBy(ResellerEntity, { id: user.resellerId, status: "active" })));
 
-const person = (u: { id: string; name: string; role: string; username?: string | null }): Person => ({
-  id: u.id, name: u.name, role: u.role === "customer" || u.role === "reseller" ? u.role : "team",
+const person = (u: { photo?: string | null; id: string; name: string; role: string; username?: string | null }): Person => ({
+  photo: u.photo ?? undefined, id: u.id, name: u.name, role: u.role === "customer" || u.role === "reseller" ? u.role : "team",
   ...(u.username ? { username: u.username, hint: `@${u.username}` } : {}),
 });
 const pair = (a: string, b: string) => (a < b ? { userA: a, userB: b } : { userA: b, userB: a });
@@ -61,22 +62,28 @@ export const whoBlocked = async (em: EntityManager, me: string, ids: string[]): 
 export class PeopleService {
   constructor(private readonly uow: UnitOfWork, private readonly files: FilesService, private readonly limiter: RateLimiter, private readonly push: PushService) {}
 
+  async profilePhoto(tx: Tx, p: Payload) {
+    await tx.em.update(UserEntity, { id: tx.user.id }, { photo: thumbnail(p.photo) });
+  }
+
   private get em() { return this.uow.manager; }
 
   /** GET /people/search?q= — find people you can chat with by username. */
   async search(user: User, q: unknown) {
     if (!canUsePersonalChats(user)) throw forbidden("Personal chats are unavailable for your account");
     const query = chatUsernameQuery(q);
-    if (!query) return { people: [] as Person[] };
+    const text = typeof q === "string" ? q.trim().toLowerCase() : "";
+    const name = !text.startsWith("@") && text.length >= 2 && text.length <= 80 ? text : null;
+    if (!query && !name) return { people: [] as Person[] };
     await this.limiter.take(`people-search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
     const rows: Parameters<typeof person>[0][] = await this.em.query(
       `SELECT u.id, u.name, u.role, u.username
          FROM users u
-        WHERE u.active AND u.id <> $1 AND u.role = ANY($2) AND strpos(u.username_key, $3) > 0
+        WHERE u.active AND u.id <> $1 AND u.role = ANY($2) AND (strpos(u.username_key, $3) > 0 OR strpos(lower(u.name), $4) > 0)
           AND (u.role <> 'reseller' OR EXISTS (SELECT 1 FROM resellers r WHERE r.id = u.reseller_id AND r.status = 'active'))
-        ORDER BY (u.username_key = $3) DESC, strpos(u.username_key, $3), u.username_key
+        ORDER BY (u.username_key = $3) DESC NULLS LAST, (lower(u.name) = $4) DESC NULLS LAST, NULLIF(strpos(u.username_key, $3), 0), lower(u.name), u.id
         LIMIT 20`,
-      [user.id, personalPeerRoles(user), query],
+      [user.id, personalPeerRoles(user), query, name],
     );
     const top = rows.map(person);
     const mine = top.length ? new Set((await this.em.find(BlockEntity, { where: { blockerId: user.id, blockedId: In(top.map((x) => x.id)) } })).map((b) => b.blockedId)) : new Set<string>();
@@ -111,11 +118,12 @@ export class PeopleService {
     const theyBlocked = new Map(blockedMe.map((b) => [b.blockerId, b]));
     const otherIds = chats.map((c) => (c.userA === user.id ? c.userB : c.userA));
     const [people, messages] = await Promise.all([
-      this.em.query(`SELECT u.id, u.name, u.role, u.username FROM users u WHERE u.id = ANY($1)`, [otherIds]),
+      this.em.query(`SELECT u.id, u.name, u.role, u.username, u.photo FROM users u WHERE u.id = ANY($1)`, [otherIds]),
       this.em.find(PersonalMessageEntity, { where: { chatId: In(chats.map((c) => c.id)) }, order: { createdAt: "ASC", seq: "ASC" } }),
     ]);
     const hidden = new Set(hiddenRows.map((h) => h.messageId));
     const cleared = new Map(clearedRows.map((r) => [r.chatId, r.clearedAt!]));
+    for (const p of people) if (theyBlocked.has(p.id) || iBlocked.has(p.id)) delete p.photo;
     const byId = new Map<string, Person>((people as Parameters<typeof person>[0][]).map((p) => [p.id, person(p)]));
     const now = Date.now();
     const out: PersonalChat[] = [];

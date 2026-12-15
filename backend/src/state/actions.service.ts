@@ -1,3 +1,4 @@
+import { checkContactAccess } from "../contacts/visibility";
 import { Injectable } from "@nestjs/common";
 import type { User } from "../common/contract";
 import { AppError } from "../common/errors";
@@ -102,6 +103,7 @@ export class ActionsService {
     const chatList: Record<string, Handler> = {
       "chat.pin": (t, p) => chatPrefs.pin(t, p),
       "chat.unread": (t, p) => chatPrefs.markUnread(t, p),
+      "chat.clearSelected": (t, p) => chatPrefs.clearSelected(t, p),
       "chat.clear": (t, p) => chatPrefs.clear(t, p),
       "chat.folder": (t, p) => chatPrefs.setFolder(t, p),
       "folder.save": (t, p) => chatPrefs.saveFolder(t, p),
@@ -110,6 +112,7 @@ export class ActionsService {
     // your @username — everyone (check runs in run(), outside the write transaction)
     const usernames: Record<string, Handler> = {
       "username.check": async () => undefined,
+      "profile.photo": (t, p) => people.profilePhoto(t, p),
       "username.claim": (t, p) => claimUsername(t, p),
     };
     // P2P market — the same commands for everyone who trades (team, resellers, customers)
@@ -153,6 +156,8 @@ export class ActionsService {
       "group.create": (t, p) => groups.create(t, p),
       "group.send": (t, p) => groups.send(t, p),
       "group.read": (t, p) => groups.read(t, p),
+      "group.photo": (t, p) => groups.photo(t, p),
+      "group.posting": (t, p) => groups.posting(t, p),
       "group.rename": (t, p) => groups.rename(t, p),
       "group.addMembers": (t, p) => groups.addMembers(t, p),
       "group.removeMember": (t, p) => groups.removeMember(t, p),
@@ -170,6 +175,7 @@ export class ActionsService {
       "request.disappearing": (t, p) => requests.disappearing(t, p),
       "message.open": (t, p) => openViewOnce(t, p),
       "inbound.simulate": (t, p) => conversations.simulateInbound(t, p),
+      "contact.resendInvitation": (t, p) => contacts.resendInvitation(t, p),
       "contact.create": (t, p) => contacts.create(t, p),
       "contact.update": (t, p) => contacts.update(t, p),
       "company.create": (t, p) => contacts.createCompany(t, p),
@@ -257,6 +263,8 @@ export class ActionsService {
       "group.create": (t, p) => groups.create(t, p),
       "group.send": (t, p) => groups.send(t, p),
       "group.read": (t, p) => groups.read(t, p),
+      "group.photo": (t, p) => groups.photo(t, p),
+      "group.posting": (t, p) => groups.posting(t, p),
       "group.rename": (t, p) => groups.rename(t, p),
       "group.addMembers": (t, p) => groups.addMembers(t, p),
       "group.removeMember": (t, p) => groups.removeMember(t, p),
@@ -287,7 +295,12 @@ export class ActionsService {
 
   /** The handler of `type` for this user's role, or undefined (the scheduled-message worker runs it in its own transaction). */
   handlerFor(user: User, type: string): Handler | undefined {
-    return this.mapFor(user)[type];
+    const handler = this.mapFor(user)[type];
+    if (!handler || !isTeam(user)) return handler;
+    return async (tx, p) => {
+      await checkContactAccess(tx, type, p);
+      return handler(tx, p);
+    };
   }
 
   catalog(user: User) {
@@ -295,7 +308,7 @@ export class ActionsService {
   }
 
   async run(user: User, type: string, payload: Payload = {}) {
-    const handler = this.mapFor(user)[type];
+    const handler = this.handlerFor(user, type);
     if (!handler) {
       const exists = type in this.team || type in this.reseller || type in this.customer;
       throw new AppError(exists ? 403 : 400, exists ? "Not allowed for your role" : `Unknown action: ${type}`);

@@ -67,7 +67,7 @@ function RemindersPanel({ onClose }: { onClose: () => void }) {
       <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${done ? "bg-[var(--active)] text-[var(--muted)]" : "bg-[var(--accent-soft)] text-[var(--accent-strong)]"}`}><AlarmClock size={16} /></span>
       <div className="min-w-0 flex-1">
         <div className="text-[14px] font-semibold">{b.title}</div>
-        {b.message && <p className="whitespace-pre-wrap text-[13.5px]">{b.message}</p>}
+        {b.message && <p className="whitespace-pre-wrap text-sm">{b.message}</p>}
         <div className="text-[12px] text-[var(--muted)]">{dateTime(b.dueAt)} · {relative(b.dueAt, now)} · by {b.createdByName}</div>
       </div>
       {!done && canCancel(b) && (
@@ -87,7 +87,7 @@ function RemindersPanel({ onClose }: { onClose: () => void }) {
           </button>
         )}
         {isTeam && (
-          <form onSubmit={create} className="space-y-3 rounded-[20px] border border-[var(--border)] bg-[var(--hover)] p-3">
+          <form onSubmit={create} className="space-y-4 rounded-2xl bg-[var(--panel-2)] p-4">
             <div className="text-[14px] font-semibold">New reminder for everyone</div>
             <Field label="Title"><input value={f.title} onChange={(e) => { setF({ ...f, title: e.target.value }); setErr(""); }} maxLength={120} placeholder="e.g. Diwali sale starts" className={inputCls} /></Field>
             <Field label="Message (optional)"><textarea value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} rows={2} maxLength={1000} className={inputCls} /></Field>
@@ -105,7 +105,7 @@ function RemindersPanel({ onClose }: { onClose: () => void }) {
         )}
         <section>
           <h3 className="mb-1 text-[13px] font-semibold text-[var(--muted)]">Upcoming ({upcoming.length})</h3>
-          {upcoming.length ? <ul>{upcoming.map((b) => row(b, false))}</ul> : <p className="py-3 text-[13.5px] text-[var(--muted)]">No upcoming reminders.</p>}
+          {upcoming.length ? <ul>{upcoming.map((b) => row(b, false))}</ul> : <p className="py-3 text-sm text-[var(--muted)]">No upcoming reminders.</p>}
         </section>
         {past.length > 0 && (
           <section>
@@ -147,9 +147,9 @@ export function ReminderAlerts() {
   const b = ringing[0];
   if (!b) return null;
   return (
-    <Modal open onClose={() => setRinging((r) => r.slice(1))} title="⏰ Reminder">
+    <Modal open onClose={() => setRinging((r) => r.slice(1))} title="Reminder">
       <div className="space-y-3">
-        <div className="text-[18px] font-bold">{b.title}</div>
+        <div className="text-lg font-semibold">{b.title}</div>
         {b.message && <p className="whitespace-pre-wrap text-[14.5px]">{b.message}</p>}
         <p className="text-[12.5px] text-[var(--muted)]">{dateTime(b.dueAt)} · from {b.createdByName}</p>
         <Button className="w-full" onClick={() => setRinging((r) => r.slice(1))}>OK</Button>

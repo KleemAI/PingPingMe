@@ -9,7 +9,7 @@ export function ScrollPad({ children, keyboardShouldPersistTaps }: { children: R
   const { c } = useTheme();
   const [busy, setBusy] = useState(false);
   return (
-    <ScrollView keyboardShouldPersistTaps={keyboardShouldPersistTaps} style={{ backgroundColor: c.screen }} contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 40 }}
+    <ScrollView keyboardShouldPersistTaps={keyboardShouldPersistTaps} style={{ backgroundColor: c.screen }} contentContainerStyle={{ width: "100%", maxWidth: 860, alignSelf: "center", padding: 16, gap: 16, paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={busy} onRefresh={async () => { setBusy(true); await refresh(); setBusy(false); }} tintColor={c.accent} />}>
       {children}
     </ScrollView>

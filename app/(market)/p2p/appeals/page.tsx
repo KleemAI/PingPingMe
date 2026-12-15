@@ -15,7 +15,7 @@ export default function P2PAppeals() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-[24px] font-bold">P2P appeals</h1>
+        <h1 className="text-2xl font-semibold">P2P appeals</h1>
         <p className="max-w-3xl text-[14px] text-[var(--muted)]">Orders where the buyer or seller asked us to step in after payment. Check the chat and the proof, then either release the goods to the buyer or cancel the order (stock goes back to the seller). Money is never moved here — tell the people involved in your note what happens next.</p>
       </div>
       {s.appeals.length === 0 && <Card><Empty icon={Scale} title="No open appeals" text="Appeals show up here as soon as someone opens one." /></Card>}
@@ -54,32 +54,32 @@ function AppealCard({ o }: { o: P2POrder }) {
             <Pill tone={STATUS[o.status].tone}>{STATUS[o.status].label}</Pill>
           </div>
           <h2 className="text-[17px] font-semibold">{o.product} × {o.qty} · {inr(o.amount)} by {o.paymentMethod}</h2>
-          <p className="text-[13.5px] text-[var(--muted)]">Buyer <strong className="text-[var(--text)]">{buyer?.name}</strong> · Seller <strong className="text-[var(--text)]">{seller?.name}</strong></p>
+          <p className="text-sm text-[var(--muted)]">Buyer <strong className="text-[var(--text)]">{buyer?.name}</strong> · Seller <strong className="text-[var(--text)]">{seller?.name}</strong></p>
         </div>
       </div>
       <p className="rounded-[14px] border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-[14px] text-rose-900 dark:text-rose-200"><strong>Reason:</strong> {o.appealReason}</p>
-      <div className="text-[13.5px]">
+      <div className="text-sm">
         <div className="mb-1 font-semibold">Payment proof</div>
         {o.proof ? <AttachmentChip a={o.proof} /> : <span className="text-[var(--muted)]">The buyer did not attach any proof.</span>}
       </div>
       <div>
-        <div className="mb-1 text-[13.5px] font-semibold">Chat</div>
-        <ol className="scroll-thin max-h-64 space-y-1.5 overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--hover)] p-3 text-[13.5px]">
+        <div className="mb-1 text-sm font-semibold">Chat</div>
+        <ol className="scroll-thin max-h-64 space-y-1.5 overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--hover)] p-3 text-sm">
           {o.messages.map((m) => (
             <li key={m.id} className={m.from === "system" ? "text-[12.5px] text-[var(--muted)]" : ""}>
               <span className="font-semibold">{m.from === "buyer" ? buyer?.name : m.from === "seller" ? seller?.name : "System"}:</span> {m.text}
-              <span className="ml-2 text-[11.5px] text-[var(--muted)]">{new Date(m.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+              <span className="ml-2 text-xs text-[var(--muted)]">{new Date(m.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
             </li>
           ))}
         </ol>
       </div>
       {mine ? (
-        <p className="rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3 py-2 text-[13.5px] text-[var(--muted)]">You&apos;re the {o.buyerId === s.meId ? "buyer" : "seller"} in this order, so another team member has to decide this appeal.</p>
+        <p className="rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3 py-2 text-sm text-[var(--muted)]">You&apos;re the {o.buyerId === s.meId ? "buyer" : "seller"} in this order, so another team member has to decide this appeal.</p>
       ) : <>
       <label className="block text-[13px] font-semibold">Decision note (both sides see it)
         <textarea value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} rows={2} maxLength={1000} className={`${inputCls} mt-1.5`} placeholder="e.g. Bank statement shows the payment arrived — goods released." />
       </label>
-      {err && <p role="alert" className="text-[13.5px] font-medium text-[var(--danger)]">{err}</p>}
+      {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} className="!h-10" onClick={() => decide("release")}>Release to buyer</Button>
         <Button disabled={busy} variant="outline" className="!h-10" onClick={() => decide("cancel")}>Cancel order</Button>

@@ -1,3 +1,4 @@
+import { restrictedContacts } from "../contacts/visibility";
 import { Injectable } from "@nestjs/common";
 import { In, type EntityManager } from "typeorm";
 import type { Attachment, User } from "../common/contract";
@@ -150,6 +151,9 @@ export class FilesService {
     }
     // a file sent by a contact while the team had them blocked: never shown to the team (the sender still sees it)
     if (isTeam(user)) {
+      const privateFiles = await em.query(`SELECT 1 FROM messages m JOIN conversations v ON v.id = m.conversation_id
+        WHERE v.contact_id IN (${restrictedContacts}) AND m.attachments @> $2::jsonb LIMIT 1`, [user.id, JSON.stringify([{id:fileId}])]);
+      if (privateFiles.length) return false;
       const hidden = await em.query(`SELECT 1 FROM messages WHERE hidden_from_team AND attachments @> $1::jsonb LIMIT 1`, [JSON.stringify([{ id: fileId }])]);
       if (hidden.length && !(await em.count(FileEntity, { where: { id: fileId, uploadedBy: user.id } }))) return false;
     }

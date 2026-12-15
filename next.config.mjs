@@ -19,6 +19,9 @@ const nextConfig = {
     return {
       // beforeFiles: the backend wins over the built-in app/api routes
       beforeFiles: [
+        // Keep the local session cookie same-origin. The dev server already trusts the API certificate.
+        ...(process.env.NODE_ENV === "development" && API_URL === "https://127.0.0.1:4443"
+          ? [{ source: "/dev-socket", destination: API_URL + "/socket.io/" }] : []),
         { source: "/api/:path*", destination: `${API_URL}/api/:path*` },
         // the Office editor pages (spreadsheet), served by the backend
         { source: "/office-editor/:path*", destination: `${API_URL}/office-editor/:path*` },

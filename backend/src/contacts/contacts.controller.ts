@@ -16,7 +16,7 @@ export class ContactsController {
   /** Creates the contact and an empty conversation → `{ conversationId }`. */
   @Post("contacts")
   async create(@CurrentUser() u: User, @Body() b: Payload) {
-    return { conversationId: await this.uow.write(u, (tx) => this.svc.create(tx, b)) };
+    return { conversationId: await this.uow.write(u, (tx) => this.svc.create(tx, { ...b, reportInvitation: false })) };
   }
 
   /** Edit or reclassify (`type: "customer" | "business"`) without losing history. */

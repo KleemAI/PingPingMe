@@ -32,7 +32,7 @@ function Page() {
       <div className={`${sel ? "hidden xl:block" : ""} min-w-0 flex-1 overflow-y-auto pb-10`}>
         <PageHeader title="Mediation & support" subtitle="Complaints between customers and resellers — evidence, ownership, target times and outcomes." actions={<Button onClick={() => setOpen(true)}><Plus size={16} /> Open case</Button>} />
         <div className="space-y-3 px-4 pb-4 md:px-6">
-          <label className="flex max-w-md items-center gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2">
+          <label className="flex max-w-md items-center gap-2 min-h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2">
             <Search size={16} className="text-[var(--muted)]" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search cases…" className="w-full bg-transparent text-sm outline-none" />
           </label>
           <Tabs value={f} onChange={setF} tabs={(["open", "overdue", "mine", "approval", "resolved", "all"] as F[]).map((id) => ({ id, label: { open: "Open", overdue: "Overdue", mine: "Mine", approval: "Needs approval", resolved: "Resolved", all: "All" }[id], count: db.cases.filter((c) => match(c, id)).length }))} />
@@ -43,7 +43,7 @@ function Page() {
             const od = caseOverdue(c, now);
             return (
               <button key={c.id} onClick={() => router.replace(`/mediation?case=${c.id}`, { scroll: false })}
-                className={`glass flex w-full items-center gap-3 rounded-[20px] p-4 text-left transition hover:-translate-y-0.5 ${sel?.id === c.id ? "!border-[var(--accent)]" : od ? "!border-rose-400/50" : ""}`}>
+                className={`glass flex w-full items-center gap-3 rounded-2xl p-4 text-left transition hover:border-[var(--accent-strong)] ${sel?.id === c.id ? "!border-[var(--accent)]" : od ? "!border-rose-400/50" : ""}`}>
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] ${od ? "bg-rose-500/15 text-rose-500" : "glass-tile text-[var(--muted)]"}`}><Scale size={18} /></span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-[12px] text-[var(--muted)]">{c.ref}</span><span className="truncate font-medium">{c.title}</span></div>
@@ -51,7 +51,7 @@ function Page() {
                 </div>
                 <div className="hidden flex-col items-end gap-1 sm:flex">
                   <div className="flex gap-1"><StatusPill meta={CASE_STATUS[c.status]} /><StatusPill meta={PRIORITY[c.priority]} /></div>
-                  {c.status !== "resolved" && <span className={`text-[11.5px] ${od ? "font-medium text-rose-500" : "text-[var(--muted)]"}`}>{od ? "Overdue " : "Respond "}{relative(c.targetResponseAt, now)}</span>}
+                  {c.status !== "resolved" && <span className={`text-xs ${od ? "font-medium text-rose-500" : "text-[var(--muted)]"}`}>{od ? "Overdue " : "Respond "}{relative(c.targetResponseAt, now)}</span>}
                   {c.remedyApproval === "pending" && <Pill tone="amber">{c.remedy} needs approval</Pill>}
                 </div>
               </button>
@@ -93,11 +93,11 @@ function CaseDetail({ c, onClose }: { c: MediationCase; onClose: () => void }) {
           <div className="space-y-3 p-4">
             <div className="flex flex-wrap gap-1.5"><StatusPill meta={CASE_STATUS[c.status]} /><StatusPill meta={PRIORITY[c.priority]} /><Pill>{c.category}</Pill></div>
             <h2 className="text-[18px] font-semibold">{c.title}</h2>
-            <p className="whitespace-pre-wrap text-[13.5px]">{c.description}</p>
+            <p className="whitespace-pre-wrap text-sm">{c.description}</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-[var(--muted)]">
-              <span>Customer: {conv ? <Link className="text-[var(--accent)] hover:underline" href={`/inbox/${ct?.type}?c=${conv.id}`}>{ct?.name}</Link> : ct?.name}</span>
-              {req && <span>Request: <Link className="text-[var(--accent)] hover:underline" href={`/requests/${req.id}`}>{req.ref}</Link></span>}
-              {order && <span>Order: <Link className="text-[var(--accent)] hover:underline" href={`/orders?o=${order.id}`}>{order.ref}</Link></span>}
+              <span>Customer: {conv ? <Link className="text-[var(--accent-strong)] hover:underline" href={`/inbox/${ct?.type}?c=${conv.id}`}>{ct?.name}</Link> : ct?.name}</span>
+              {req && <span>Request: <Link className="text-[var(--accent-strong)] hover:underline" href={`/requests/${req.id}`}>{req.ref}</Link></span>}
+              {order && <span>Order: <Link className="text-[var(--accent-strong)] hover:underline" href={`/orders?o=${order.id}`}>{order.ref}</Link></span>}
               {order && <span>Reseller: {db.resellers.find((r) => r.id === order.resellerId)?.name}</span>}
             </div>
             {!resolved && <div className={`flex items-center gap-1.5 rounded-[14px] px-3 py-2 text-[12.5px] ${od ? "bg-rose-500/10 text-rose-600 dark:text-rose-300" : "bg-[var(--panel-2)] text-[var(--muted)]"}`}><Clock size={13} /> Target response {od ? "missed — " : ""}{relative(c.targetResponseAt, now)}</div>}
@@ -119,7 +119,7 @@ function CaseDetail({ c, onClose }: { c: MediationCase; onClose: () => void }) {
             )}
             {resolved && (
               <div className="space-y-2">
-                <div className="rounded-[14px] bg-emerald-500/10 p-3 text-[13px] text-emerald-700 dark:text-emerald-300"><b>Outcome:</b> {c.resolution}<span className="block text-[11.5px] opacity-80">Resolved {c.resolvedAt && dateTime(c.resolvedAt)}</span></div>
+                <div className="rounded-[14px] bg-emerald-500/10 p-3 text-[13px] text-emerald-700 dark:text-emerald-300"><b>Outcome:</b> {c.resolution}<span className="block text-xs opacity-80">Resolved {c.resolvedAt && dateTime(c.resolvedAt)}</span></div>
                 <Button size="sm" variant="outline" onClick={() => { setText(""); setModal("reopen"); }}><RotateCcw size={14} /> Reopen case</Button>
               </div>
             )}
@@ -131,7 +131,7 @@ function CaseDetail({ c, onClose }: { c: MediationCase; onClose: () => void }) {
             {c.evidence.length === 0 && <li className="px-4 py-3 text-[13px] text-[var(--muted)]">No evidence yet.</li>}
             {c.evidence.map((e) => (
               <li key={e.id} className="px-4 py-3 text-[13px]">
-                <div className="mb-1 flex items-center gap-2"><Pill tone={e.from === "customer" ? "green" : e.from === "reseller" ? "blue" : "gray"}>{e.from}</Pill><span className="text-[11.5px] text-[var(--muted)]">added by {name(e.byId)} · {dateTime(e.at)}</span></div>
+                <div className="mb-1 flex items-center gap-2"><Pill tone={e.from === "customer" ? "green" : e.from === "reseller" ? "blue" : "gray"}>{e.from}</Pill><span className="text-xs text-[var(--muted)]">added by {name(e.byId)} · {dateTime(e.at)}</span></div>
                 <p>{e.text}</p>
                 {e.attachments.map((a) => <AttachmentChip key={a.id} a={a} />)}
               </li>

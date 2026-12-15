@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { ListSkeleton } from "@/components/Skeleton";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { usePersonalChats } from "@/lib/people";
 import { Avatar, Button, Empty, T } from "@/components/ui";
 
@@ -19,11 +19,11 @@ export default function BlockedContacts() {
 
   if (!chats) return <ListSkeleton rows={4} avatar={46} style={{ flex: 1, backgroundColor: c.card }} />;
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
       <FlatList
         data={blocked}
         keyExtractor={(p) => p.id}
-        ListHeaderComponent={blocked.length ? <T muted size={12.5} style={{ paddingHorizontal: 14, paddingVertical: 10 }}>Blocked people can't message you. They aren't told that you blocked them.</T> : undefined}
+        ListHeaderComponent={blocked.length ? <T muted size={12.5} style={{ paddingHorizontal: 14, paddingVertical: 10 }}>Blocked people can’t message you. They aren’t told that you blocked them.</T> : undefined}
         ListEmptyComponent={<Empty icon="ban-outline" title="No blocked contacts" text="Block someone from the menu in your chat with them." />}
         renderItem={({ item: p }) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 14 }}>

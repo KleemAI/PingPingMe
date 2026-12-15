@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FlatList, Image, View } from "react-native";
 import { useTeam } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { rupees } from "@/lib/format";
 import type { Product } from "@/lib/types";
 import { Button, Chips, Empty, Input, Pill, Sheet, T } from "@/components/ui";
@@ -22,7 +22,7 @@ export default function Catalog() {
   const payload = (p: Product) => ({ id: p.id, name: p.name, description: p.description, category: p.category, kind: p.kind, price: p.price ?? "", unit: p.unit });
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.screen }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
       <Chips<F> value={f} onChange={setF} items={[
         { id: "pending", label: "Reseller proposals", count: products.filter((p) => p.status === "pending").length },
         { id: "live", label: "Live", count: products.filter(live).length },
@@ -35,12 +35,12 @@ export default function Catalog() {
         ListHeaderComponent={<T muted size={12.5} style={{ paddingHorizontal: 14, paddingBottom: 8 }}>Add new products on the website (Catalog). Customers never see a reseller or their price.</T>}
         ListEmptyComponent={<Empty icon="bag-handle-outline" title="Nothing here" />}
         renderItem={({ item: p }) => (
-          <View style={{ flexDirection: "row", gap: 12, alignItems: "center", paddingHorizontal: 14, paddingVertical: 12, backgroundColor: c.card, borderBottomWidth: 1, borderColor: c.border }}>
+          <View style={{ flexDirection: "row", gap: 12, alignItems: "center", paddingHorizontal: 16, paddingVertical: 16, backgroundColor: c.card, borderBottomWidth: 1, borderColor: c.border }}>
             <View style={{ width: 48, height: 48, borderRadius: 10, backgroundColor: c.card2, overflow: "hidden" }}>
               {p.image && <Image source={img(p.image.id)} style={{ width: 48, height: 48 }} />}
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <T weight="600" numberOfLines={1}>{p.name}</T>
+              <T size={16} weight="600" numberOfLines={2}>{p.name}</T>
               <T muted size={12.5} numberOfLines={2}>{p.category} · {p.price ? `${rupees(p.price)} / ${p.unit}` : "Ask for price"}{p.resellerId ? ` · from ${reseller(p.resellerId) ?? "reseller"}${p.resellerPrice ? ` at ${rupees(p.resellerPrice)}` : ""}` : ""}</T>
               {p.status === "rejected" && <Pill tone="red" label="Rejected" />}
             </View>

@@ -44,7 +44,7 @@ export async function htmlToDocx(html: string, title: string, loadImage: LoadIma
     .replace(/<div(\s[^>]*)?>/g, "<p$1>").replace(/<\/div>/g, "</p>")
     .replace(/<p(\s[^>]*)?>\s*<br\s*\/?>\s*<\/p>/g, "<p$1>&nbsp;</p>");
   const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title></head><body>${body || "<p></p>"}</body></html>`;
-  const out = await HTMLtoDOCX(doc, null, { title, creator: "Business Messaging Office", font: "Calibri", fontSize: 22, table: { row: { cantSplit: true } } });
+  const out = await HTMLtoDOCX(doc, null, { title, creator: "pingpingme Office", font: "Calibri", fontSize: 22, table: { row: { cantSplit: true } } });
   return Buffer.isBuffer(out) ? out : Buffer.from(await (out as Blob).arrayBuffer());
 }
 
@@ -84,7 +84,7 @@ export async function workbookToXlsx(json: string, title: string): Promise<Buffe
   let wbData: UWorkbook = {};
   try { wbData = json ? JSON.parse(json) : {}; } catch { /* a broken copy saves as an empty book */ }
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Business Messaging Office";
+  wb.creator = "pingpingme Office";
   wb.title = title;
   const order = wbData.sheetOrder?.length ? wbData.sheetOrder : Object.keys(wbData.sheets ?? {});
   const used = new Set<string>();
@@ -163,7 +163,7 @@ export async function deckToPptx(json: string, title: string, loadImage: LoadIma
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_16x9"; // 10 × 5.625 in
   pptx.title = title;
-  pptx.author = "Business Messaging Office";
+  pptx.author = "pingpingme Office";
   let pictureBytes = 0;
   for (const s of slides.slice(0, 100)) {
     const th = THEMES[s.theme ?? 0] ?? THEMES[0];

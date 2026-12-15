@@ -19,7 +19,7 @@ export default function MobilePreview() {
           This is the React Native app from the <code>mobile</code> folder, running in your browser. It uses the same
           server and data as the web app — no phone, QR code or Wi-Fi needed.
         </p>
-        <div className="glass rounded-[20px] p-4 text-sm">
+        <div className="glass rounded-2xl p-4 text-sm">
           <p className="mb-2 font-semibold">Demo logins (password demo123)</p>
           <ul className="space-y-1 text-[var(--muted)]">
             {ACCOUNTS.map(([l, e]) => <li key={e}><b className="text-[var(--text)]">{l}</b><br />{e}</li>)}
@@ -29,12 +29,12 @@ export default function MobilePreview() {
           Tip: open the web app in another tab as a different user to see changes appear in the phone within a few seconds.
         </p>
         <div className="flex gap-3 text-sm font-medium">
-          <a className="text-[var(--accent)] hover:underline" href="/m" target="_blank">Open full screen ↗</a>
-          <a className="text-[var(--accent)] hover:underline" href="/">Web app →</a>
+          <a className="text-[var(--accent-strong)] hover:underline" href="/m" target="_blank">Open full screen ↗</a>
+          <a className="text-[var(--accent-strong)] hover:underline" href="/">Web app →</a>
         </div>
       </div>
       <div className="rounded-[46px] border border-[var(--border)] bg-[#111] p-3 shadow-2xl">
-        <iframe src="/m" title="Mobile app" className="h-[812px] max-h-[calc(100dvh-80px)] w-[375px] rounded-[36px] border-0 bg-white" />
+        <iframe src="/m" title="Mobile app" className="h-[812px] max-h-[calc(100dvh-80px)] w-[min(375px,calc(100vw-76px))] rounded-[36px] border-0 bg-[var(--panel)]" />
       </div>
     </main>
   );

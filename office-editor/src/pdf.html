@@ -5,8 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5">
 <title>PDF</title>
 <style>
-  :root{--bg:#e9ebee;--bar:#ffffff;--text:#0b0d10;--muted:#5f6b76;--border:rgba(15,23,42,.12);--accent:#2f7fe0;--accent-soft:rgba(47,127,224,.12)}
-  html.dark{--bg:#16181c;--bar:#121418;--text:#f3f4f6;--muted:#9aa4ae;--border:rgba(255,255,255,.12);--accent-soft:rgba(47,127,224,.22)}
+  :root{
+    color-scheme:light;--bg:#F5F7FA;--bar:#FFF;--card:#FFF;--card2:#F0F3F7;--text:#111827;--muted:#596779;
+    --border:#E5E9EF;--accent:#1769D2;--accent-2:#1258B0;--accent-soft:#E7F1FF;--danger:#BC2445;
+    --ok:#047857;--stage:#17212B;--paper:#eef1f5;--shadow:none;--shadow-lg:0 10px 36px rgba(15,23,42,.15);
+    --hero:var(--accent-soft);--sk:var(--card2);
+    --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);
+  }
+  html.dark{
+    color-scheme:dark;--bg:#0E1621;--bar:#17212B;--card:#17212B;--card2:#202E3C;--text:#F1F5F9;--muted:#A2B1C2;
+    --border:#293947;--accent-soft:#253E55;--stage:#0E1621;--paper:#17212B;--danger:#FF8391;--ok:#4ADE80;
+    --hero:var(--accent-soft);--sk:var(--card2);
+  }
   html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:"Segoe UI","Helvetica Neue",Helvetica,Roboto,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
   #pages{display:flex;flex-direction:column;gap:10px;padding:10px 10px 90px}
   .page{position:relative;width:100%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
@@ -130,6 +140,9 @@
   #signClean{flex:1;min-width:0;accent-color:var(--accent);height:28px}
   .tip{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;padding:10px 12px;border-radius:12px;background:var(--accent-soft);color:var(--text);font-size:12.5px;line-height:1.4}
   .tip svg{flex:0 0 auto;width:16px;height:16px;margin-top:1px;color:var(--accent)}
+  html.dark .tb.on,html.dark .tile .ti,html.dark .sz.on{color:#64ABF7}
+  button:focus-visible{outline:2px solid var(--text);outline-offset:-3px}
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>

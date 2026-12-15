@@ -104,7 +104,7 @@ export function ThreadSkeleton() {
       </div>
       <BubblesSkeleton />
       <div className="glass-bar flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-3 py-2.5">
-        <Bone className="h-10 flex-1 rounded-[20px]" />
+        <Bone className="h-10 flex-1 rounded-2xl" />
         <Circle size={40} />
       </div>
     </SkeletonRoot>
@@ -191,7 +191,7 @@ function CardsSkeleton({ count = 6 }: { count?: number }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="glass space-y-3 rounded-[20px] p-4">
+        <div key={i} className="glass space-y-3 rounded-2xl p-4">
           <div className="flex items-center gap-3">
             <Circle size={36} />
             <div className="flex-1 space-y-2">

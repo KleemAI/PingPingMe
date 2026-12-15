@@ -1,3 +1,4 @@
+import { restrictedIds } from "../contacts/visibility";
 import { Injectable } from "@nestjs/common";
 import type { ChatKind, ChatPrefs, User } from "../common/contract";
 import { badRequest, conflict, forbidden, notFound } from "../common/errors";
@@ -15,7 +16,7 @@ export const MAX_FOLDERS = 50;
 export const FOLDER_NAME_MAX = 24;
 export const MAX_FOLDER_CHATS = 200;
 
-const empty = (r: ChatPrefEntity) => !r.pinnedAt && !r.folders.length && !r.markedUnread && !r.clearedAt;
+const empty = (r: ChatPrefEntity) => !r.pinnedAt && !r.folders.length && !r.markedUnread && !r.clearedAt && !r.deletedAt;
 
 /**
  * Your chat list, your way: pin chats to the top, sort them into folders, mark one unread, clear a chat's history for
@@ -37,8 +38,8 @@ export class ChatPrefsService {
     return {
       chatPrefs: {
         folders: folders.map((f) => ({ id: f.id, name: f.name })),
-        chats: rows.filter((r) => r.pinnedAt || r.folders.length || r.markedUnread).map((r) => ({
-          kind: r.kind as ChatKind, id: r.chatId, pinnedAt: r.pinnedAt ?? undefined,
+        chats: rows.filter((r) => r.pinnedAt || r.folders.length || r.markedUnread || r.deletedAt || r.clearedAt).map((r) => ({
+          kind: r.kind as ChatKind, id: r.chatId, deletedAt: r.deletedAt ?? undefined, clearedAt: r.clearedAt ?? undefined, pinnedAt: r.pinnedAt ?? undefined,
           folders: r.folders.length ? r.folders : undefined, unread: r.markedUnread || undefined,
         })),
       },
@@ -101,11 +102,26 @@ export class ChatPrefsService {
     await this.put(tx, r);
   }
 
+  async clearSelected(tx: Tx, p: Payload) {
+    if (!Array.isArray(p.chats) || !p.chats.length || p.chats.length > 50) throw badRequest("Select 1 to 50 chats");
+    const hidden = await restrictedIds(tx.em, tx.user.id);
+    for (const chat of p.chats) {
+      if (typeof chat?.id !== "string" || !chat.id.trim()) throw badRequest("Invalid chat");
+      const id = chat.id.trim();
+      if (hidden.has(id)) throw notFound("Chat");
+      await this.clear(tx, { kind: chat.kind, id });
+    }
+  }
+
   /** chat.clear { kind, id } — clear a personal chat's or group's history for you only (the others keep theirs). */
   async clear(tx: Tx, p: Payload) {
-    if (p.kind === "conv") throw badRequest("Inbox chats are the team's record — their history can't be cleared");
     const r = await this.row(tx, p);
     r.clearedAt = Date.now();
+    if (p.remove === true) {
+      r.deletedAt = r.clearedAt;
+      r.pinnedAt = null;
+      r.folders = [];
+    }
     r.markedUnread = false;
     await this.put(tx, r);
   }

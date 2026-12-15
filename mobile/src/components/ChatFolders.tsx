@@ -92,7 +92,7 @@ export function ChatActions({ chat, ix, folder, onClose }: { chat: MenuChat | nu
   const { c } = useTheme();
   const { act } = useStore();
   const [picking, setPicking] = useState(false);
-  useEffect(() => { if (!chat) setPicking(false); }, [chat]);
+  if (!chat && picking) setPicking(false);
   if (!chat) return null;
   const ref = { kind: chat.kind, id: chat.id };
   const pinned = isPinned(ix, ref);
@@ -110,10 +110,14 @@ export function ChatActions({ chat, ix, folder, onClose }: { chat: MenuChat | nu
           if (chat.unread > 0) { const [type, p] = readAction(ref); await act(type, p); }
         }) }
       : { icon: "chatbubble-ellipses-outline", label: "Mark as unread", onPress: run(() => act("chat.unread", { ...ref, on: true })) },
-    ...(chat.canClear ? [{ icon: "brush-outline" as IconName, label: "Clear history", onPress: run(async () => {
-      if (!(await confirm({ title: `Clear history with ${chat.name}?`, message: "The messages leave this chat for you only, on all your devices. Others in the chat keep theirs.", ok: "Clear history", danger: true }))) return;
+    ...(chat.canClear || chat.kind === "conv" ? [{ icon: "brush-outline" as IconName, label: "Clear chat", onPress: run(async () => {
+      if (!(await confirm({ title: `Clear history with ${chat.name}?`, message: "The messages leave this chat for you only, on all your devices. Others in the chat keep theirs.", ok: "Clear chat", danger: true }))) return;
       await act("chat.clear", ref, "History cleared");
     }) }] : []),
+    { icon: "trash-outline" as IconName, label: "Delete chat for me", danger: true, onPress: run(async () => {
+      if (!(await confirm({ title: "Delete chat for me?", message: "Clear your history and remove this chat from your list until the next message. Other people keep their copy.", ok: "Delete for me", danger: true }))) return;
+      await act("chat.clear", { ...ref, remove: true }, "Chat deleted for you");
+    }) },
     ...(chat.block ? [{ icon: "ban-outline" as IconName, label: chat.block.blocked ? "Unblock" : "Block user", danger: !chat.block.blocked, onPress: run(chat.block.run) }] : []),
   ];
   return (
@@ -133,8 +137,8 @@ export function ChatActions({ chat, ix, folder, onClose }: { chat: MenuChat | nu
 }
 
 /** Pin chat / Add to folder… for a chat's ⋮ sheet (the folder picker opens in its place). */
-export function ChatOptionButtons({ chat, onOpenChat, onViewChats, onViewMembers }: {
-  chat: ChatRef | null; onOpenChat?: () => void; onViewChats?: () => void; onViewMembers?: () => void;
+export function ChatOptionButtons({ chat, onClose, onOpenChat, onViewChats, onViewMembers }: {
+  chat: ChatRef | null; onClose?: () => void; onOpenChat?: () => void; onViewChats?: () => void; onViewMembers?: () => void;
 }) {
   const { act, toast } = useStore();
   const { c, tone } = useTheme();
@@ -167,6 +171,12 @@ export function ChatOptionButtons({ chat, onOpenChat, onViewChats, onViewMembers
     <>
       <ChatMenuAction icon={pinned ? "pin" : "pin-outline"} title={pinTitle} busy={savingPin} onPress={togglePin} />
       <ChatMenuAction icon="folder-open-outline" title={folderTitle} onPress={() => setPicking(true)} />
+      <ChatMenuAction icon="brush-outline" title="Clear chat" danger onPress={async () => {
+        onClose?.();
+        if (await confirm({title:"Clear chat?", message:"Remove your message history on all your devices? Other people keep their copy.", ok:"Clear chat", danger:true})) {
+          await act("chat.clear", chat, "Chat cleared").catch(() => {});
+        }
+      }} />
     </>
   );
   const warning = tone("amber");

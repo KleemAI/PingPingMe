@@ -1,3 +1,4 @@
+import { restrictedIds } from "../contacts/visibility";
 import { Injectable } from "@nestjs/common";
 import { In } from "typeorm";
 import type { CustomerState, MaskedContact, ResellerState, TeamState, User } from "../common/contract";
@@ -45,6 +46,14 @@ export class StateService {
       this.tasks.forUser(user),
       this.chatPrefs.forUser(user), // pinned chats, folders (customers and the team)
     ]);
+    // Keep the team's actual records intact. Only trim this user's view.
+    if (state.scope === "team") {
+      const cut = new Map(chatPrefs.chatPrefs?.chats.filter(p => p.kind === "conv" && p.clearedAt).map(p => [p.id, p.clearedAt!]));
+      if (cut.size) {
+        state.db.messages = state.db.messages.filter(m => !m.conversationId || m.createdAt > (cut.get(m.conversationId) ?? 0));
+        state.db.conversations = state.db.conversations.map(c => (cut.get(c.id) ?? 0) >= c.lastMessageAt ? { ...c, unread: 0 } : c);
+      }
+    }
     return { ...state, broadcasts: [...broadcasts, ...shared].sort((a, b) => a.dueAt - b.dueAt), ...tasks, ...chatPrefs };
   }
 
@@ -76,6 +85,8 @@ export class StateService {
       this.uow.version(),
       em.find(ProductEntity, { order: { category: "ASC", name: "ASC" } }),
     ]);
+    const restricted = await restrictedIds(em, user.id);
+    const visible = (r: { id: string }) => !restricted.has(r.id);
     const asg = groupBy(assignments, (a) => a.requestId);
     const revs = groupBy(revisions, (r) => r.quoteId);
     const oh = groupBy(orderHistory, (h) => h.orderId);
@@ -88,21 +99,21 @@ export class StateService {
       db: {
         version,
         users: users.filter((u) => u.role !== "customer").map(toUser),
-        customers: users.filter((u) => u.role === "customer").map(toUser),
+        customers: users.filter((u) => u.role === "customer" && visible(u)).map(toUser),
         companies: companies.map(toCompany),
-        contacts: contacts.map(toContact),
-        conversations: conversations.map(toConversation),
+        contacts: contacts.filter(visible).map(c => c.privateOwnerId === user.id && c.inviteExpires && c.type === "customer" ? { ...toContact(c), invitationPending: true } : toContact(c)),
+        conversations: conversations.filter(visible).map(toConversation),
         // "Delete for me" leaves only this person's view
-        messages: messagesFor(teamVisible(messages).filter((m) => !hiddenForMe.has(m.id)), user),
+        messages: messagesFor(teamVisible(messages).filter((m) => !hiddenForMe.has(m.id) && !restricted.has(m.conversationId ?? "") && !restricted.has(m.requestId ?? "")), user),
         resellers: resellers.map(toReseller),
-        requests: requests.map((r) => toRequest(r, asg.get(r.id) ?? [])),
-        quotes: quotes.map((q) => toQuote(q, revs.get(q.id) ?? [])),
-        orders: orders.map((o) => toOrder(o, oh.get(o.id) ?? [])),
-        cases: cases.map((c) => toCase(c, ev.get(c.id) ?? [], ch.get(c.id) ?? [])),
+        requests: requests.filter(visible).map((r) => toRequest(r, asg.get(r.id) ?? [])),
+        quotes: quotes.filter(visible).map((q) => toQuote(q, revs.get(q.id) ?? [])),
+        orders: orders.filter(visible).map((o) => toOrder(o, oh.get(o.id) ?? [])),
+        cases: cases.filter(visible).map((c) => toCase(c, ev.get(c.id) ?? [], ch.get(c.id) ?? [])),
         products: products.map(toProduct),
-        activity: activity.reverse().map(toActivity),
+        activity: activity.filter(a => !restricted.has(a.entityId)).reverse().map(toActivity),
         savedReplies: savedReplies.map(toSavedReply),
-        reminders: reminders.map(toReminder),
+        reminders: reminders.filter(r => !restricted.has(r.entityId)).map(toReminder),
         settings: toSettings(need(settings, "Settings")),
       },
     };

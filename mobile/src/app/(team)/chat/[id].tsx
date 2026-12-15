@@ -1,3 +1,4 @@
+import { reportInvitation } from "@/shared/invitations";
 import { useEffect, useState } from "react";
 import { ChatMenuAction, ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
 import { Pressable, View, useWindowDimensions } from "react-native";
@@ -21,7 +22,7 @@ import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
-  const { db, act, me } = useTeam();
+  const { db, act, me, toast } = useTeam();
   const headerHeight = useHeaderHeight();
   const { width } = useWindowDimensions();
   const [menu, setMenu] = useState(false);
@@ -142,7 +143,12 @@ export default function Chat() {
       <Sheet open={menu} onClose={() => setMenu(false)} title={co ? `${co.name} · ${ct.name}` : ct.name}>
         <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg }}>
           <ChatMenuAction icon="information-circle-outline" title="Contact details" onPress={openInfo} />
-          <ChatOptionButtons chat={{ kind: "conv", id: conv.id }} />
+          {ct.invitationPending && !blocked && <ChatMenuAction icon="mail-outline" title="Resend invitation" onPress={async () => {
+            setMenu(false);
+            if (!await confirm({title:"Resend invitation?", message:"Send a new 24-hour setup link to " + ct.email + "? The old link will expire.", ok:"Send invitation"})) return;
+            await act("contact.resendInvitation", {id:ct.id}).then(result => reportInvitation(result,toast)).catch(() => {});
+          }} />}
+          <ChatOptionButtons onClose={() => setMenu(false)} chat={{ kind: "conv", id: conv.id }} />
         </View>
         {blocked
           ? <>

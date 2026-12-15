@@ -17,7 +17,7 @@ export default function PortalOrders() {
       ListHeaderComponent={<T muted size={12.5} style={{ padding: 14, paddingBottom: 6 }}>Amounts are your quoted cost.</T>}
       ListEmptyComponent={<Empty icon="cube-outline" title="No orders yet" />}
       renderItem={({ item: o }) => (
-        <Pressable onPress={() => router.push(`/portal/request/${o.requestId}`)} style={({ pressed }) => ({ padding: 14, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card })}>
+        <Pressable onPress={() => router.push(`/portal/request/${o.requestId}`)} style={({ pressed }) => ({ padding: 16, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.accentSoft : c.card })}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <T weight="600">{o.ref}</T><StatusPill meta={ORDER_STATUS[o.status]} />
             <T muted size={12} style={{ marginLeft: "auto" }}>{listTime(o.createdAt)}</T>

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { ContactEntity } from "../database/entities";
 import { Injectable } from "@nestjs/common";
 import { IsNull, MoreThan } from "typeorm";
 import { Subject } from "rxjs";
@@ -103,7 +105,7 @@ export class AuthService {
   }
 
   /** Self-registration for customers. They can buy at once; selling needs manual verification by our team. */
-  async signup(name: unknown, email: unknown, password: unknown, ctx: SignInContext = {}) {
+  async signup(name: unknown, email: unknown, password: unknown, ctx: SignInContext = {}, invite?: string) {
     const n = String(name ?? "").trim().replace(/\s+/g, " ");
     const e = normEmail(email);
     const pw = String(password ?? "");
@@ -115,6 +117,15 @@ export class AuthService {
     if (pw.length > 128) throw badRequest("Password is too long");
     const passwordHash = await hashPassword(pw);
     const row = await this.uow.write(SYSTEM_USER, async ({ em }) => {
+      const invited = await em.createQueryBuilder(ContactEntity,"contact").addSelect("contact.inviteHash")
+        .where("lower(contact.email) = :e AND contact.invite_hash IS NOT NULL", {e}).setLock("pessimistic_write").getOne();
+      if (invite || invited) {
+        if (typeof invite !== "string" || !invited || !invited.inviteExpires || invited.inviteExpires <= Date.now() ||
+            invited.inviteHash !== createHash("sha256").update(invite).digest("hex")) throw badRequest("Open your valid customer invitation to create this account");
+        invited.inviteHash = null;
+        invited.inviteExpires = null;
+        await em.save(invited);
+      }
       const taken = await em.findOne(UserEntity, { where: { email: e } });
       if (taken && (taken.role !== "customer" || taken.emailVerified)) throw conflict("An account with this email already exists — sign in with your password");
       if (taken) {
@@ -126,15 +137,15 @@ export class AuthService {
         if (!env.emailVerification) await this.welcome(em, taken);
         return taken;
       }
-      const confirmed = !env.emailVerification; // email codes switched off → the account works at once
+      const confirmed = !!invited || !env.emailVerification; // email codes switched off → the account works at once
       // a random username they can keep or change on the "Claim your username" step
       const username = await freeRandomUsername(em);
-      const u = em.create(UserEntity, { id: newId("u"), name: n, email: e, username, usernameClaimed: false, role: "customer", active: true, verified: false, emailVerified: confirmed, passwordHash });
+      const u = em.create(UserEntity, { id: newId("u"), name: n, email: e, contactId: invited?.id ?? null, username, usernameClaimed: false, role: "customer", active: true, verified: false, emailVerified: confirmed, passwordHash });
       await em.save(u);
       if (confirmed) await this.welcome(em, u);
       return (await em.findOne(UserEntity, { where: { id: u.id } }))!;
     });
-    if (!env.emailVerification) return this.issue(row, ctx); // signed in straight away (same answer as login)
+    if (row.emailVerified) return this.issue(row, ctx); // signed in straight away (same answer as login)
     const sent = await this.codes.send(row);
     return { ok: true, needsVerification: true, email: row.email, retryIn: sent.retryIn, ...(sent.devCode ? { devCode: sent.devCode } : {}) };
   }

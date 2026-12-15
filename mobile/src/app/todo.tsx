@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, SectionList, StyleSheet, TextInput, View } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack } from "expo-router";
@@ -49,7 +49,7 @@ export default function Todo() {
   const secretIds = useMemo(() => new Set(lk.lists.filter((l) => l.secret).map((l) => l.id)), [lk.lists]);
   const tasks = useMemo(() => lk.tasks.filter((t) => t.audience === "me" && t.status !== "pending" && !t.enc && !secretIds.has(t.listId ?? "")), [lk.tasks, secretIds]);
   const incoming = useMemo(() => lk.tasks.filter((t) => t.status === "pending"), [lk.tasks]);
-  const given = state?.assignedTasks ?? [];
+  const given = useMemo(() => state?.assignedTasks ?? [], [state?.assignedTasks]);
   const lists = lk.lists.filter((l) => !l.secret);
   const legacyLists = lk.lists.filter((l) => l.secret);
   const legacyTasks = lk.tasks.filter((t) => t.enc && !secretIds.has(t.listId ?? ""));
@@ -85,7 +85,7 @@ export default function Todo() {
   };
   // leaving the to-do screen locks again
   const lockRef = useRef(lk.lock);
-  lockRef.current = lk.lock;
+  useLayoutEffect(() => { lockRef.current = lk.lock; });
   useEffect(() => () => lockRef.current(), []);
   const filterName = filter === "all" ? "All Lists" : filter === "today" ? "Today" : filter === "default" ? "Default" : filter === "given" ? "Given by me" : listName(filter);
 
@@ -123,12 +123,15 @@ export default function Todo() {
     const done = shown.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
     if (done.length) out.push({ key: "done", title: SECTION_TITLE.done, data: showDone ? done.map((task) => ({ kind: "task", task })) : [], count: done.length });
     return out;
-  }, [tasks, incoming, given, filter, q, now, showDone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tasks, incoming, given, filter, q, now, showDone]);
   const [muting, setMuting] = useState<Record<string, boolean>>({});
-  useEffect(() => setMuting((m) => {
-    const left = Object.fromEntries(Object.entries(m).filter(([id, v]) => !!state?.tasks?.find((t) => t.id === id)?.muted !== v));
-    return Object.keys(left).length === Object.keys(m).length ? m : left;
-  }), [state?.tasks]);
+  const [previousTasks, setPreviousTasks] = useState(state?.tasks);
+  if (previousTasks !== state?.tasks) {
+    setPreviousTasks(state?.tasks);
+    const m = muting;
+      const left = Object.fromEntries(Object.entries(m).filter(([id, v]) => !!state?.tasks?.find((t) => t.id === id)?.muted !== v));
+    if (Object.keys(left).length !== Object.keys(m).length) setMuting(left);
+  }
 
   if (!state) return null;
   const empty = !tasks.length && !sections.length && filter !== "given";
@@ -191,7 +194,7 @@ export default function Todo() {
     return (
       <View key={t.id} style={{ flexDirection: "row", alignItems: "center", gap: 4, padding: 5, backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border }}>
         <Pressable onPress={() => { toggle(t); }} accessibilityRole="checkbox" accessibilityState={{ checked: t.done }} accessibilityLabel={`Done: ${title}`}
-          style={({ pressed }) => ({ width: 42, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: pressed ? c.accentSoft : "transparent" })}>
+          style={({ pressed }) => ({ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: pressed ? c.accentSoft : "transparent" })}>
           <Ionicons name={t.done ? "checkmark-circle" : "ellipse-outline"} size={23} color={t.done ? c.accentStrong : c.muted} />
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={() => openTask(t as OpenTask)}
@@ -220,7 +223,7 @@ export default function Todo() {
           <View style={{ gap: 3, paddingRight: 3 }}>
             {linked.map((note) => (
               <Pressable key={note.id} onPress={() => openNote(note)} accessibilityRole="button" accessibilityLabel={note.enc ? "Open locked note" : "Open note"}
-                style={({ pressed }) => ({ minHeight: 42, borderRadius: 11, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: pressed ? c.card2 : c.accentSoft })}>
+                style={({ pressed }) => ({ minHeight: 46, borderRadius: 12, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: pressed ? c.card2 : c.accentSoft })}>
                 <Ionicons name={note.enc ? "lock-closed-outline" : "document-text-outline"} size={15} color={c.accentStrong} />
                 <T size={12} weight="600" color={c.accentStrong}>Note</T>
               </Pressable>

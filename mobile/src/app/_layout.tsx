@@ -1,3 +1,4 @@
+import { MessageAlerts } from "@/components/MessageAlerts";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { KeyboardAvoidingView, Platform, View } from "react-native";
@@ -79,6 +80,7 @@ function Root() {
       </Stack>
       </NavigationViewport>
       <Toasts />
+      {state && token && <MessageAlerts key={state.me.id} />}
       <NewOrderAlert />
       <IncomingCall />
       <ConfirmHost />

@@ -25,24 +25,6 @@ export function FindPanel({ count, at, lastReplaced, canUndo, onFind, onStep, on
 
   const field = { flex: 1, height: 40, borderWidth: 1, borderColor: c.border, borderRadius: 10, paddingHorizontal: 10, color: c.text, backgroundColor: c.screen, fontSize: 15 };
   const status = !query ? "" : count === 0 ? "No results" : `${at + 1} of ${count}`;
-  const Icon = ({ name, label, onPress, disabled, on }: { name: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; disabled?: boolean; on?: boolean }) => (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityLabel={label} hitSlop={4}
-      style={{ padding: 7, borderRadius: 8, opacity: disabled ? 0.35 : 1, backgroundColor: on ? c.accentSoft : "transparent" }}>
-      <Ionicons name={name} size={20} color={on ? c.accentStrong : c.text} />
-    </Pressable>
-  );
-  const Toggle = ({ on, label, text, onPress }: { on: boolean; label: string; text: string; onPress: () => void }) => (
-    <Pressable onPress={onPress} accessibilityLabel={label} accessibilityState={{ selected: on }}
-      style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accentSoft : "transparent" }}>
-      <T size={12.5} weight={on ? "700" : "500"} color={on ? c.accentStrong : c.text}>{text}</T>
-    </Pressable>
-  );
-  const Btn = ({ title, onPress, primary, disabled }: { title: string; onPress: () => void; primary?: boolean; disabled?: boolean }) => (
-    <Pressable onPress={onPress} disabled={disabled}
-      style={({ pressed }) => ({ height: 38, paddingHorizontal: 14, borderRadius: 10, justifyContent: "center", opacity: disabled ? 0.4 : pressed ? 0.8 : 1, backgroundColor: primary ? c.accentStrong : "transparent", borderWidth: primary ? 0 : 1, borderColor: c.border })}>
-      <T size={14} weight="600" color={primary ? "#fff" : c.text}>{title}</T>
-    </Pressable>
-  );
 
   return (
     <View style={{ padding: 10, gap: 8, backgroundColor: c.card, borderBottomWidth: 1, borderColor: c.border }}>
@@ -78,3 +60,31 @@ export function FindPanel({ count, at, lastReplaced, canUndo, onFind, onStep, on
     </View>
   );
 }
+
+const Icon = ({ name, label, onPress, disabled, on }: { name: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; disabled?: boolean; on?: boolean }) => {
+  const { c } = useTheme();
+  return (
+  <Pressable onPress={onPress} disabled={disabled} accessibilityLabel={label} hitSlop={4}
+    style={{ padding: 7, borderRadius: 8, opacity: disabled ? 0.35 : 1, backgroundColor: on ? c.accentSoft : "transparent" }}>
+    <Ionicons name={name} size={20} color={on ? c.accentStrong : c.text} />
+  </Pressable>
+  );
+};
+const Toggle = ({ on, label, text, onPress }: { on: boolean; label: string; text: string; onPress: () => void }) => {
+  const { c } = useTheme();
+  return (
+  <Pressable onPress={onPress} accessibilityLabel={label} accessibilityState={{ selected: on }}
+    style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accentSoft : "transparent" }}>
+    <T size={12.5} weight={on ? "700" : "500"} color={on ? c.accentStrong : c.text}>{text}</T>
+  </Pressable>
+  );
+};
+const Btn = ({ title, onPress, primary, disabled }: { title: string; onPress: () => void; primary?: boolean; disabled?: boolean }) => {
+  const { c } = useTheme();
+  return (
+  <Pressable onPress={onPress} disabled={disabled}
+    style={({ pressed }) => ({ height: 38, paddingHorizontal: 14, borderRadius: 10, justifyContent: "center", opacity: disabled ? 0.4 : pressed ? 0.8 : 1, backgroundColor: primary ? c.accentStrong : "transparent", borderWidth: primary ? 0 : 1, borderColor: c.border })}>
+    <T size={14} weight="600" color={primary ? "#fff" : c.text}>{title}</T>
+  </Pressable>
+  );
+};

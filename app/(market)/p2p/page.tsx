@@ -39,13 +39,13 @@ export default function P2PMarket() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[30px] font-extrabold tracking-tight">P2P market</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">P2P market</h1>
           <p className="mt-1 max-w-2xl text-[14px] text-[var(--muted)]">Buy directly from verified sellers. When you place an order the stock is held for you; the seller releases it after your payment reaches them.</p>
         </div>
-        <div role="group" aria-label="Buy or sell" className="glass flex rounded-full p-1">
+        <div role="group" aria-label="Buy or sell" className="glass flex rounded-2xl p-1">
           {(["buy", "sell"] as const).map((x) => (
-            <button key={x} onClick={() => setSide(x)}
-              className={`min-h-10 rounded-full px-7 text-[15px] font-semibold capitalize transition ${side === x ? "chip-on" : "text-[var(--muted)] hover:text-[var(--text)]"}`}>
+            <button key={x} aria-pressed={side === x} onClick={() => setSide(x)}
+              className={`min-h-11 rounded-xl px-7 text-[15px] font-semibold capitalize transition ${side === x ? "chip-on" : "text-[var(--muted)] hover:text-[var(--text)]"}`}>
               {x}
             </button>
           ))}
@@ -61,13 +61,13 @@ export default function P2PMarket() {
       <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
         {products.map((p) => (
           <button key={p} onClick={() => setProduct(p)}
-            className={`min-h-9 shrink-0 rounded-full border px-4 text-[13.5px] transition ${product === p ? "chip-on border-transparent font-semibold" : "border-[var(--border-strong)] bg-[var(--input)] font-medium hover:bg-[var(--active)]"}`}>
+            className={`min-h-10 shrink-0 rounded-xl border px-4 text-sm transition ${product === p ? "chip-on border-transparent font-semibold" : "border-[var(--border-strong)] bg-[var(--input)] font-medium hover:bg-[var(--active)]"}`}>
             {p}
           </button>
         ))}
       </div>
 
-      <section aria-label="Filters" className="glass flex flex-wrap items-end gap-4 rounded-[20px] p-4">
+      <section aria-label="Filters" className="glass flex flex-wrap items-end gap-4 rounded-2xl p-4">
         <label className="w-44 text-[12.5px] font-semibold text-[var(--muted)]">
           Amount (₹)
           <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="numeric" placeholder="e.g. 20000" className={`${inputCls} mt-1.5 h-10`} />
@@ -85,7 +85,7 @@ export default function P2PMarket() {
         </label>
       </section>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-4 py-3 text-[13.5px]">
+      <div className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-4 py-3 text-sm">
         <strong className="font-semibold">How it works:</strong>
         <span>1. Pick an ad</span><span aria-hidden>→</span>
         <span>2. {side === "buy" ? "Pay the seller within the time shown" : "Buyer pays you"}</span><span aria-hidden>→</span>
@@ -106,7 +106,7 @@ export default function P2PMarket() {
       </div>
 
       {ads.length === 0 && (
-        <div className="glass rounded-[20px]">
+        <div className="glass rounded-2xl">
           <Empty icon={Store} title="No ads match" text="Try another product, amount or payment method." />
         </div>
       )}
@@ -116,15 +116,15 @@ export default function P2PMarket() {
           const m = merchant(a.merchantId)!;
           const isNew = Date.now() - a.createdAt < 7 * 86_400_000;
           return (
-            <article key={a.id} className={`glass flex flex-col gap-2.5 rounded-[20px] p-3 ${a.featured ? "!border-amber-400/50" : ""}`}>
+            <article key={a.id} className={`glass flex min-w-0 flex-col gap-3 rounded-2xl p-4 ${a.featured ? "!border-amber-400/50" : ""}`}>
               <div className="flex gap-3.5">
                 <ListingImage ad={a} size={108} />
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <div>
                     <div className="text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--muted)]">{a.featured ? "Featured:" : (a.category ?? "Product")}</div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="line-clamp-2 text-[18px] font-bold leading-snug">{a.product}</h3>
-                      {isNew && <span className="rounded-full border border-[var(--border)] bg-[var(--input)] px-2 py-px text-[11.5px] font-semibold">New</span>}
+                      <h3 className="line-clamp-2 text-lg font-semibold leading-snug">{a.product}</h3>
+                      {isNew && <span className="rounded-full border border-[var(--border)] bg-[var(--input)] px-2 py-px text-xs font-semibold">New</span>}
                       {a.autoDelivery && <InstantBadge />}
                     </div>
                   </div>
@@ -138,11 +138,11 @@ export default function P2PMarket() {
                 <span>{side === "buy" ? "Available" : "Wants"} <span className="text-[var(--text)]">{a.availableQty} units</span></span>
                 <span>{a.payments.join(" · ")} · pay within {a.payWindowMin} min</span>
               </div>
-              <div className="flex items-center gap-2.5 pl-1">
-                <span className="text-[24px] font-bold">{inr(a.price)}</span>
+              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+                <span className="text-[22px] font-semibold tabular-nums">{inr(a.price)}</span>
                 <span className="text-[14px] text-[var(--muted)]">{a.unit ?? "/ unit"}</span>
                 <Link href={`/p2p/trade/${a.id}`} aria-label={`${side === "buy" ? "Buy" : "Sell"} ${a.product}`}
-                  className="glass-pill ml-auto flex min-h-10 items-center justify-center rounded-full px-6 text-[15px] font-semibold transition hover:brightness-110">
+                  className="ml-auto flex min-h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-6 text-[var(--on-primary)] text-[15px] font-semibold transition hover:brightness-110">
                   View
                 </Link>
               </div>

@@ -194,16 +194,16 @@ export default function ScannerPage() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-2.5 px-4 py-2.5 md:px-6">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--accent)]/12 text-[var(--accent)]">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-strong)]">
           <ScanLine size={17} />
         </span>
-        <h1 className="text-[17px] font-bold tracking-tight">Scanner</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Scanner</h1>
         <p className="hidden min-w-0 truncate text-[13px] text-[var(--muted)] sm:block">Scan papers into clean PDFs, or sign one</p>
       </div>
       <div className="relative min-h-0 flex-1 border-t border-[var(--border)]">
         <iframe ref={frame} src="/office-editor/scan.html" title="Scanner" allow="camera"
           className={`absolute inset-0 h-full w-full border-0 bg-[var(--bg-app)] transition-opacity duration-150 ${pageShown ? "opacity-100" : "opacity-0"}`} />
-        {!pageShown && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><Loader2 size={22} className="animate-spin text-[var(--accent)]" /></div>}
+        {!pageShown && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><Loader2 size={22} className="animate-spin text-[var(--accent-strong)]" /></div>}
       </div>
       <input ref={fileInput} type="file" accept="application/pdf,.pdf,image/*" hidden onChange={(e) => { void signLocal(e.target.files?.[0]); e.target.value = ""; }} />
 
@@ -216,7 +216,7 @@ export default function ScannerPage() {
               className={`${inputCls} pl-10`} disabled={busy} />
           </div>
           {pdfs === null || shown === null ? (
-            <div className="flex flex-col items-center gap-2 py-10 text-[13px] text-[var(--muted)]"><Loader2 className="animate-spin text-[var(--accent)]" size={24} /> Loading your PDFs…</div>
+            <div className="flex flex-col items-center gap-2 py-10 text-[13px] text-[var(--muted)]"><Loader2 className="animate-spin text-[var(--accent-strong)]" size={24} /> Loading your PDFs…</div>
           ) : shown.length === 0 ? (
             <div className="flex flex-col items-center gap-2 rounded-[16px] border border-dashed border-[var(--border-strong)] px-6 py-9 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: `${KIND_COLOR.pdf}1a`, color: KIND_COLOR.pdf }}>
@@ -230,7 +230,7 @@ export default function ScannerPage() {
               {shown.map((f) => (
                 <li key={f.id}>
                   <button onClick={() => { setBusy(true); void signDoc(f.id); }} disabled={busy}
-                    className="group flex w-full items-center gap-3 rounded-[12px] px-2.5 py-2 text-left transition-colors hover:bg-[var(--hover)] disabled:opacity-60">
+                    className="group flex min-h-16 w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-[var(--hover)] disabled:opacity-60">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]" style={{ background: `${KIND_COLOR.pdf}1a`, color: KIND_COLOR.pdf }}>
                       <FileType2 size={19} />
                     </span>
@@ -238,7 +238,7 @@ export default function ScannerPage() {
                       <span className="block truncate text-[14px] font-medium">{f.title}</span>
                       <span className="block text-[12px] text-[var(--muted)]">Edited {editedAgo(f.updatedAt)} · {fileSize(f.size)}</span>
                     </span>
-                    <span className="shrink-0 text-[12px] font-semibold text-[var(--accent)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Sign</span>
+                    <span className="shrink-0 text-[12px] font-semibold text-[var(--accent-strong)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Sign</span>
                   </button>
                 </li>
               ))}

@@ -52,7 +52,7 @@ function CreatePassword({ onDone }: { onDone: () => void | Promise<void> }) {
       <Warning>
         <T size={13.5} color={c.noteText}>Make a <T size={13.5} weight="700" color={c.noteText}>Notes password</T> (not your login password). What you lock is encrypted on your phone with it — other people in the app can’t read it.</T>
         <T size={13.5} weight="700" color={c.noteText}>If you forget it, you can set a new one with a code sent to your email — your locked to-dos are kept.</T>
-        <T size={12} color={c.noteText}>Dates and times stay readable so reminders can ring (as “🔒 To-Do reminder”). Photos in notes aren't encrypted.</T>
+        <T size={12} color={c.noteText}>Dates and times stay readable so reminders can ring (as “🔒 To-Do reminder”). Photos in notes aren’t encrypted.</T>
       </Warning>
       <Input label="New Notes password" value={pw} onChangeText={setPw} secureTextEntry autoFocus autoCapitalize="none" autoComplete="new-password" />
       <Input label="Repeat it" value={pw2} onChangeText={setPw2} secureTextEntry autoCapitalize="none" autoComplete="new-password" />
@@ -161,8 +161,8 @@ export function TodoPasswordSettings({ open, onClose, onSaved, start }: { open: 
         <>
           {mode === "forgot" && (
             <Warning>
-              <T size={13.5} color={c.noteText}>We'll email you a code to set a new Notes password.</T>
-              {deletes ? <T size={13.5} weight="700" color={c.noteText}>Your {lockedAll} will be deleted — they can't be opened without the old password.</T>
+              <T size={13.5} color={c.noteText}>We’ll email you a code to set a new Notes password.</T>
+              {deletes ? <T size={13.5} weight="700" color={c.noteText}>Your {lockedAll} will be deleted — they can’t be opened without the old password.</T>
                 : lockedAll ? <T size={13.5} weight="700" color={c.noteText}>Your {lockedAll} stay as they are — only the password changes.</T> : null}
             </Warning>
           )}

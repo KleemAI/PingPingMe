@@ -33,7 +33,7 @@ export default function PortalHome() {
           const overdue = r.resellerResponse === "pending" && r.responseDueAt && r.responseDueAt < now;
           const quote = s.quotes.find((q) => q.requestId === r.id && q.status !== "superseded");
           return (
-            <Link key={r.id} href={`/portal/${r.id}`} className="glass flex items-center gap-3 rounded-[20px] p-4 transition hover:-translate-y-0.5">
+            <Link key={r.id} href={`/portal/${r.id}`} className="glass flex items-center gap-3 rounded-2xl p-4 transition hover:border-[var(--accent-strong)]">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-[12px] text-[var(--muted)]">{r.ref}</span>

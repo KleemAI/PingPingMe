@@ -3,7 +3,7 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTeam } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import type { Reseller } from "@/lib/types";
 import { Avatar, Chips, Empty, Pill, SearchBar, T } from "@/components/ui";
 
@@ -19,15 +19,15 @@ export default function Resellers() {
   const list = useMemo(() => db.resellers.filter((r) => f === "all" || r.status === f)
     .filter((r) => !q || [r.name, r.contactPerson, ...r.categories, ...r.serviceAreas].some((x) => x.toLowerCase().includes(q.toLowerCase()))), [db, q, f]);
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
-      <SearchBar value={q} onChange={setQ} placeholder="Search name, category, area" />
+    <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
+      <SearchBar clearable value={q} onChange={setQ} placeholder="Search name, category, area" />
       <Chips value={f} onChange={setF} items={(["all", "active", "pending", "suspended"] as F[]).map((id) => ({ id, label: { all: "All", active: "Active", pending: "Pending approval", suspended: "Suspended" }[id], count: db.resellers.filter((r) => id === "all" || r.status === id).length }))} />
       <FlatList
         data={list}
         keyExtractor={(x) => x.id}
         ListEmptyComponent={<Empty icon="storefront-outline" title="No resellers match" />}
         renderItem={({ item: r }) => (
-          <Pressable onPress={() => router.push(`/reseller/${r.id}`)} style={({ pressed }) => ({ flexDirection: "row", gap: 12, padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card })}>
+          <Pressable onPress={() => router.push(`/reseller/${r.id}`)} style={({ pressed }) => ({ flexDirection: "row", gap: 12, padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.accentSoft : c.card })}>
             <Avatar name={r.name} size={46} />
             <View style={{ flex: 1, gap: 4 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

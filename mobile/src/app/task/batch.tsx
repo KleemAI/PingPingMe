@@ -41,13 +41,13 @@ export default function TaskBatch() {
           <T weight="700" color={c.accentStrong}>What is to be done?</T>
           <Input multiline value={text} onChangeText={setText} placeholder={"Task 1\nTask 2\nTask 3\netc."} style={{ minHeight: 140 }} autoFocus hint="One task per line" />
         </View>
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: 10 }}>
           <T weight="700" color={c.accentStrong}>Due date</T>
           <DateTimeField mode="date" value={dueDate} onChange={setDueDate} placeholder="Date not set" />
           <T size={13.5} color={c.accentStrong} style={{ textDecorationLine: "underline", marginTop: 6 }}>Notifications</T>
           <T size={14} muted={!dueDate}>{dueDate ? "Day summary on the same day at 8:00 am." : "No notifications if date not set."}</T>
         </View>
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: 10 }}>
           <T weight="700" color={c.accentStrong}>Add to List</T>
           <Select value={listId} onChange={setListId} options={[{ value: "", label: "Default" }, ...lists.map((l) => ({ value: l.id, label: l.name }))]} />
         </View>

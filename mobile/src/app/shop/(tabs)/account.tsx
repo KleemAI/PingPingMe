@@ -52,7 +52,7 @@ export default function Account() {
     <ScrollPad>
       <Card style={{ borderColor: c.borderStrong }}>
         <View style={[styles.profile, { backgroundColor: c.accentSoft }]}>
-          <Avatar name={me.name} size={60} />
+          <Avatar name={me.name} size={68} />
           <View style={styles.profileText}>
             <T size={23} weight="700">{me.name}</T>
             <T muted size={14}>{me.email}</T>
@@ -106,7 +106,7 @@ const styles = StyleSheet.create({
   documents: { gap: 9 },
   shortcuts: { gap: 10 },
   shortcutCard: { flex: 1, minWidth: 0 },
-  shortcut: { flex: 1, minHeight: 108, padding: 14, gap: 10, justifyContent: "space-between" },
+  shortcut: { flex: 1, minHeight: 108, padding: 16, gap: 12, justifyContent: "space-between" },
   shortcutTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   shortcutIcon: { width: 40, height: 40, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   link: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },

@@ -1,0 +1,31 @@
+// Opt in with -I ../../scripts/android-local-https.gradle from mobile/android.
+// Keep Expo's generated project intact and never package the server private key.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin("com.android.application") {
+        if (project.path != ":app") return
+        project.androidComponents.finalizeDsl { dsl ->
+            def cert = project.rootProject.file("../../backend/.local-https/localhost.crt")
+            if (!cert.isFile()) throw new GradleException("Start npm run dev:https before building the emulator client")
+            def dir = project.rootProject.file("../.expo/local-https")
+            new File(dir, "res/raw").mkdirs()
+            new File(dir, "res/xml").mkdirs()
+            new File(dir, "res/raw/local_https.crt").bytes = cert.bytes
+            new File(dir, "res/xml/local_https.xml").text = '''<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>127.0.0.1</domain>
+        <domain>localhost</domain>
+        <domain>10.0.2.2</domain>
+        <trust-anchors>
+            <certificates src="@raw/local_https"/>
+        </trust-anchors>
+    </domain-config>
+</network-security-config>'''
+            def debug = dsl.sourceSets.getByName("debug")
+            def manifest = new File(dir, "AndroidManifest.xml")
+            manifest.text = project.file("src/debug/AndroidManifest.xml").text.replace(
+                "<application ", '<application android:networkSecurityConfig="@xml/local_https" ')
+            debug.manifest.srcFile(manifest)
+            debug.res.srcDir(new File(dir, "res"))
+        }
+    }
+}

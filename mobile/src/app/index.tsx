@@ -15,9 +15,10 @@ export default function Index() {
   const loading = !ready || (!!token && !state);
   const [slow, setSlow] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  if (!loading && slow) setSlow(false);
 
   useEffect(() => {
-    if (!loading) return setSlow(false);
+    if (!loading) return;
     const t = setTimeout(() => setSlow(true), SLOW_MS);
     return () => clearTimeout(t);
   }, [loading]);
@@ -30,9 +31,9 @@ export default function Index() {
         <ActivityIndicator size="large" color={c.accent} />
         {slow && ready && token ? (
           <>
-            <T weight="600" size={17} style={{ textAlign: "center" }}>Can't reach the server</T>
+            <T weight="600" size={17} style={{ textAlign: "center" }}>Can’t reach the server</T>
             <T muted style={{ textAlign: "center" }}>
-              {server || "The server"} isn't answering. Check the backend is running, and that this address is right
+              {server || "The server"} isn’t answering. Check the backend is running, and that this address is right
               (USB cable: http://localhost:4000 · Wi-Fi: http://your-computer-IP:4000).
             </T>
             <Button

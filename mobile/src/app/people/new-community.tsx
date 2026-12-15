@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { router } from "expo-router";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { usePersonalChats } from "@/lib/people";
 import { Button, Input, T } from "@/components/ui";
 import { GroupTicks, freeGroups } from "@/components/GroupTicks";
@@ -17,7 +17,7 @@ export default function NewCommunity() {
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
       <ScrollView contentContainerStyle={{ padding: 14, gap: 12 }} keyboardShouldPersistTaps="handled">
         <T muted size={13}>A community brings related groups together. Everyone in its groups gets an Announcements group where only community admins post.</T>
         <Input label="Community name" value={name} onChangeText={setName} maxLength={80} placeholder="e.g. Surat traders" />

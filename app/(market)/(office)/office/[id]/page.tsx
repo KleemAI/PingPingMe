@@ -338,7 +338,7 @@ export default function OfficeFilePage() {
       )}
       <div className="relative min-h-0 flex-1">
         {failed ? <Empty icon={FileWarning} title="Couldn't open it" text={failed} /> : !doc ? (
-          <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[var(--accent)]" size={28} /></div>
+          <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[var(--accent-strong)]" size={28} /></div>
         ) : doc.kind === "sheet" ? (
           <iframe ref={frame} src="/office-editor/sheet.html" title="Spreadsheet" className="absolute inset-0 h-full w-full border-0 bg-[var(--panel-solid)]" />
         ) : doc.kind === "doc" ? (

@@ -232,7 +232,7 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
   return (
     <>
       <Modal open={!edit && !noteEditor} onClose={onClose} title="My To-Do" wide>
-        <div role="group" aria-label="To-Do view" className="mb-5 grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--panel-2)] p-1">
+        <div role="group" aria-label="To-Do view" className="mb-5 grid grid-cols-2 gap-1 rounded-2xl bg-[var(--panel-2)] p-1.5">
           {([["Tasks", ListTodo], ["Notes", FileText]] as const).map(([name, Icon]) => (
             <button key={name} aria-pressed={tab === name} onClick={() => { if (tab !== name) changeTab(name); }}
               className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold ${tab === name ? "bg-[var(--panel-solid)] text-[var(--accent-strong)] shadow-sm" : "text-[var(--muted)] hover:bg-[var(--hover)]"}`}><Icon size={17} aria-hidden="true" />{name}</button>
@@ -245,7 +245,7 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
               <Button variant="ghost" onClick={() => setPwSettings(true)}><KeyRound size={15} /> Notes password</Button>
             </div>
             {notes.length ? (
-              <ul className="grid gap-2 sm:grid-cols-2">
+              <ul className="grid gap-3 sm:grid-cols-2">
                 {notes.map((note) => (
                   <li key={note.id} className="min-w-0">
                     <button onClick={() => openNote(note)} aria-label={note.enc ? "Open locked note" : `Open note: ${note.title}`}
@@ -287,7 +287,7 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
         <nav aria-label="Lists" className="hidden w-44 shrink-0 flex-col gap-0.5 border-r border-[var(--border)] pr-3 sm:flex">
           {filters.map(([id, name]) => (
             <button key={id} onClick={() => setFilter(id)} aria-current={filter === id ? "page" : undefined}
-              className={`flex items-center gap-2 rounded-[12px] px-2.5 py-2 text-left text-[13.5px] ${filter === id ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-strong)]" : "hover:bg-[var(--hover)]"}`}>
+              className={`flex items-center gap-2 rounded-[12px] px-2.5 py-2 text-left text-sm ${filter === id ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-strong)]" : "hover:bg-[var(--hover)]"}`}>
               {id === "today" ? <CalendarDays size={15} className="shrink-0" aria-hidden="true" /> : id === "given" ? <Send size={14} className="shrink-0" aria-hidden="true" /> : <Folder size={15} className="shrink-0" aria-hidden="true" />}
               <span className="min-w-0 flex-1 truncate">{name}</span>
               {!!count(id) && <span className="text-[12px] text-[var(--muted)]">{count(id)}</span>}
@@ -443,10 +443,10 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
                   <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--panel-solid)] shadow-lg">
                     {matches.map((p) => (
                       <li key={p.id}>
-                        <button type="button" onClick={() => { toggleTo(p.id); setWho(""); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13.5px] hover:bg-[var(--hover)]">
+                        <button type="button" onClick={() => { toggleTo(p.id); setWho(""); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-[var(--hover)]">
                           <span className={`flex h-4 w-4 items-center justify-center rounded border ${to.includes(p.id) ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-strong)]"}`}>{to.includes(p.id) && <Check size={11} strokeWidth={3} />}</span>
                           <span className="flex-1">{p.name}</span>
-                          {p.id !== me && <span className="text-[11.5px] text-[var(--muted)]">{p.kind === "team" ? "Team" : p.kind === "reseller" ? "Reseller" : "Customer"}</span>}
+                          {p.id !== me && <span className="text-xs text-[var(--muted)]">{p.kind === "team" ? "Team" : p.kind === "reseller" ? "Reseller" : "Customer"}</span>}
                         </button>
                       </li>
                     ))}
@@ -849,7 +849,7 @@ export function TodoAlerts() {
   return (
     <Modal open onClose={() => setRinging((x) => x.slice(1))} title="☑ To-Do">
       <div className="space-y-3">
-        <div className="text-[18px] font-bold">{r.title}</div>
+        <div className="text-lg font-semibold">{r.title}</div>
         <p className="whitespace-pre-wrap text-[14.5px]">{r.body}</p>
         <Button className="w-full" onClick={() => setRinging((x) => x.slice(1))}>OK</Button>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatPhoto } from "@/components/ChatPhoto";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Ban, Check, Crown, Download, FolderOpen, Heart, Images, Info, Loader2, Lock, LogOut, Megaphone, MessagesSquare, MoreVertical, Pencil, Search, Settings, Trash2, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ import { fuzzyScore } from "@/lib/fuzzy";
 import { matchesChatUsername } from "@/lib/username";
 import { E2E_GROUP_LIMIT, LOCKED_TEXT, convertForForward, filesOf, openMessage, sealTo, shapeOf, useE2E } from "@/lib/client/e2e";
 import type { E2EFile, MyDevice } from "@/lib/e2eCore";
+import { postingPrompt } from "../mobile/src/shared/posting";
 import { ask } from "@/components/Confirm";
 import { sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 import { CallHeaderButtons, GroupCallBanner } from "./calls/CallButtons";
@@ -290,6 +292,7 @@ export default function People() {
   const me = state?.me;
   const { chats, groups, communities, blocked, starred, reload } = usePersonalChats();
   const { block, unblock } = useBlocking(reload);
+  const [creating, setCreating] = useState(false);
   const [showBlocked, setShowBlocked] = useState(false);
   const [q, setQ] = useState("");
   const [type, setType] = useState<SearchType>("all");
@@ -380,7 +383,7 @@ export default function People() {
   const row = (key: string, name: string, sub: React.ReactNode, right: React.ReactNode, onClick: () => void, active: boolean, isGroup = false, kind?: "community" | "announcement", menu?: MenuChat) => (
     <li key={key} className="group relative">
       <button onClick={onClick} onContextMenu={menu ? (e) => setMenuAt(menuFrom(menu, e)) : undefined} className={`flex w-full items-center gap-3 px-3 text-left transition ${active ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
-        <Avatar name={name} size={46} group={isGroup} community={kind === "community"} announcement={kind === "announcement"} />
+        <Avatar photo={menu?.kind === "pm" ? chats?.find(x => x.id === menu.id)?.with.photo : groups.find(x => x.id === menu?.id)?.photo} name={name} size={50} group={isGroup} community={kind === "community"} announcement={kind === "announcement"} />
         <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
           <div className="flex items-baseline justify-between gap-2"><span className="truncate text-[15px]">{name}</span>{right}</div>
           <div className="truncate text-[13px] text-[var(--muted)]">{sub}</div>
@@ -396,20 +399,18 @@ export default function People() {
       <section className={`glass-bar flex w-full min-w-0 flex-col border-r border-[var(--border)] md:w-[360px] md:shrink-0 ${open ? "hidden md:flex" : "flex"}`}>
         <div className="flex items-start justify-between gap-2 px-4 pt-4 pb-2">
           <div>
-            <h1 className="text-[20px] font-bold">Chats</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Chats</h1>
 
           </div>
           <div className="flex gap-1">
-            {me?.role !== "reseller" && <>
-              <Button size="sm" variant="outline" onClick={() => setNewGroup(true)} title="New group"><Users size={14} /> Group</Button>
-              <Button size="sm" variant="outline" onClick={() => setNewCommunity(true)} title="New community"><Megaphone size={14} /> Community</Button>
-            </>}
+            {me?.role !== "reseller" && <Button size="sm" onClick={() => setCreating(true)} aria-label="New chat">New chat</Button>}
             <Button size="sm" variant="outline" onClick={() => setShowBlocked(true)} title="Blocked contacts" aria-label="Blocked contacts"><Ban size={14} />{blocked.length > 0 && ` ${blocked.length}`}</Button>
           </div>
         </div>
         <div className="px-3 pb-2">
+          <ChatPhoto />
           {me?.username && <p className="mb-2 px-1 text-[12px] text-[var(--muted)]">Your username <span className="select-all font-semibold text-[var(--text)]">@{me.username}</span></p>}
-          <label className="flex items-center gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--input)] px-3 py-[7px] focus-within:border-[var(--accent)]">
+          <label className="flex items-center gap-2.5 min-h-11 rounded-2xl border border-transparent bg-[var(--panel-2)] px-3 py-2 focus-within:border-[var(--accent)]">
             {searching ? <Loader2 size={16} className="animate-spin text-[var(--muted)]" /> : <Search size={16} className="text-[var(--muted)]" />}
             <input value={q} onChange={(e) => changeSearch(e.target.value)} placeholder="Search @username or messages" aria-label="Search chats" autoCapitalize="none" spellCheck={false}
               className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
@@ -467,6 +468,13 @@ export default function People() {
         )}
       </section>
       {menuAt && <ChatMenu at={menuAt} ix={ix} folder={tab} onClose={() => setMenuAt(null)} />}
+      <Modal open={creating} onClose={() => setCreating(false)} title="New chat">
+        <div className="grid gap-3">
+          <Button onClick={() => { setCreating(false); setNewGroup(true); }}><Users size={18} />New group</Button>
+          <Button variant="outline" onClick={() => { setCreating(false); setNewCommunity(true); }}><Megaphone size={18} />New community</Button>
+          <p className="text-sm text-[var(--muted)]">For a private chat, search for the person’s @username.</p>
+        </div>
+      </Modal>
       {newCommunity && <NewCommunity groups={groups} onClose={() => setNewCommunity(false)} onCreated={async (id) => { setNewCommunity(false); await reload(); setCommunityId(id); }} />}
       {community && <CommunityInfo community={community} groups={groups} onClose={() => setCommunityId(null)} reload={reload} onOpenGroup={(id) => { setCommunityId(null); setOpen({ kind: "group", id }); }} />}
       {newGroup && <NewGroup onClose={() => setNewGroup(false)} onCreated={async (id) => { setNewGroup(false); await reload(); setOpen({ kind: "group", id }); }} />}
@@ -508,6 +516,12 @@ function BlockedContacts({ blocked, onUnblock, onClose }: { blocked: Person[]; o
 function PeoplePicker({ picked, setPicked, exclude = [], max = ADD_BATCH }: { picked: Person[]; setPicked: (p: Person[]) => void; exclude?: string[]; max?: number }) {
   const [q, setQ] = useState("");
   const { found, searching } = usePeopleSearch(q);
+  const { chats, groups, blocked } = usePersonalChats();
+  const { state } = useStore();
+  const known = [...(chats ?? []).map(chat => chat.with), ...groups.flatMap(group => group.members)];
+  const recent = Array.from(new Map(known.map(p => [p.id, p])).values())
+    .filter(p => p.id !== state?.me.id && !blocked.some(b => b.id === p.id));
+  const candidates = q.trim() ? found ?? [] : recent;
   // at most `max` people per request (the server takes 1,000 at a time)
   const toggle = (p: Person) => setPicked(picked.some((x) => x.id === p.id) ? picked.filter((x) => x.id !== p.id) : picked.length >= max ? picked : [...picked, p]);
   return (
@@ -525,10 +539,10 @@ function PeoplePicker({ picked, setPicked, exclude = [], max = ADD_BATCH }: { pi
       {picked.length >= max && <p className="mb-2 text-[12px] text-[var(--muted)]">You can add up to {num(max)} people at a time.</p>}
       <label className="flex items-center gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2 focus-within:border-[var(--accent)]">
         {searching ? <Loader2 size={15} className="animate-spin text-[var(--muted)]" /> : <Search size={15} className="text-[var(--muted)]" />}
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username" className="w-full bg-transparent text-sm outline-none" autoFocus />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or @username" className="w-full bg-transparent text-sm outline-none" autoFocus />
       </label>
       <ul className="scroll-thin mt-2 max-h-56 overflow-y-auto">
-        {(found ?? []).filter((p) => p.role !== "reseller" && !exclude.includes(p.id)).map((p) => {
+        {candidates.filter((p) => p.role !== "reseller" && !exclude.includes(p.id)).map((p) => {
           const on = picked.some((x) => x.id === p.id);
           return (
             <li key={p.id}>
@@ -654,7 +668,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
     <>
             <header className="glass-bar @container flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
               <button onClick={onBack} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)] md:hidden" aria-label="Back"><ArrowLeft size={19} /></button>
-              <Avatar name={header.name} size={40} />
+              <Avatar photo={chat?.with.photo} name={header.name} size={40} />
               <div className="min-w-[88px] flex-1">
                 <div className="truncate text-[15px] font-medium">{header.name}</div>
                 {pmTyping && !isBlocked
@@ -766,7 +780,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
       <header className="glass-bar @container flex min-h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2">
         <button onClick={onBack} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)] md:hidden" aria-label="Back"><ArrowLeft size={19} /></button>
         <button className="flex min-w-[128px] flex-1 items-center gap-3 text-left" onClick={openInfo}>
-          <Avatar name={group.name} size={40} group announcement={group.announcement} />
+          <Avatar photo={group.photo} name={group.name} size={40} group announcement={group.announcement} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[15px] font-medium">{group.name}</div>
             {typing ? <div className="truncate text-[12px] font-medium text-[var(--accent)]">{typing}</div> : <div className="truncate text-[12px] text-[var(--muted)]">
@@ -778,21 +792,26 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
         {group.canSend !== false && <DisappearingPicker value={group.disappearSeconds} onChange={(v) => act("group.disappearing", { groupId: group.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {large && <span title={LARGE_GROUP_TEXT} className="shrink-0 rounded-full bg-[var(--panel-2)] px-2 py-1 text-[11.5px] text-[var(--muted)]">Large group · not encrypted</span>}
         {e2e.enabled && <span title="End-to-end encrypted: only the members can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
-        {group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
+        {!group.announcement && group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
         <button onClick={openInfo} title="Group info" aria-label="Group info" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><Info size={19} /></button>
         <div ref={optRef} className="relative">
           <button onClick={() => setOpts((x) => !x)} title="More" aria-label="More" aria-expanded={opts} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MoreVertical size={19} /></button>
           {opts && (
             <div className="animate-pop absolute top-full right-0 z-30 mt-1 min-w-[190px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
+              {group.admin && !group.announcement && <button role="switch" aria-checked={!!group.adminsOnly} className="flex min-h-12 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-[var(--hover)]" onClick={async () => {setOpts(false); if (!await ask(postingPrompt(group))) return; void act("group.posting", {groupId:group.id, adminsOnly:!group.adminsOnly}, "Posting permissions updated").then(reload).catch(() => {});}}>
+                Only admins can send messages
+                <span className={"ml-auto shrink-0 rounded-full p-1 w-9 " + (group.adminsOnly ? "bg-[var(--accent)]" : "bg-[var(--muted)]")}><span className={"block size-3 rounded-full bg-white " + (group.adminsOnly ? "ml-auto" : "")} /></span>
+              </button>}
               {chatOptions.items(() => setOpts(false))}
             </div>
           )}
         </div>
         {chatOptions.picker}
       </header>
-      <GroupCallBanner groupId={group.id} />
+      {!group.announcement && <GroupCallBanner groupId={group.id} />}
+        {(group.announcement || group.adminsOnly) && group.canSend && <div className="p-2 text-center text-xs text-[var(--muted)]">Only {group.announcement ? "community admins" : "admins"} can send messages</div>}
       <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
-        onCallClick={liveCall ? () => { void calls.joinGroup(liveCall.id); } : undefined} />
+        onCallClick={!group.announcement && liveCall ? () => { void calls.joinGroup(liveCall.id); } : undefined} />
       {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={schedTools.textOf} onSave={schedTools.onSave} />}
       <Composer
         allowViewOnce
@@ -806,7 +825,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
           await act("scheduled.create", { kind: "group", targetId: group.id, ...sealed, attachments: attachments.map((a) => a.id), viewOnce: opts?.viewOnce, sendAt, ...repeatPayload(opts) }, scheduledToast(sendAt, opts?.repeat));
         }}
         typing={typingChat}
-        disabled={group.canSend === false ? "Only community admins can send messages" : undefined}
+        disabled={group.canSend === false ? "Only admins can send messages" : undefined}
         encrypt={e2e.enabled}
         modes={[{ id: "group", kind: "customer", label: "Message", hint: large ? LARGE_GROUP_TEXT : e2e.enabled ? `🔒 End-to-end encrypted — only members of ${group.name} can read it` : `Everyone in ${group.name} sees this` }]}
         onSend={async (_m, text, attachments, opts) => {
@@ -987,8 +1006,13 @@ function GroupInfo({ group, meId, device, onClose, onLeft, reload, onCommunity, 
   return (
     <Modal open onClose={onClose} title="Group info">
       <div className="space-y-4">
+        {group.admin && !group.announcement && <ChatPhoto groupId={group.id} />}
+        {group.admin && !group.announcement && <label className="flex min-h-11 items-center gap-3">
+          <input type="checkbox" checked={!!group.adminsOnly} onChange={async () => { if (await ask(postingPrompt(group))) void run("group.posting", { adminsOnly: !group.adminsOnly }, "Posting permissions updated"); }} />
+          Only admins can send messages
+        </label>}
         <div className="flex items-center gap-3">
-          <Avatar name={group.name} size={52} group />
+          <Avatar photo={group.photo} name={group.name} size={52} group />
           {renaming ? (
             <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); run("group.rename", { name: name.trim() }, "Group renamed").then(() => setRenaming(false)); }}>
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus />

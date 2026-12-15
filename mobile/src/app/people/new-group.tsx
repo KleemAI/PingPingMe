@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { ADD_BATCH, MAX_GROUP, usePersonalChats } from "@/lib/people";
 import type { GroupChat, Person } from "@/lib/types";
 import { Button, Empty, Input, T } from "@/components/ui";
@@ -29,7 +29,7 @@ function GroupForm({ source }: { source?: GroupChat }) {
   const [picked, setPicked] = useState<Person[]>(() => source?.members.filter((person) => person.id !== state?.me.id).slice(0, ADD_BATCH) ?? []);
   const [busy, setBusy] = useState(false);
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
       <View style={{ paddingHorizontal: 14, paddingTop: 10 }}>
         <Input label="Group name" value={name} onChangeText={setName} maxLength={80} placeholder="e.g. Diwali order" />
         {source?.large && <T muted size={12} style={{ marginTop: 8 }}>Available members are preselected. Search to add others.</T>}

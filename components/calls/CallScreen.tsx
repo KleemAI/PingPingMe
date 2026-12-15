@@ -48,7 +48,7 @@ export function CallScreen() {
     if (!ended) return null;
     const text = callEndText(ended.endReason, ended.createdBy.id === meId);
     return (
-      <div className="fixed inset-0 z-[150] flex flex-col items-center justify-center gap-3 bg-[#0b0d10] p-6 text-white" role="status">
+      <div className="fixed inset-0 z-[150] flex flex-col items-center justify-center gap-3 bg-[#0E1621] p-6 text-white" role="status">
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#e5484d]/15 text-[#ff6b70]"><PhoneOff size={30} /></span>
         <div className="text-[20px] font-semibold">{text}</div>
         {ended.endReason === "completed" && !!ended.durationMs && <div className="text-[14px] text-white/70">{callDuration(ended.durationMs)}</div>}
@@ -63,7 +63,7 @@ export function CallScreen() {
 
   return (
     <>
-      <div className={minimized ? "hidden" : "fixed inset-0 z-[150] bg-[#0b0d10] text-white"} aria-hidden={minimized}>
+      <div className={minimized ? "hidden" : "fixed inset-0 z-[150] bg-[#0E1621] text-white"} aria-hidden={minimized}>
         <CallRoom key={call.id} current={current} meId={meId} title={title} canEndForAll={canEndForAll} hidden={minimized}
           onHangUp={() => { void calls.leave(); }}
           onEndForAll={() => { void calls.end(); }}

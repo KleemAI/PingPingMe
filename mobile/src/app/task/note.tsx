@@ -1,4 +1,4 @@
-import { createElement, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Platform, Pressable, View } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack } from "expo-router";
@@ -7,7 +7,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { WebView as RNWebView } from "react-native-webview";
 import * as ImagePicker from "expo-image-picker";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { shrinkPhoto } from "@/lib/media";
 import { noteDraft, type DraftStatus } from "@/lib/noteDraft";
 import { noteEditorHtml } from "@/lib/noteEditorHtml";
@@ -61,7 +61,7 @@ export default function NoteEditor() {
     html: noteEditorHtml(
       { bg: c.card, text: c.text, muted: c.muted, accent: c.accent, accentSoft: c.accentSoft, accentStrong: c.accentStrong, border: c.border, card2: c.card2 },
       {
-        editable, placeholder: editable ? d.placeholder ?? "Write your note…" : "No note", html: htmlRef.current,
+        editable, placeholder: editable ? d.placeholder ?? "Write your note…" : "No note", html,
         fileBase: `${server.replace(/\/$/, "")}/api/v1/files/{id}?access_token=${encodeURIComponent(token ?? "")}`,
       },
     ),
@@ -112,20 +112,9 @@ export default function NoteEditor() {
 
 
 
-  const Head = ({ title }: { title: string }) => (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 10 }}>
-      <T size={14} weight="600" style={{ letterSpacing: 0.5 }}>{title}</T>
-      <Pressable onPress={() => { setSheet(null); send({ type: "focus" }); }} hitSlop={10} accessibilityLabel="Close"><MaterialCommunityIcons name="close" size={24} color={c.text} /></Pressable>
-    </View>
-  );
-  const Cell = ({ icon, label, onPress }: { icon: Icon; label: string; onPress: () => void }) => (
-    <Pressable onPress={onPress} style={({ pressed }) => ({ flex: 1, height: 56, borderRadius: 10, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.border : c.card2 })}>
-      <MaterialCommunityIcons name={icon} size={24} color={c.text} /><T>{label}</T>
-    </Pressable>
-  );
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
       <Stack.Screen options={{
         title: d.title || "Note",
         headerRight: () => (
@@ -166,7 +155,7 @@ export default function NoteEditor() {
             onClose={() => { setFinding(false); setLastReplaced(null); }} />
         )}
         {Platform.OS === "web" ? (
-          createElement("iframe", { ref: frame, srcDoc: source.html, title: "Note", style: { flex: 1, border: 0, width: "100%", height: "100%", background: c.card } })
+          <iframe ref={frame} srcDoc={source.html} title="Note" style={{ flex: 1, border: 0, width: "100%", height: "100%", background: c.card }} />
         ) : (
           <WebView
             ref={web}
@@ -184,13 +173,13 @@ export default function NoteEditor() {
           />
         )}
 
-        {busy === "photo" && <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 10, backgroundColor: c.card2 }}><ActivityIndicator color={c.accent} /><T muted>Adding photo…</T></View>}
+        {busy === "photo" && <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 10, backgroundColor: c.card2 }}><ActivityIndicator color={c.accentStrong} /><T muted>Adding photo…</T></View>}
 
         {sheet && (
           <View style={{ padding: 14, paddingBottom: 22, gap: 10, backgroundColor: c.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderTopWidth: 1, borderColor: c.border }}>
             {sheet === "photo" && (
               <>
-                <Head title="ADD PHOTO" />
+                <Head onClose={() => { setSheet(null); send({ type: "focus" }); }} title="ADD PHOTO" />
                 <View style={{ flexDirection: "row", gap: 10 }}>
                   <Cell icon="camera-outline" label="Camera" onPress={() => addPhoto(true)} />
                   <Cell icon="image-outline" label="Gallery" onPress={() => addPhoto(false)} />
@@ -199,7 +188,7 @@ export default function NoteEditor() {
             )}
             {sheet === "link" && (
               <>
-                <Head title="LINK" />
+                <Head onClose={() => { setSheet(null); send({ type: "focus" }); }} title="LINK" />
                 <Input label="Link" value={link.url} onChangeText={(url) => setLink({ ...link, url })} placeholder="example.com" autoCapitalize="none" keyboardType="url" autoFocus />
                 <Input label="Text to show (optional)" value={link.text} onChangeText={(text) => setLink({ ...link, text })} />
                 <Button title="Add link" icon="link" disabled={!link.url.trim()} onPress={() => {
@@ -215,3 +204,21 @@ export default function NoteEditor() {
     </View>
   );
 }
+
+const Head = ({ title, onClose }: { onClose: () => void; title: string }) => {
+  const { c } = useTheme();
+  return (
+  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 10 }}>
+    <T size={15} weight="600" style={{ letterSpacing: 0.5 }}>{title}</T>
+    <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close"><MaterialCommunityIcons name="close" size={24} color={c.text} /></Pressable>
+  </View>
+  );
+};
+const Cell = ({ icon, label, onPress }: { icon: Icon; label: string; onPress: () => void }) => {
+  const { c } = useTheme();
+  return (
+  <Pressable onPress={onPress} style={({ pressed }) => ({ flex: 1, minHeight: 56, borderRadius: 14, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.border : c.card2 })}>
+    <MaterialCommunityIcons name={icon} size={24} color={c.text} /><T>{label}</T>
+  </Pressable>
+  );
+};

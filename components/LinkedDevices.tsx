@@ -63,16 +63,16 @@ function LinkedDevices({ onClose }: { onClose: () => void }) {
       {list && (
         <>
           <div className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[var(--muted)]">{list.length} of {MAX_DEVICES} devices</div>
-          <ul className="scroll-thin max-h-[50vh] divide-y divide-[var(--border)] overflow-y-auto rounded-[20px] border border-[var(--border)] bg-[var(--panel)]">
+          <ul className="scroll-thin max-h-[50vh] divide-y divide-[var(--border)] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel)]">
             {list.map((d) => {
               const Icon = d.kind === "mobile" ? Smartphone : d.kind === "api" ? Globe : Laptop;
               return (
                 <li key={d.id} className="flex items-center gap-3 px-3 py-2.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center glass-tile rounded-full text-[var(--muted)]"><Icon size={18} /></span>
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)]"><Icon size={18} /></span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[14px] font-medium">{d.name}</div>
                     <div className="truncate text-[12px] text-[var(--muted)]">
-                      {d.current ? <span className="font-semibold text-[var(--accent)]">This device</span> : `Active ${relative(d.lastSeenAt)}`}
+                      {d.current ? <span className="font-semibold text-[var(--accent-strong)]">This device</span> : `Active ${relative(d.lastSeenAt)}`}
                       {d.ip ? ` · ${d.ip}` : ""} · signed in {new Date(d.createdAt).toLocaleDateString()}
                     </div>
                   </div>

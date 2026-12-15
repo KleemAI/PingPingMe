@@ -76,7 +76,7 @@ export default function TradePage() {
         <ListingImage ad={a} size={84} />
         <div className="min-w-0 flex-1">
           <div className="text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--muted)]">{a.category ?? "Product"}</div>
-          <div className="truncate text-[18px] font-bold">{a.product}</div>
+          <div className="truncate text-lg font-semibold">{a.product}</div>
           <DeliveryLine m={m} />
           {iBuy && a.autoDelivery && <div className="mt-1"><InstantBadge /></div>}
         </div>
@@ -132,12 +132,12 @@ export default function TradePage() {
             )}
             <div className="flex items-center justify-between rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-4 py-3">
               <span className="text-[14px] text-[var(--muted)]">{iBuy ? "You pay" : "You receive"}</span>
-              <span className="text-[24px] font-bold">{inr(total)}</span>
+              <span className="text-2xl font-semibold">{inr(total)}</span>
             </div>
-            {err && <p role="alert" className="text-[13.5px] font-medium text-[var(--danger)]">{err}</p>}
-            {own && <p className="text-[13.5px] text-[var(--muted)]">This is your own ad.</p>}
+            {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
+            {own && <p className="text-sm text-[var(--muted)]">This is your own ad.</p>}
             {blocked && (
-              <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13.5px] text-amber-900 dark:text-amber-200">
+              <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
                 {SELL_BLOCKED} <Link href="/p2p/profile" className="font-semibold underline">See your status</Link>
               </p>
             )}
@@ -146,7 +146,7 @@ export default function TradePage() {
               {iBuy ? `Buy ${n > 0 ? n : ""} for ${inr(total)}` : `Sell ${n > 0 ? n : ""} for ${inr(total)}`}
             </button>
             <p className="flex items-start gap-2 text-[12.5px] text-[var(--muted)]">
-              <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[var(--accent)]" />
+              <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[var(--accent-strong)]" />
               {iBuy ? `The units are held for you as soon as you place the order. Pay within ${a.payWindowMin} minutes or the order is cancelled automatically.${a.autoDelivery ? " Your product is delivered automatically once the seller confirms your payment." : ""}` : `The buyer must pay within ${a.payWindowMin} minutes. Release only after the money reaches your account.`}
             </p>
           </form>
@@ -154,7 +154,7 @@ export default function TradePage() {
 
         <Card className="min-w-[280px] flex-1 space-y-4 p-5">
           <MerchantLine m={m} />
-          <dl className="grid grid-cols-2 gap-3 text-[13.5px]">
+          <dl className="grid grid-cols-2 gap-3 text-sm">
             <div><dt className="text-[var(--muted)]">Price</dt><dd className="font-semibold">{inr(price)} / unit</dd></div>
             <div><dt className="text-[var(--muted)]">Available</dt><dd className="font-semibold">{a.availableQty} units</dd></div>
             <div><dt className="text-[var(--muted)]">Limit</dt><dd className="font-semibold">{inr(a.minAmount)} – {inr(a.maxAmount)}</dd></div>

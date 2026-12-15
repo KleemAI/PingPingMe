@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Business Messaging",
+    "name": "pingpingme",
     "slug": "business-messaging",
-    "version": "1.0.0",
+    "version": "1.2.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -16,6 +16,7 @@
       }
     },
     "android": {
+      "versionCode": 4,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#2f7fe0",

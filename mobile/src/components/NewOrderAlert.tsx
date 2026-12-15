@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { playLoop } from "@/lib/playLoop";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Modal, Platform, Pressable, Text, Vibration, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -20,18 +21,20 @@ const timeText = (ms: number) => new Date(ms).toLocaleTimeString("en-IN", { hour
  */
 export function NewOrderAlert() {
   const { token } = useStore();
+  return token ? <OrderQueue key={token} /> : null;
+}
+
+function OrderQueue() {
   const { c } = useTheme();
   const g = useGlass();
   const [queue, setQueue] = useState<OrderAlert[]>([]);
   const player = useAudioPlayer(require("../../assets/sounds/new_order.wav"));
-  const pulse = useRef(new Animated.Value(0)).current;
+  const [pulse] = useState(() => new Animated.Value(0));
 
   // newest first; the same order twice (socket reconnect) shows once
   useEffect(() => subscribeOrderAlerts((o) => setQueue((q) => [o, ...q.filter((x) => x.id !== o.id)])), []);
-  // signed out → nothing to alert about
-  useEffect(() => { if (!token) setQueue([]); }, [token]);
 
-  const order = token ? queue[0] : undefined;
+  const order = queue[0];
   const more = queue.length - 1;
   const showing = !!order;
   // re-run the ring effect when a call's room opens or closes, so a ring that started before the call stops
@@ -44,7 +47,7 @@ export function NewOrderAlert() {
     // mode onto the loudspeaker, and the ring would go into the microphone
     if (!onCall) {
       setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
-      try { player.loop = true; player.seekTo(0); player.play(); } catch {}
+      try { playLoop(player); } catch {}
     }
     if (Platform.OS !== "web") Vibration.vibrate([0, 600, 400, 600], true);
     const anim = Animated.loop(Animated.sequence([

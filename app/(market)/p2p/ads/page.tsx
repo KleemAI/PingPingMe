@@ -56,14 +56,14 @@ function SellOptions({ o, set, idp }: { o: Opt; set: (p: Partial<Opt>) => void; 
           </label>
           <div className="text-[13px] font-semibold">File
             {file ? (
-              <div className="mt-1.5 flex items-center gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2 text-[13.5px] font-normal">
+              <div className="mt-1.5 flex items-center gap-2 min-h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2 text-sm font-normal">
                 <Paperclip size={15} className="shrink-0 text-[var(--muted)]" />
                 <span className="min-w-0 flex-1 truncate">{file.name}</span>
                 <button type="button" aria-label="Remove file" onClick={() => set({ file: null, current: undefined })} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full hover:bg-[var(--hover)]"><X size={15} /></button>
               </div>
             ) : (
               <input type="file" aria-label="Delivery file" onChange={(e) => set({ file: e.target.files?.[0] ?? null })}
-                className="mt-1.5 block w-full rounded-[14px] border border-dashed border-[var(--border-strong)] bg-[var(--input)] p-3 text-[13.5px] font-normal" />
+                className="mt-1.5 block w-full rounded-[14px] border border-dashed border-[var(--border-strong)] bg-[var(--input)] p-3 text-sm font-normal" />
             )}
           </div>
         </div>
@@ -140,39 +140,39 @@ export default function MyAds() {
 
       <div className="flex flex-wrap items-start gap-5">
         <section className="min-w-0 flex-[999_1_520px] space-y-3">
-          <h1 className="text-[22px] font-bold">My ads</h1>
-          {toggleErr && <p role="alert" className="rounded-[14px] border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-[13.5px] font-medium text-[var(--danger)]">{toggleErr}</p>}
+          <h1 className="text-2xl font-semibold">My ads</h1>
+          {toggleErr && <p role="alert" className="rounded-[14px] border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm font-medium text-[var(--danger)]">{toggleErr}</p>}
           {mine.length === 0 && <Card><Empty icon={Megaphone} title="No ads yet" text="Post your first ad with the form." /></Card>}
           {mine.map((a) => (
             <Card key={a.id} className="flex flex-wrap items-center gap-4 p-4">
               <div className="min-w-[200px] flex-1">
                 <div className="flex items-center gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${a.side === "sell" ? "chip-on" : "border border-[var(--border-strong)] text-[var(--text)]"}`}>{a.side === "sell" ? "Sell" : "Buy"}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${a.side === "sell" ? "chip-on" : "border border-[var(--border-strong)] text-[var(--text)]"}`}>{a.side === "sell" ? "Sell" : "Buy"}</span>
                   <span className="text-[15px] font-semibold">{a.product}</span>
                   {a.autoDelivery && <InstantBadge />}
-                  {a.askEmail && <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-strong)] px-2 py-px text-[11.5px] font-semibold"><Mail size={12} /> Asks email</span>}
+                  {a.askEmail && <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-strong)] px-2 py-px text-xs font-semibold"><Mail size={12} /> Asks email</span>}
                 </div>
                 <div className="mt-1 text-[12.5px] text-[var(--muted)]">Limit {inr(a.minAmount)} – {inr(a.maxAmount)} · {a.payments.join(", ")} · pay within {a.payWindowMin} min</div>
               </div>
               <div className="min-w-[140px]">
-                <div className="text-[18px] font-bold">{inr(a.price)} <span className="text-[12.5px] font-normal text-[var(--muted)]">/ unit</span></div>
+                <div className="text-lg font-semibold">{inr(a.price)} <span className="text-[12.5px] font-normal text-[var(--muted)]">/ unit</span></div>
                 <div className="text-[12.5px] text-[var(--muted)]">{a.availableQty} available · {held(a.id)} held</div>
               </div>
               {a.side === "sell" && (
                 <button type="button" onClick={() => { if (editing === a.id) return setEditing(null); setEditing(a.id); setEo(optOf(a)); setEditErr(""); }} aria-expanded={editing === a.id}
-                  className="ml-auto flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-4 text-[13.5px] font-semibold transition hover:bg-[var(--hover)]">
+                  className="ml-auto flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-4 text-sm font-semibold transition hover:bg-[var(--hover)]">
                   <Settings2 size={15} /> Options
                 </button>
               )}
               <button onClick={async () => { const r = await toggleAd(a.id); setToggleErr(r.ok ? "" : r.error); }} aria-pressed={a.online}
-                className={`${a.side === "sell" ? "" : "ml-auto "}min-h-10 min-w-24 rounded-full px-4 text-[13.5px] font-semibold transition ${a.online ? "bg-[var(--accent)] text-white shadow-[var(--pill-glow)]" : "border border-[var(--border-strong)] text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
+                className={`${a.side === "sell" ? "" : "ml-auto "}min-h-10 min-w-24 rounded-full px-4 text-sm font-semibold transition ${a.online ? "bg-[var(--accent)] text-white shadow-[var(--pill-glow)]" : "border border-[var(--border-strong)] text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
                 {a.online ? "Online" : "Offline"}
               </button>
               {editing === a.id && (
                 <div className="basis-full space-y-3 border-t border-[var(--border)] pt-4">
                   <SellOptions o={eo} set={(p) => { setEo((x) => ({ ...x, ...p })); setEditErr(""); }} idp={`edit-${a.id}`} />
                   <p className="text-[12.5px] text-[var(--muted)]">Open orders keep the delivery they were placed with.</p>
-                  {editErr && <p role="alert" className="text-[13.5px] font-medium text-[var(--danger)]">{editErr}</p>}
+                  {editErr && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{editErr}</p>}
                   <div className="flex gap-3">
                     <button type="button" disabled={saving} onClick={() => saveOptions(a.id)} className="min-h-11 rounded-[14px] bg-[var(--primary)] px-5 text-[15px] font-semibold text-[var(--on-primary)] transition hover:brightness-90 disabled:opacity-45">Save options</button>
                     <button type="button" onClick={() => setEditing(null)} className="min-h-11 rounded-[14px] border border-[var(--border-strong)] px-5 text-[15px] font-semibold hover:bg-[var(--hover)]">Cancel</button>
@@ -184,7 +184,7 @@ export default function MyAds() {
         </section>
 
         <Card className="min-w-0 flex-[1_1_380px] p-5">
-          <h2 className="mb-4 text-[18px] font-bold">Post an ad</h2>
+          <h2 className="mb-4 text-lg font-semibold">Post an ad</h2>
           <form onSubmit={submit} className="space-y-4" noValidate>
             <fieldset className="flex gap-2">
               <legend className="mb-1.5 text-[13px] font-semibold">I want to</legend>
@@ -228,8 +228,8 @@ export default function MyAds() {
             {f.side === "sell" && !me.payTo?.upi && !me.payTo?.bank && (
               <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-900 dark:text-amber-200">Add where buyers pay you on your <Link href="/p2p/profile" className="font-semibold underline">Profile</Link> before posting a Sell ad.</p>
             )}
-            {err && <p role="alert" className="text-[13.5px] font-medium text-[var(--danger)]">{err}</p>}
-            {ok && <p role="status" className="rounded-[14px] border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-[13.5px] text-emerald-800 dark:text-emerald-200">{ok}</p>}
+            {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
+            {ok && <p role="status" className="rounded-[14px] border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">{ok}</p>}
             <button type="submit" disabled={busy} className="min-h-12 w-full rounded-[14px] bg-[var(--primary)] text-[16px] font-bold text-[var(--on-primary)] transition hover:brightness-90 disabled:opacity-45">Publish ad</button>
           </form>
         </Card>

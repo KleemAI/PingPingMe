@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTeam } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
-import { CASE_STATUS, CONV_STATUS, ORDER_STATUS, PRIORITY, REQ_STATUS, relative, rupees } from "@/lib/format";
+import { CASE_STATUS, CONV_STATUS, ORDER_STATUS, REQ_STATUS, relative, rupees } from "@/lib/format";
 import type { ConversationStatus, Priority } from "@/lib/types";
 import { Avatar, Button, Card, Empty, Input, Row, Select, Sheet, StatusPill, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
@@ -31,13 +31,13 @@ export default function ChatInfo() {
   return (
     <ScrollPad>
       <Card>
-        <View style={{ alignItems: "center", padding: 18, gap: 4 }}>
+        <View style={{ alignItems: "center", padding: 24, gap: 6 }}>
           <Avatar name={ct.name} size={76} />
           <T size={20} weight="700" style={{ marginTop: 6 }}>{ct.name}</T>
           {ct.designation && <T muted>{ct.designation}</T>}
           <T muted size={13.5}>{ct.phone}{ct.city ? ` · ${ct.city}` : ""}</T>
           {ct.email && <T muted size={13.5}>{ct.email}</T>}
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, marginTop: 12 }}>
             <Button small variant="outline" icon="create-outline" title="Edit" onPress={() => setSheet("edit")} />
             <Button small variant="outline" icon="swap-horizontal" title={`Make ${ct.type === "customer" ? "business" : "customer"}`}
               onPress={() => act("contact.update", { id: ct.id, type: ct.type === "customer" ? "business" : "customer" }, "Moved inbox — history kept")} />
@@ -46,7 +46,7 @@ export default function ChatInfo() {
       </Card>
 
       {ct.type === "business" && (
-        <Card title="Company profile" icon="business-outline" action={!co ? <Pressable onPress={() => setSheet("company")}><T color={c.accent} weight="600" size={13.5}>+ Add</T></Pressable> : undefined}>
+        <Card title="Company profile" icon="business-outline" action={!co ? <Pressable onPress={() => setSheet("company")}><T color={c.accentStrong} weight="600" size={13.5}>+ Add</T></Pressable> : undefined}>
           {co ? (
             <View style={{ padding: 14, gap: 3 }}>
               <T weight="700" size={16}>{co.name}</T>
@@ -86,7 +86,7 @@ export default function ChatInfo() {
         </View>
       </Card>
 
-      <Card title="Requests" icon="clipboard-outline" action={<Pressable onPress={() => setSheet("request")}><T color={c.accent} weight="600" size={13.5}>+ New</T></Pressable>}>
+      <Card title="Requests" icon="clipboard-outline" action={<Pressable onPress={() => setSheet("request")}><T color={c.accentStrong} weight="600" size={13.5}>+ New</T></Pressable>}>
         {requests.length === 0 && <T muted size={13.5} style={{ padding: 14 }}>No requests yet — create one to bring in a reseller.</T>}
         {requests.map((r) => <Row key={r.id} title={r.title} subtitle={r.ref} onPress={() => router.push(`/request/${r.id}`)} right={<StatusPill meta={REQ_STATUS[r.status]} />} />)}
       </Card>
@@ -96,12 +96,12 @@ export default function ChatInfo() {
         {orders.map((o) => <Row key={o.id} title={`${o.ref} · ${rupees(o.total)}`} onPress={() => router.push(`/order/${o.id}`)} right={<StatusPill meta={ORDER_STATUS[o.status]} />} />)}
       </Card>
 
-      <Card title="Cases" icon="scale-outline" action={<Pressable onPress={() => setSheet("case")}><T color={c.accent} weight="600" size={13.5}>+ Open</T></Pressable>}>
+      <Card title="Cases" icon="scale-outline" action={<Pressable onPress={() => setSheet("case")}><T color={c.accentStrong} weight="600" size={13.5}>+ Open</T></Pressable>}>
         {cases.length === 0 && <T muted size={13.5} style={{ padding: 14 }}>No complaints.</T>}
         {cases.map((x) => <Row key={x.id} title={x.title} subtitle={x.ref} onPress={() => router.push(`/case/${x.id}`)} right={<StatusPill meta={CASE_STATUS[x.status]} />} />)}
       </Card>
 
-      <Card title="Follow-ups" icon="alarm-outline" action={<Pressable onPress={() => setSheet("reminder")}><T color={c.accent} weight="600" size={13.5}>+ Add</T></Pressable>}>
+      <Card title="Follow-ups" icon="alarm-outline" action={<Pressable onPress={() => setSheet("reminder")}><T color={c.accentStrong} weight="600" size={13.5}>+ Add</T></Pressable>}>
         {reminders.length === 0 && <T muted size={13.5} style={{ padding: 14 }}>No reminders.</T>}
         {reminders.map((r) => <Row key={r.id} title={r.text} subtitle={relative(r.dueAt, now)} right={<Button small variant="ghost" title="Done" onPress={() => act("reminder.done", { id: r.id })} />} />)}
       </Card>

@@ -48,7 +48,7 @@ export default function Reminders() {
 
   const row = (b: Broadcast, done: boolean) => (
     <View key={b.id} style={{ flexDirection: "row", gap: 12, padding: 14, borderBottomWidth: 1, borderColor: c.border, opacity: done ? 0.6 : 1 }}>
-      <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: done ? c.card2 : c.accentSoft, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: done ? c.card2 : c.accentSoft, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name={done ? "checkmark" : "alarm-outline"} size={20} color={done ? c.muted : c.accentStrong} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
@@ -93,7 +93,7 @@ export default function Reminders() {
 function NewReminder({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { c } = useTheme();
   const { act } = useStore();
-  const later = new Date(Date.now() + 60 * 60_000);
+  const [later] = useState(() => new Date(Date.now() + 60 * 60_000));
   const [f, setF] = useState({ title: "", message: "", date: toDate(later), time: toTime(later) });
   const [err, setErr] = useState("");
   const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(""); };
@@ -101,12 +101,12 @@ function NewReminder({ open, onClose }: { open: boolean; onClose: () => void }) 
   const tomorrow = (h: number) => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(h, 0, 0, 0); return d; };
   const at = parse(f.date, f.time);
 
-  const save = async () => {
+  const save = async (submittedAt: number) => {
     if (!f.title.trim()) return setErr("Add a title");
     if (!at) return setErr("Date as DD-MM-YYYY and time as HH:MM (24-hour)");
-    if (at < Date.now() + 60_000) return setErr("Pick a time at least a minute from now");
+    if (at < submittedAt + 60_000) return setErr("Pick a time at least a minute from now");
     await act("broadcast.create", { title: f.title.trim(), message: f.message.trim() || undefined, dueAt: at }, "Reminder sent to everyone");
-    const d = new Date(Date.now() + 60 * 60_000);
+    const d = new Date(submittedAt + 60 * 60_000);
     setF({ title: "", message: "", date: toDate(d), time: toTime(d) });
     onClose();
   };
@@ -116,8 +116,8 @@ function NewReminder({ open, onClose }: { open: boolean; onClose: () => void }) 
       <Input label="Title" value={f.title} onChangeText={set("title")} maxLength={120} placeholder="e.g. Diwali sale starts" />
       <Input label="Message (optional)" multiline value={f.message} onChangeText={set("message")} maxLength={1000} placeholder="What should people know?" />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {[["In 15 min", new Date(Date.now() + 15 * 60_000)], ["In 1 hour", new Date(Date.now() + 60 * 60_000)], ["Tomorrow 9:00", tomorrow(9)], ["Tomorrow 18:00", tomorrow(18)]].map(([label, d]) => (
-          <Pressable key={label as string} onPress={() => quick(d as Date)} style={{ backgroundColor: c.card2, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
+        {([["In 15 min", () => new Date(Date.now() + 15 * 60_000)], ["In 1 hour", () => new Date(Date.now() + 60 * 60_000)], ["Tomorrow 9:00", () => tomorrow(9)], ["Tomorrow 18:00", () => tomorrow(18)]] as const).map(([label, date]) => (
+          <Pressable key={label as string} onPress={() => quick(date())} style={{ backgroundColor: c.card2, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
             <T size={12.5}>{label as string}</T>
           </Pressable>
         ))}
@@ -128,7 +128,7 @@ function NewReminder({ open, onClose }: { open: boolean; onClose: () => void }) 
       </View>
       <T muted size={12.5}>{at ? `Rings on everyone's phone ${dateTime(at)}` : "Check the date and time"}</T>
       {!!err && <T size={13.5} color={c.danger}>{err}</T>}
-      <Button title="Send to everyone" disabled={!f.title.trim() || !at} onPress={save} />
+      <Button title="Send to everyone" disabled={!f.title.trim() || !at} onPress={() => save(Date.now())} />
     </Sheet>
   );
 }

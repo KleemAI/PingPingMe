@@ -7,7 +7,7 @@ import { newId, oneOf, str, type Payload } from "../common/util";
 import { env } from "../config/env";
 import { expiryFor } from "../conversations/disappearing";
 import {
-  CallEntity, CallParticipantEntity, CommunityEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, PersonalChatEntity,
+  CallEntity, CallParticipantEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, PersonalChatEntity,
   PersonalMessageEntity, UserEntity,
 } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
@@ -97,6 +97,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     if (!env.callsEnabled) throw callsUnavailable();
     await this.limiter.take(`call-start:${user.id}`, LIMITS.callStart, "Too many calls");
     const toId = target.type === "personal" ? str(target.userId, "userId", 40) : str(target.groupId, "groupId", 40);
+    if (target.type === "personal" && toId === user.id) throw badRequest("You can't call yourself");
     // The LiveKit room is made before the write, not inside it: every write in the API waits on one lock, and a slow or
     // unreachable LiveKit must not hold it (up to the 5 s timeout). A 503 here writes nothing and costs no target limit.
     const id = newId("call");
@@ -196,7 +197,6 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
 
   private async startPersonal(tx: Tx, sid: string, run: Start, toId: string, media: CallMedia, host: string) {
     const me = tx.user;
-    if (toId === me.id) throw badRequest("You can't call yourself");
     const to = await tx.em.findOne(UserEntity, { where: { id: toId } });
     if (!to || !canContact(me, to) || !(await isActiveContact(tx.em, to))) throw forbidden(CALL_UNAVAILABLE);
     if (await blockedBy(tx.em, me.id, to.id)) throw badRequest("Unblock to call");
@@ -247,10 +247,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     const me = tx.user;
     const g = await tx.em.findOne(GroupChatEntity, { where: { id: groupId } });
     if (!g || !(await this.isMember(tx.em, g.id, me.id))) throw notFound("Group");
-    if (g.announcement) {
-      const c = await tx.em.findOne(CommunityEntity, { where: { id: g.communityId ?? "" } });
-      if (!c?.admins.includes(me.id)) throw forbidden("Only community admins can start a call here");
-    }
+    if (g.announcement) throw forbidden("Calls are unavailable in community announcements");
     // one call per group: a second "call" joins the one going on
     const live = await tx.em.findOne(CallEntity, { where: { groupId: g.id, state: In(["ringing", "active"]) } });
     if (live) return this.enter(tx, live, sid, host);

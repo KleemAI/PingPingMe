@@ -1,9 +1,11 @@
+import { ChatPhoto } from "@/components/ChatPhoto";
 import { type ComponentRef, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatOptionButtons, FolderPicker, useChatPrefs } from "@/components/ChatFolders";
+import { postingPrompt } from "@/shared/posting";
 import { confirm } from "@/components/Confirm";
 import { PeoplePicker } from "@/components/PeoplePicker";
 import { ListSkeleton } from "@/components/Skeleton";
@@ -12,7 +14,7 @@ import { MAX_FOLDERS } from "@/lib/chatList";
 import { exportGroupChat } from "@/lib/groupExport";
 import { ADD_BATCH, LARGE_GROUP_TEXT, membersLabel, useGroupMembers, usePersonalChats } from "@/lib/people";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import type { GroupMember, Person } from "@/lib/types";
 
 const ask = (title: string, ok: string) => confirm({ title, ok, danger: true, icon: ok === "Leave" ? "log-out-outline" : "person-remove-outline" });
@@ -58,7 +60,7 @@ export default function GroupInfo() {
     : settings === "export" ? "Export chat" : settings === "clear" ? "Clear chat?" : settings === "leave" ? "Leave group?" : "Group settings";
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.screen }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ alignItems: "center", paddingHorizontal: 16, paddingTop: 14, paddingBottom: insets.bottom + 24 }}>
         <View style={{ width: "100%", maxWidth: 640, gap: 22 }}>
@@ -74,8 +76,9 @@ export default function GroupInfo() {
                 </Pressable>
               )}
               <View style={[styles.avatarFrame, { borderColor: c.borderStrong, backgroundColor: c.accentSoft }]}>
-                <Avatar name={group.name} size={64} icon={group.announcement ? "megaphone" : "people"} square />
+                <Avatar photo={group.photo} name={group.name} size={64} icon={group.announcement ? "megaphone" : "people"} square />
               </View>
+              {group.admin && !group.announcement && <ChatPhoto groupId={group.id} />}
               <T size={26} weight="700" style={{ textAlign: "center" }}>{group.name}</T>
               <View style={styles.count}>
                 <Ionicons name="people-outline" size={15} color={c.muted} />
@@ -122,7 +125,7 @@ export default function GroupInfo() {
 
           <View style={{ gap: 8 }} onLayout={(event) => { membersTop.current = event.nativeEvent.layout.y; }}>
             <View style={styles.sectionHeading}>
-              <T size={19} weight="700" style={styles.linkText}>Members</T>
+              <T size={21} weight="600" style={styles.linkText}>Members</T>
               {group.admin && (
                 <Pressable accessibilityRole="button" onPress={() => setAdding(true)}
                   style={({ pressed }) => [styles.addButton, { backgroundColor: pressed ? c.card2 : c.accentSoft }]}>
@@ -221,6 +224,8 @@ export default function GroupInfo() {
           </View>
         ) : (
           <View style={{ gap: 2 }}>
+            {group.admin && !group.announcement && <GroupSettingRow title={group.adminsOnly ? "Who can send messages? Admins only" : "Who can send messages? Everyone"} icon="chatbubble-outline"
+              onPress={async () => { closeSettings(); if (await confirm(postingPrompt(group))) await run("group.posting", { adminsOnly: !group.adminsOnly }, "Posting permissions updated"); }} />}
             {group.admin && <GroupSettingRow title="Rename group" icon="pencil-outline" onPress={() => setName(group.name)} />}
             <GroupSettingRow title="Create a similar group" icon="people-outline" onPress={() => {
               closeSettings();
@@ -293,10 +298,10 @@ function GroupSettingRow({ title, detail, icon, onPress, disabled, danger }: {
 
 const styles = StyleSheet.create({
   rename: { position: "absolute", top: 14, end: 14, minHeight: 44, paddingHorizontal: 12, flexDirection: "row", gap: 5, zIndex: 1, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 1 },
-  identity: { alignItems: "center", gap: 7, paddingHorizontal: 14, paddingTop: 22, paddingBottom: 18, borderRadius: 22, overflow: "hidden" },
+  identity: { alignItems: "center", gap: 7, paddingHorizontal: 14, paddingTop: 22, paddingBottom: 18, borderRadius: 16, overflow: "hidden" },
   avatarFrame: { padding: 4, borderWidth: 1, borderRadius: 25, marginBottom: 4 },
   count: { flexDirection: "row", alignItems: "center", gap: 6 },
-  linkRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 18, minHeight: 60 },
+  linkRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 14, minHeight: 64 },
   linkIcon: { width: 38, height: 38, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   linkText: { flex: 1, gap: 3 },
   sectionHeading: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },

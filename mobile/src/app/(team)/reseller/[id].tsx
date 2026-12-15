@@ -50,7 +50,7 @@ export default function ResellerDetail() {
       </Card>
 
       <Card title="Manage" icon="settings-outline">
-        <View style={{ padding: 14, gap: 10 }}>
+        <View style={{ padding: 16, gap: 12 }}>
           <Select<Availability> label="Availability" value={r.availability} onChange={(v) => act("reseller.update", { id: r.id, availability: v }, "Updated")}
             options={[{ value: "available", label: "Available" }, { value: "busy", label: "Busy" }, { value: "unavailable", label: "Unavailable" }]} />
           {isAdmin ? (

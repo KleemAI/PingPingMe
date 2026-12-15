@@ -13,7 +13,7 @@ import { decryptedUri, filesOf, looks, openMessage, useDecryptedUri, useE2E } fr
 import { dayDivider } from "@/lib/format";
 import { usePersonalChats } from "@/lib/people";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import type { Attachment } from "@/lib/types";
 
 const TABS = [
@@ -88,7 +88,7 @@ export default function GroupSharedScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.screen }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
       <Stack.Screen options={{ title: "Media, links and docs" }} />
       {!group ? (
         chats === null ? <ListSkeleton rows={4} /> : <Empty icon="people-outline" title="Group not found" />
@@ -175,7 +175,7 @@ function SharedRow({ icon, title, detail, meta, onPress }: {
   const { c } = useTheme();
   return (
     <Pressable accessibilityRole="button" onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.card2 : c.card, borderColor: c.border }]}>
+      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.accentSoft : c.card, borderColor: c.border }]}>
       <View style={[styles.rowIcon, { backgroundColor: c.accentSoft }]}>
         <Ionicons name={icon} size={20} color={c.accentStrong} />
       </View>

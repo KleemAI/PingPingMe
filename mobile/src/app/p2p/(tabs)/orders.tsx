@@ -38,7 +38,7 @@ export default function P2POrders() {
           const todo = (role === "buyer" && o.status === "pending_payment") || (role === "seller" && o.status === "paid");
           return (
             <Pressable onPress={() => router.push({ pathname: "/p2p/order/[id]", params: { id: o.id } })}
-              style={({ pressed }) => ({ flexDirection: "row", gap: 12, alignItems: "center", paddingHorizontal: 14, paddingVertical: 12, backgroundColor: pressed ? c.card2 : c.card, borderBottomWidth: 1, borderColor: c.border })}>
+              style={({ pressed }) => ({ flexDirection: "row", gap: 12, alignItems: "center", paddingHorizontal: 14, paddingVertical: 12, backgroundColor: pressed ? c.accentSoft : c.card, borderBottomWidth: 1, borderColor: c.border })}>
               <Avatar name={other?.name ?? "?"} size={44} />
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>

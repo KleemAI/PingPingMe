@@ -46,6 +46,23 @@ export default function Overview() {
             <T size={22} weight="700">Good {hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"}, {me.name.split(" ")[0]}</T>
             <T muted size={13.5}>Here&apos;s what needs attention today.</T>
           </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 }}>
+            {([
+              ["Requests", "/requests", "clipboard-outline"], ["Orders", "/orders", "cube-outline"],
+              ["Customers", "/customers", "people-outline"], ["Resellers", "/reseller", "storefront-outline"],
+              ["Catalog", "/catalog", "bag-handle-outline"], ["Mediation", "/case", "scale-outline"],
+            ] as const).map(([label, href, glyph]) => (
+              <Pressable key={href} accessibilityRole="button" onPress={() => router.push(href)}
+                style={({ pressed }) => ({ width: "31.5%", borderRadius: 16, borderWidth: 1, borderColor: c.border,
+                  paddingVertical: 14, alignItems: "center", gap: 8, backgroundColor: pressed ? c.accentSoft : c.card })}>
+                <View style={{ width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: c.accentSoft }}>
+                  <Ionicons name={glyph} size={21} color={c.accentStrong} />
+                </View>
+                <T size={13} weight="600" style={{ textAlign: "center" }}>{label}</T>
+              </Pressable>
+            ))}
+          </View>
+          <T size={18} weight="600">At a glance</T>
 
           {o.failedSends.length > 0 && (
             <Pressable onPress={() => router.push({ pathname: "/inbox", params: { filter: "failed" } })} style={{ flexDirection: "row", gap: 8, alignItems: "center", backgroundColor: "rgba(244,63,94,0.1)", borderColor: "rgba(244,63,94,0.4)", borderWidth: 1, borderRadius: 12, padding: 12 }}>

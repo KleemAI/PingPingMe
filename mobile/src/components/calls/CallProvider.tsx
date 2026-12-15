@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, PermissionsAndroid, Platform } from "react-native";
 import { router } from "expo-router";
 import { useStore } from "@/lib/store";
@@ -92,9 +92,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const incomingRef = useRef(incoming);
   const currentRef = useRef(current);
   const meRef = useRef(meId);
-  incomingRef.current = incoming;
-  currentRef.current = current;
-  meRef.current = meId;
+  useLayoutEffect(() => { meRef.current = meId; });
   const busyAction = useRef(false);
 
   const fail = useCallback((e: unknown) => {
@@ -204,7 +202,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   // on start, and each time the app comes back to the front
   useEffect(() => {
-    if (!enabled) { putIncoming(null); putCurrent(null); setGroupCalls([]); return; }
+    if (!enabled) return;
     refreshActive();
     const sub = AppState.addEventListener("change", (s) => {
       // left the app while its incoming screen rang: the phone-style notification rings on in the background
@@ -215,7 +213,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       if (incomingRef.current) CallNotify?.cancel(incomingRef.current.id); // the overlay is on screen now
     });
     return () => sub.remove();
-  }, [enabled, refreshActive, putIncoming, putCurrent]);
+  }, [enabled, refreshActive]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    return () => { putIncoming(null); putCurrent(null); setGroupCalls([]); setEnded(null); };
+  }, [enabled, meId, putIncoming, putCurrent]);
 
   // the overlay stopped ringing (answered, declined, over): its "Incoming call" notice leaves the tray too
   const lastIncoming = useRef<string | null>(null);
@@ -305,7 +308,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
   }), [calls, fail, toast, putIncoming]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  acceptRef.current = accept;
+  useLayoutEffect(() => { acceptRef.current = accept; });
 
   const decline = useCallback(async () => {
     const inc = incomingRef.current;
@@ -354,6 +357,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (r?.call) upsertGroup(r.call);
   }, [calls, putCurrent, upsertGroup, fail]);
 
+  /** Looks the call up and passes it to changed(): true = it is over (current cleared, ended view set). */
+  const settleCall = async (callId: string) => {
+    try {
+      const c = await calls.get(callId);
+      changed(c);
+      return c.state === "ended";
+    } catch {
+      return false;
+    }
+  };
   const rejoin = useCallback(async () => {
     const cur = currentRef.current;
     if (!cur) return false;
@@ -370,16 +383,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
   }, [calls, putCurrent, changed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Looks the call up and passes it to changed(): true = it is over (current cleared, ended view set). */
-  const settleCall = async (callId: string) => {
-    try {
-      const c = await calls.get(callId);
-      changed(c);
-      return c.state === "ended";
-    } catch {
-      return false;
-    }
-  };
   const settle = useCallback(async () => {
     const cur = currentRef.current;
     return cur ? settleCall(cur.call.id) : true;

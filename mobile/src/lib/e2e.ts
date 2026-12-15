@@ -157,14 +157,14 @@ export function decryptedUri(a: Attachment, server: string, token: string | null
 /** undefined while opening, null if it can't be opened, else a local uri. */
 export function useDecryptedUri(a: Attachment): string | null | undefined {
   const { server, token } = useStore();
-  const [uri, setUri] = useState<string | null | undefined>(undefined);
+  const key = JSON.stringify([server, token, a.id, a.e2e?.key]);
+  const [opened, setOpened] = useState<{ key: string; uri: string | null }>();
   useEffect(() => {
     let live = true;
-    setUri(undefined);
-    decryptedUri(a, server, token).then((u) => { if (live) setUri(u); });
+    decryptedUri(a, server, token).then((u) => { if (live) setOpened({ key, uri: u }); });
     return () => { live = false; };
-  }, [a.id, a.e2e?.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return uri;
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return opened?.key === key ? opened.uri : undefined;
 }
 
 /** The bytes of a file on the server, as stored (still encrypted for an encrypted file). */
@@ -228,7 +228,8 @@ export function useE2E(meId: string | undefined, people: string[]) {
   const { api, token } = useStore();
   const [me, setMe] = useState<MyDevice | null>(null);
   const [keys, setKeys] = useState<Record<string, DeviceKey[]> | null>(null);
-  const others = useMemo(() => [...new Set(people)].filter((x) => x && x !== meId).sort(), [people.join(","), meId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recipients = JSON.stringify([...new Set(people)].filter((x) => x && x !== meId).sort());
+  const others = useMemo<string[]>(() => JSON.parse(recipients), [recipients]);
   useEffect(() => { if (meId) myDevice(meId, api, token ?? "").then(setMe); }, [meId, api, token]);
   const load = useCallback(async () => {
     if (!meId || !others.length) return null;
@@ -236,11 +237,15 @@ export function useE2E(meId: string | undefined, people: string[]) {
     setKeys(k);
     if (k) fresh.current = { at: Date.now(), k, who: others.join(",") };
     return k;
-  }, [meId, others.join(","), api]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [meId, others, api]);
   // the device list fetched in the last minute: a send uses it (one server call less, about a second) and refreshes it
   // in the background — a phone added that very minute picks up the next message
   const fresh = useRef<{ at: number; k: Record<string, DeviceKey[]>; who: string } | null>(null);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => { if (active) return load(); });
+    return () => { active = false; };
+  }, [load]);
   // work out the per-device secrets now, one at a time between frames, so pressing Send doesn't have to (slow on a phone)
   useEffect(() => {
     if (!me || !keys) return;
@@ -258,7 +263,7 @@ export function useE2E(meId: string | undefined, people: string[]) {
     if (recent) void load();
     if (!k || !others.every((id) => (k[id]?.length ?? 0) > 0)) return null;
     return encryptMessage(body, me, Object.values(k).flat());
-  }, [me, load, others.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [me, load, others]);
   /** what to send: { e2e } when the chat is encrypted, else { text } */
   const sealFor = useCallback(async (text: string, attachments: Attachment[]): Promise<{ text: string } | { e2e: E2EEnvelope }> => {
     const files = attachments.filter((a) => a.e2e).map((a) => ({ id: a.id, key: a.e2e!.key, nonce: a.e2e!.nonce, name: a.name, mime: a.mime, size: a.size, ...looks(a) }));

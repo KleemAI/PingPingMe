@@ -20,7 +20,7 @@ export const toUser = (u: UserEntity): User =>
 export const toCompany = (c: CompanyEntity): Company => clean({ ...c }) as Company;
 
 export const toContact = (c: ContactEntity): Contact => {
-  const { phoneDigits, company, ...rest } = c; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { privateOwnerId, inviteHash, inviteExpires, phoneDigits, company, ...rest } = c; // eslint-disable-line @typescript-eslint/no-unused-vars
   return clean(rest) as Contact;
 };
 

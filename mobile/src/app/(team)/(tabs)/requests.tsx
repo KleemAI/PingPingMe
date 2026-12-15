@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTeam } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import type { Request } from "@/lib/types";
 import { PRIORITY, REQ_STATUS, listTime, relative, resellerOverdue } from "@/lib/format";
 import { Chips, Empty, Pill, SearchBar, StatusPill, T } from "@/components/ui";
@@ -16,7 +16,11 @@ export default function Requests() {
   const params = useLocalSearchParams<{ filter?: F }>();
   const [f, setF] = useState<F>(params.filter ?? "active");
   const [q, setQ] = useState("");
-  useEffect(() => { if (params.filter) setF(params.filter); }, [params.filter]);
+  const [lastFilter, setLastFilter] = useState(params.filter);
+  if (lastFilter !== params.filter) {
+    setLastFilter(params.filter);
+    setF(params.filter ?? "active");
+  }
 
   const closed = (r: Request) => r.status === "completed" || r.status === "cancelled";
   const quoteIn = new Set(db.quotes.filter((x) => x.status === "submitted").map((x) => x.requestId));
@@ -41,8 +45,8 @@ export default function Requests() {
   const labels: Record<F, string> = { active: "Active", mine: "Mine", unassigned: "Needs reseller", pending_reseller: "Waiting on reseller", overdue: "Reseller overdue", quotes: "Quotes to review", completed: "Completed", cancelled: "Cancelled", all: "All" };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
-      <SearchBar value={q} onChange={setQ} placeholder="Search ref, title, customer" />
+    <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
+      <SearchBar clearable value={q} onChange={setQ} placeholder="Search ref, title, customer" />
       <Chips items={(Object.keys(labels) as F[]).map((id) => ({ id, label: labels[id], count: db.requests.filter((r) => match(r, id)).length }))} value={f} onChange={setF} />
       <FlatList
         data={list}
@@ -53,16 +57,16 @@ export default function Requests() {
           const res = db.resellers.find((x) => x.id === r.resellerId);
           const od = resellerOverdue(r, now);
           return (
-            <Pressable onPress={() => router.push(`/request/${r.id}`)} style={({ pressed }) => ({ paddingHorizontal: 14, paddingVertical: 12, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.card2 : c.card })}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Pressable onPress={() => router.push(`/request/${r.id}`)} style={({ pressed }) => ({ paddingHorizontal: 16, paddingVertical: 16, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.accentSoft : c.card })}>
+              <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
                 <T size={12} muted style={{ fontFamily: "monospace" }}>{r.ref}</T>
                 <StatusPill meta={REQ_STATUS[r.status]} />
                 {r.priority !== "normal" && <StatusPill meta={PRIORITY[r.priority]} />}
                 {quoteIn.has(r.id) && <Pill tone="violet" label="Quote in" />}
                 <T size={12} muted style={{ marginLeft: "auto" }}>{listTime(r.updatedAt)}</T>
               </View>
-              <T weight="600" numberOfLines={1}>{r.title}</T>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <T weight="600" size={16} numberOfLines={2}>{r.title}</T>
+              <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
                 <Ionicons name="person-outline" size={12} color={c.muted} /><T size={13} muted numberOfLines={1}>{ct?.name}</T>
                 <Ionicons name="storefront-outline" size={12} color={c.muted} style={{ marginLeft: 6 }} />
                 <T size={13} color={od ? c.danger : c.muted} numberOfLines={1} style={{ flex: 1 }}>

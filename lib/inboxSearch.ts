@@ -6,7 +6,7 @@ import { matchesChatUsername } from "./username";
 export function searchTerm(q: string) {
   const text = q.trim().toLowerCase();
   const digits = text.replace(/\D/g, "");
-  return { text, digits: digits.length >= 3 ? digits : "" };
+  return { text, digits: /^[+()\d .-]+$/.test(text) && digits.length >= 3 ? digits : "" };
 }
 export type Term = ReturnType<typeof searchTerm>;
 
@@ -34,19 +34,23 @@ export function newChatCandidates(
 ): NewChat[] {
   if (!t.text) return [];
   const withChat = new Set(db.conversations.map((c) => c.contactId));
+  const accounts: NewChat[] = [];
   if (kind === "customer") {
-    return (db.customers ?? [])
-      .filter((user) => user.active && (!user.contactId || !withChat.has(user.contactId)) && matchesChatUsername(t.text, user.username))
+    accounts.push(...(db.customers ?? [])
+      .filter((user) => user.active && (!user.contactId || !withChat.has(user.contactId)) && (matchesChatUsername(t.text, user.username) || matches(t, {name:user.name})))
       .slice(0, limit)
-      .map((user) => ({ key: user.id, name: user.name, sub: `@${user.username} · app`, userId: user.id, app: true }));
+      .map((user) => ({ key: user.id, name: user.name, sub: `@${user.username} · app`, userId: user.id, app: true })));
   }
 
   const appByContact = indexCustomerAccounts(db.customers);
-  const out: NewChat[] = [];
+  const out: NewChat[] = accounts;
   for (const ct of db.contacts) {
-    if (ct.type !== kind || withChat.has(ct.id) || !matches(t, { name: ct.name, phone: ct.phone, email: ct.email })) continue;
+    if (ct.blockedAt || ct.type !== kind || withChat.has(ct.id) || !matches(t, { name: ct.name, phone: ct.phone, email: ct.email })) continue;
     const app = appByContact.has(ct.id);
+    if (app && accounts.some(a => a.userId === appByContact.get(ct.id)?.id)) continue;
     out.push({ key: ct.id, name: ct.name, sub: [ct.phone, ct.email, app ? "app" : ""].filter(Boolean).join(" · "), contactId: ct.id, app });
   }
   return out.slice(0, limit);
 }
+
+export const validPhone = (phone: string) => /^\+?[1-9][0-9 ()-]*$/.test(phone.trim()) && /^[1-9]\d{7,14}$/.test(phone.replace(/\D/g, ""));

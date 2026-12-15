@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, PanResponder, Share, ActivityIndicator, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Animated, PanResponder, Share, ActivityIndicator, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
@@ -243,21 +243,20 @@ function SwipeReply({ children, onReply, onPosition }: {
   children: React.ReactNode; onReply?: () => void; onPosition: (y: number) => void;
 }) {
   const { c } = useTheme();
-  const offset = useRef(new Animated.Value(0)).current;
-  const reply = useRef(onReply);
-  reply.current = onReply;
+  const [offset] = useState(() => new Animated.Value(0));
   const pan = useMemo(() => {
     const reset = () => Animated.spring(offset, { toValue: 0, overshootClamping: true, useNativeDriver: true }).start();
     return PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) => !!reply.current && g.dx > 12 && g.dx > 2 * Math.abs(g.dy),
-      onPanResponderMove: (_, g) => offset.setValue(Math.min(80, Math.max(0, g.dx))),
+      onMoveShouldSetPanResponderCapture: (_, g) => !!onReply && Math.abs(g.dx) > 10 && Math.abs(g.dx) > 1.6 * Math.abs(g.dy),
+      onPanResponderMove: (_, g) => offset.setValue(Math.min(80, Math.abs(g.dx))),
       onPanResponderRelease: (_, g) => {
         reset();
-        if (g.dx >= 60) reply.current?.();
+        if (Math.abs(g.dx) >= 42) onReply?.();
       },
+      onPanResponderTerminationRequest: () => false,
       onPanResponderTerminate: reset,
     });
-  }, [offset]);
+  }, [offset, onReply]);
   return (
     <View onLayout={e => onPosition(e.nativeEvent.layout.y)} {...pan.panHandlers}>
       <Animated.View pointerEvents="none" style={{ position: "absolute", left: 8, top: "50%", marginTop: -12,
@@ -457,7 +456,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
         const prev = messages[i - 1];
         const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
         const s = side(m);
-        const first = newDay || !prev || side(prev) !== s || prev.audience !== m.audience;
+        const first = newDay || !prev || side(prev) !== s || prev.audience !== m.audience || prev.authorId !== m.authorId || prev.authorName !== m.authorName || m.createdAt - prev.createdAt > 300000;
         const divider = newDay && (
           <View style={{ alignItems: "center", marginVertical: 10 }}>
             <View style={{ backgroundColor: c.bubbleIn, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}><T size={12} muted>{dayDivider(m.createdAt)}</T></View>
@@ -561,7 +560,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
               </View>
             )}
             <View style={{ flex: 1, alignItems: mine ? "flex-end" : "flex-start" }}>
-              <View style={{ maxWidth: "84%", backgroundColor: bg, borderRadius: 10, borderTopRightRadius: mine && first ? 2 : 10, borderTopLeftRadius: !mine && first ? 2 : 10, paddingHorizontal: 9, paddingTop: 6, paddingBottom: 4, borderWidth: m.status === "failed" || m.local?.state === "failed" ? 1 : 0, borderColor: c.danger, shadowColor: "#000", shadowOpacity: bare ? 0 : 0.06, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: bare ? 0 : 1, opacity: m.disappeared ? 0.6 : 1 }}>
+              <View style={{ maxWidth: "84%", backgroundColor: bg, borderRadius: 16, borderTopRightRadius: mine && first ? 5 : 16, borderTopLeftRadius: !mine && first ? 5 : 16, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 4, borderWidth: m.status === "failed" || m.local?.state === "failed" ? 1 : 0, borderColor: c.danger, shadowColor: "#000", shadowOpacity: bare ? 0 : 0.06, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: bare ? 0 : 1, opacity: m.disappeared ? 0.6 : 1 }}>
                 {m.disappeared && <Text style={{ fontSize: 11, fontWeight: "700", color: "#d97706", marginBottom: 2 }}>Disappeared for everyone else · admins only (audit)</Text>}
                 {m.forwarded && !m.deleted && (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginBottom: 1 }}>
@@ -581,7 +580,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
                     ) : <T size={12.5} muted style={{ fontStyle: "italic" }}>Original message isn&apos;t available</T>}
                   </Pressable>
                 )}
-                {!!m.text && !gone && <RichText text={m.text} />}
+                {!!m.text && !gone && <RichText text={m.text} size={16} />}
                 {gone ? null : m.viewOnce
                   ? <ViewOnceBody m={m} mine={mine} onOpen={() => { if (!m.local) void openViewOnce(m); }} press={{ onLongPress: usable ? () => toggle(m.id) : () => {}, onPressInstead: usable && sel.length ? () => toggle(m.id) : undefined }} />
                   : m.attachments.map((a) => <AttachmentChip key={a.id} a={a} onLongPress={usable ? () => toggle(m.id) : () => {}} onPressInstead={usable && sel.length ? () => toggle(m.id) : undefined} />)}
@@ -662,12 +661,14 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   };
   const [focused, setFocused] = useState(false);
   const sel = useRef({ start: 0, end: 0 });
+  const [selection, setSelection] = useState(false);
   const mode = modes.find((m) => m.id === modeId) ?? modes[0];
   const color = mode?.kind === "customer" ? c.accent : mode?.kind === "reseller" ? c.reseller : "#e0a400";
   useEffect(() => { if (replyTo) input.current?.focus(); }, [replyTo]);
   // replying to an internal note stays an internal note (a reply to the customer can't quote it)
   useEffect(() => {
     const note = replyTo?.audience === "internal" ? modes.find((x) => x.kind === "internal") : undefined;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- entering a private reply must select the team audience
     if (note) setModeId(note.id);
   }, [replyTo]); // eslint-disable-line react-hooks/exhaustive-deps
   // edit: the message's text goes in the box (an internal note stays a note)
@@ -676,6 +677,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   useEffect(() => {
     if (editing) {
       if (!draft.current) draft.current = { text, files, viewOnce, modeId };
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- swap the draft only on edit transitions
       setText(editing.text); setFiles([]); setViewOnce(false);
       const same = modes.find((x) => x.kind === (editing.audience === "internal" ? "internal" : "customer"));
       if (same) setModeId(same.id);
@@ -690,7 +692,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   const [scheduling, setScheduling] = useState(false);
   /** what the box holds right now (read when a schedule comes back refused, after this render's values went stale) */
   const live = useRef({ text, files, editing: !!editing });
-  live.current = { text, files, editing: !!editing };
+  useEffect(() => { live.current = { text, files, editing: !!editing }; }, [text, files, editing]);
 
   const slash = text.startsWith("/") ? text.slice(1).toLowerCase() : null;
   const replies = useMemo(() => savedReplies.filter((r) => (mode?.kind === "internal" || r.audience === mode?.kind) && (slash === null || r.shortcut.includes(slash) || r.text.toLowerCase().includes(slash))), [savedReplies, slash, mode?.kind]);
@@ -766,10 +768,13 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
     setText(text.slice(0, s) + e + text.slice(Math.min(end, text.length)));
     sel.current = { start: s + e.length, end: s + e.length };
   };
+  const showFormatting = focused && selection && !!text && !emoji;
   const format = (mark: string) => {
+    setSelection(false);
     const r = wrapSelection(text, Math.min(sel.current.start, text.length), Math.min(sel.current.end, text.length), mark);
     setText(r.text);
     sel.current = { start: r.cursor, end: r.cursor };
+    input.current?.focus();
     requestAnimationFrame(() => input.current?.setSelection(r.cursor, r.cursor));
   };
   const sendSticker = async (sticker: string) => {
@@ -819,7 +824,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
           <Pressable onPress={onCancelEdit} hitSlop={10} accessibilityLabel="Cancel edit"><Ionicons name="close" size={18} color={c.muted} /></Pressable>
         </View>
       )}
-      {(focused || emoji) && <FormatBar onFormat={format} />}
+      {Platform.OS !== "android" && showFormatting && <FormatBar onFormat={format} />}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center", paddingBottom: 6 }} keyboardShouldPersistTaps="handled">
         {modes.map((m) => {
           const on = m.id === mode.id;
@@ -856,24 +861,30 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
         </View>
       )}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6 }}>
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", backgroundColor: c.input, borderRadius: 22, borderWidth: 2, borderColor: color, paddingHorizontal: 4 }}>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", backgroundColor: c.input, borderRadius: 22, borderWidth: 1, borderColor: mode.kind === "internal" ? c.noteBorder : focused ? c.accentStrong : c.borderStrong, paddingHorizontal: 4 }}>
           <Pressable onPress={toggleEmoji} hitSlop={6} style={{ padding: 9 }} accessibilityLabel={emoji ? "Show keyboard" : "Emoji and stickers"}>
             <Ionicons name={emoji ? "keypad-outline" : "happy-outline"} size={21} color={emoji ? c.accentStrong : c.muted} />
           </Pressable>
-          {!editing && <Pressable onPress={attach} hitSlop={6} style={{ padding: 9, paddingLeft: 2 }}><Ionicons name="attach" size={21} color={c.muted} /></Pressable>}
-          <TextInput value={text} onChangeText={setText} multiline maxLength={MAX_MESSAGE} onSelectionChange={(e) => { sel.current = e.nativeEvent.selection; }}
+          {!editing && <Pressable onPress={attach} accessibilityRole="button" accessibilityLabel="Add attachment" hitSlop={6} style={{ padding: 9, paddingLeft: 2 }}><Ionicons name="attach" size={21} color={c.muted} /></Pressable>}
+          <TextInput value={text} onChangeText={setText} multiline maxLength={MAX_MESSAGE} onSelectionChange={(e) => { sel.current = e.nativeEvent.selection; setSelection(sel.current.end > sel.current.start); }}
             ref={input} showSoftInputOnFocus
-            onFocus={() => { setFocused(true); setEmoji(false); }} onBlur={() => setFocused(false)} placeholder={mode.kind === "internal" ? "Internal note…" : savedReplies.length ? "Message — / for saved replies" : "Message"}
-            placeholderTextColor={c.muted} style={{ flex: 1, color: c.text, fontSize: 15.5, maxHeight: 120, paddingTop: 10, paddingBottom: 10 }} />
-          {savedReplies.length > 0 && <Pressable onPress={() => setShowSaved((s) => !s)} hitSlop={6} style={{ padding: 9 }}><Ionicons name="flash-outline" size={19} color={c.muted} /></Pressable>}
+            onFocus={() => { setFocused(true); setEmoji(false); }} onBlur={() => { setFocused(false); setSelection(false); }} accessibilityLabel={mode.kind === "internal" ? "Internal note" : "Message"} placeholder={mode.kind === "internal" ? "Note" : "Message"}
+            placeholderTextColor={c.muted} style={{ flex: 1, color: c.text, fontSize: 16, maxHeight: 120, paddingTop: 10, paddingBottom: 10 }} />
+          {savedReplies.length > 0 && <Pressable accessibilityLabel="Saved replies" onPress={() => setShowSaved((s) => !s)} hitSlop={6} style={{ padding: 9 }}><Ionicons name="flash-outline" size={19} color={c.muted} /></Pressable>}
           {!!onSchedule && !editing && <Pressable onPress={openSchedule} hitSlop={6} style={{ padding: 9 }} accessibilityLabel="Schedule message"><Ionicons name="calendar-outline" size={20} color={c.muted} /></Pressable>}
-          {mode.kind !== "internal" && !editing && <VoiceRecordButton onRecorded={addFile} disabled={busy} />}
         </View>
-        <Pressable onPress={send} disabled={busy || (!canSend && !(onSchedule && !editing))} delayLongPress={400} accessibilityLabel="Send" accessibilityHint={onSchedule && !editing ? "Long-press to schedule" : undefined}
+        {mode.kind !== "internal" && !editing && <VoiceRecordButton onRecorded={addFile} disabled={busy} hideIdle={canSend || busy} />}
+        {(mode.kind === "internal" || editing || canSend || busy || Platform.OS === "web") && <Pressable onPress={send} disabled={busy || (!canSend && !(onSchedule && !editing))} delayLongPress={400} accessibilityLabel="Send" accessibilityHint={onSchedule && !editing ? "Long-press to schedule" : undefined}
           onLongPress={onSchedule && !editing ? openSchedule : undefined} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color, alignItems: "center", justifyContent: "center", opacity: !canSend ? 0.5 : 1 }}>
           {busy ? <ActivityIndicator color="#fff" /> : <Ionicons name={mode.kind === "internal" ? "document-text" : "send"} size={19} color="#fff" />}
-        </Pressable>
+        </Pressable>}
       </View>
+      {/* Android places Cut/Copy above the selection. Keep controls below it and clear of the drag handles. */}
+      {Platform.OS === "android" && showFormatting && (
+        <View style={{ paddingTop: 24 }}>
+          <FormatBar onFormat={format} />
+        </View>
+      )}
       {emoji && <EmojiPanel height={kbHeight} onEmoji={insert} onSticker={mode.kind === "internal" || editing ? undefined : sendSticker} />}
       {onSchedule && <SchedulePicker open={scheduling} onClose={() => setScheduling(false)} onPick={schedule}
         repeatOff={repeatBlocked({ e2e: encrypt, viewOnce: viewOnceOk && viewOnce })} />}

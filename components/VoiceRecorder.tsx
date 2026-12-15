@@ -11,7 +11,7 @@ const pickType = () => {
 };
 
 /** Mic button: tap to record a voice note, tap stop to attach it (up to 5 minutes). */
-export function VoiceRecorder({ onRecorded, disabled }: { onRecorded: (f: File) => void; disabled?: boolean }) {
+export function VoiceRecorder({ onRecorded, disabled, hideIdle }: { hideIdle?: boolean; onRecorded: (f: File) => void; disabled?: boolean }) {
   const [rec, setRec] = useState<MediaRecorder | null>(null);
   const [ms, setMs] = useState(0);
   const [err, setErr] = useState("");
@@ -26,7 +26,14 @@ export function VoiceRecorder({ onRecorded, disabled }: { onRecorded: (f: File) 
       setMs(t);
       if (t >= MAX_MS) rec.stop();
     }, 250);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      if (rec.state !== "inactive") {
+        cancelled.current = true;
+        rec.stop();
+        rec.stream.getTracks().forEach(track => track.stop());
+      }
+    };
   }, [rec]);
 
   const start = async () => {
@@ -69,9 +76,10 @@ export function VoiceRecorder({ onRecorded, disabled }: { onRecorded: (f: File) 
       </div>
     );
   }
+  if (hideIdle) return null;
   return (
     <>
-      <button type="button" onClick={start} disabled={disabled} title={err || "Record a voice note"} aria-label="Record a voice note" className="p-2 text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40"><Mic size={19} /></button>
+      <button type="button" onClick={start} disabled={disabled} title={err || "Record a voice note"} aria-label="Record a voice note" className="grid size-11 shrink-0 place-items-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] disabled:opacity-40"><Mic size={19} /></button>
       {err && <span role="alert" className="text-[11.5px] text-rose-600">{err}</span>}
     </>
   );

@@ -53,7 +53,7 @@ function DeliveryOptions({ v, onChange }: { v: Opts; onChange: (v: Opts) => void
   return (
     <>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-        <T size={14} weight="600" style={{ flex: 1 }}>Ask the buyer for an email (e.g. for activation)</T>
+        <T size={15} weight="600" style={{ flex: 1 }}>Ask the buyer for an email (e.g. for activation)</T>
         <Switch value={v.askEmail} onValueChange={(askEmail) => onChange({ ...v, askEmail })} accessibilityLabel="Ask the buyer for an email" />
       </View>
       <View style={{ gap: 8 }}>
@@ -187,7 +187,7 @@ function NewAd() {
 
       <Pressable onPress={pickImage} accessibilityLabel="Add a picture"
         style={{ alignSelf: "center", width: 140, height: 140, borderRadius: 18, borderWidth: 1.5, borderStyle: image ? "solid" : "dashed", borderColor: c.borderStrong, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: c.card2 }}>
-        {uploading ? <ActivityIndicator color={c.accent} />
+        {uploading ? <ActivityIndicator color={c.accentStrong} />
           : image ? <Image source={{ uri: image.uri }} style={{ width: 140, height: 140 }} />
           : <View style={{ alignItems: "center", gap: 4 }}><Ionicons name="image-outline" size={34} color={c.muted} /><T size={12.5} muted>Add a picture</T></View>}
       </Pressable>
@@ -203,7 +203,7 @@ function NewAd() {
 
       <View style={{ gap: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <T size={14} weight="600">Plans with their own price</T>
+          <T size={15} weight="600">Plans with their own price</T>
           <Switch value={usePlans} onValueChange={(v) => setPlans(v ? [{ label: "1 month", price: f.price, soldOut: false }, { label: "3 months", price: "", soldOut: false }] : [])} />
         </View>
         {usePlans ? (

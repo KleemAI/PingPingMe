@@ -73,7 +73,7 @@ export function GroupShared({ group, device, recentOnly, onClose }: { group: Gro
       </div>
       {recentOnly && <p className="mb-3 text-xs text-[var(--muted)]">Showing items shared in recent messages.</p>}
       {items.length ? (
-        <ul className={category === "media" ? "grid grid-cols-2 gap-2 sm:grid-cols-3" : "space-y-2"}>
+        <ul className={category === "media" ? "grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4" : "space-y-2"}>
           {items.map((item) => (
             <li key={item.id} className="min-w-0 overflow-hidden rounded-xl border border-[var(--border)] px-3 py-2">
               {"url" in item ? (

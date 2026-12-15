@@ -90,15 +90,22 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
 
   // reload whenever anything changes on the server (the app store follows Socket.IO "changed" pushes)
   const appVersion = state ? (state.scope === "team" ? state.db.version : state.version) : 0;
-  useEffect(() => { reload(); }, [reload, appVersion]);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => { if (active) return reload(); });
+    return () => { active = false; };
+  }, [reload, appVersion]);
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
   // an unpaid order past its time is cancelled by the server within ~30 s — pick that up
+  const expired = s?.orders.some((o) => o.status === "pending_payment" && o.expiresAt <= now);
   useEffect(() => {
-    if (s?.orders.some((o) => o.status === "pending_payment" && o.expiresAt <= now) && Math.floor(now / 1000) % 10 === 0) reload();
-  }, [now, s, reload]);
+    if (!expired) return;
+    const timer = setInterval(reload, 10_000);
+    return () => clearInterval(timer);
+  }, [expired, reload]);
 
   // track: the loader (BusyBar) stays on until the order on screen has the new step
   const run = useCallback((type: string, payload: Record<string, unknown>, okText?: string) => track(async () => {

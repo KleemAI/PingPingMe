@@ -66,10 +66,17 @@ export function useGroupMembers(groupId: string | undefined, q: string, on: bool
     if (!r.ok) throw new Error("members");
     return (await r.json()) as GroupMembersPage;
   }, [api, groupId, q]);
+  const query = on && groupId ? JSON.stringify([groupId, q]) : null;
+  const [previousQuery, setPreviousQuery] = useState<string | null>(null);
+  if (previousQuery !== query) {
+    setPreviousQuery(query);
+    setMembers(null);
+    setNext(undefined);
+    setBusy(query !== null);
+  }
   useEffect(() => {
-    if (!on || !groupId) { setMembers(null); setNext(undefined); return; }
+    if (!on || !groupId) return;
     let live = true;
-    setBusy(true);
     const t = setTimeout(() => {
       fetchPage(0).then((p) => { if (live) { setMembers(p.members); setNext(p.next); } })
         .catch(() => { if (live) setMembers([]); }).finally(() => { if (live) setBusy(false); });

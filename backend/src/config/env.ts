@@ -36,7 +36,7 @@ export const env = {
     return {
       host: process.env.SMTP_HOST ?? "", port, user: process.env.SMTP_USER ?? "", pass: process.env.SMTP_PASS ?? "",
       // empty MAIL_FROM: send as the SMTP account itself (what Gmail does anyway)
-      from: process.env.MAIL_FROM || (process.env.SMTP_USER ? `Business Messaging <${process.env.SMTP_USER}>` : "Business Messaging <no-reply@localhost>"),
+      from: process.env.MAIL_FROM || (process.env.SMTP_USER ? `pingpingme <${process.env.SMTP_USER}>` : "pingpingme <no-reply@localhost>"),
     };
   },
   /** Email can really be sent: SMTP_HOST, SMTP_USER and SMTP_PASS are all filled in (an empty password = not yet). */

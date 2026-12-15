@@ -5,6 +5,7 @@ import { TS, TS_NULL } from "../transformers";
 @Entity("users")
 export class UserEntity {
   @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
+  @Column({ type: "text", nullable: true, select: false }) photo: string | null;
   @Column({ type: "varchar", length: 200 }) name: string;
   @Index({ unique: true }) @Column({ type: "varchar", length: 200 }) email: string;
   /** @handle as they typed it (e.g. "Orange_1"). Every account gets a random one (kusamaburrito2422) until they pick their own. */

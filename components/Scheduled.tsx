@@ -417,7 +417,7 @@ export function ScheduledBar({ items, textOf, onSave }: {
                   <div className={`line-clamp-3 break-words whitespace-pre-wrap text-[15px] leading-[20px] ${t === null ? "italic" : ""}`}>
                     {t && s.attachments.length > 0 ? "📎 " : ""}{preview(s)}
                   </div>
-                  <div className="mt-[3px] flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-[11.5px] text-[var(--muted)]">
+                  <div className="mt-[3px] flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-xs text-[var(--muted)]">
                     {failed ? (
                       <span className="flex items-center gap-[3px] text-[var(--danger)]"><AlertCircle size={13} /> Not sent: {s.error ?? "try again"}</span>
                     ) : (
@@ -464,7 +464,7 @@ export function ScheduledBar({ items, textOf, onSave }: {
               <div className="min-w-0">
                 <p className="text-[12.5px] text-[var(--muted)]">{editError ? "" : sendsHint(at, days)}</p>
                 <button type="button" disabled={busy} onClick={() => askDelete(editing)}
-                  className="-ml-2 mt-1 flex items-center gap-1.5 rounded-full px-2 py-1 text-[13.5px] font-medium text-[var(--danger)] hover:bg-[var(--hover)] disabled:opacity-45">
+                  className="-ml-2 mt-1 flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium text-[var(--danger)] hover:bg-[var(--hover)] disabled:opacity-45">
                   <Trash2 size={15} /> Delete
                 </button>
               </div>

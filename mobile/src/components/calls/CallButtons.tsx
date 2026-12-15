@@ -29,7 +29,6 @@ export function CallHeaderButtons({ target, blockedText }: { target: CallTarget;
 
 /** "Join call (n)" above a group chat while a call is going on in it. */
 export function GroupCallBanner({ groupId }: { groupId: string }) {
-  const { c } = useTheme();
   const { groupCalls, current, joinGroup } = useCalls();
   if (!showCallUI) return null;
   const call = groupCalls.find((g) => g.groupId === groupId && g.state !== "ended");

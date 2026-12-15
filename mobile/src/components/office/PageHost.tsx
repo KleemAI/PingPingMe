@@ -1,4 +1,4 @@
-import { createElement, useEffect, useRef, useState } from "react";
+import { useLayoutEffect, createElement, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { WebView as RNWebView } from "react-native-webview";
 import { useTheme } from "@/lib/theme";
@@ -38,7 +38,7 @@ export function PageHost({ server, page, title, load, onMessage, sendRef }: {
   const [shown, setShown] = useState(false);
   useEffect(() => { const t = setTimeout(() => setShown(true), 10000); return () => clearTimeout(t); }, []); // never hide it for good
   const latest = useRef({ load, onMessage });
-  latest.current = { load, onMessage };
+  useLayoutEffect(() => { latest.current = { load, onMessage }; });
 
   const handle = (raw: string) => {
     let m: PageMsg;
@@ -53,12 +53,14 @@ export function PageHost({ server, page, title, load, onMessage, sendRef }: {
     latest.current.onMessage(m);
   };
 
-  if (sendRef) {
+  useLayoutEffect(() => {
+    if (!sendRef) return;
     sendRef.current = (m) => {
       if (Platform.OS === "web") frame.current?.contentWindow?.postMessage(JSON.stringify(m), "*");
       else web.current?.injectJavaScript(`window.dispatchEvent(new MessageEvent("message", { data: ${JSON.stringify(JSON.stringify(m))} })); true;`);
     };
-  }
+    return () => { sendRef.current = null; };
+  }, [sendRef]);
 
   // the app's light / dark switch, while the page is open
   const firstTheme = useRef(true);
@@ -73,7 +75,7 @@ export function PageHost({ server, page, title, load, onMessage, sendRef }: {
     const on = (ev: MessageEvent) => { if (ev.source === frame.current?.contentWindow && typeof ev.data === "string") handle(ev.data); };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   if (failed) return <Empty icon="cloud-offline-outline" title="It didn't load" text={`Check that the phone can reach ${base || "the server"} and try again.`} />;
   const loader = !shown && (

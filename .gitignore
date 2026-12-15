@@ -32,3 +32,15 @@ mobile/modules/*/android/build/
 
 # LiveKit server binary (downloaded by livekit\start-livekit.bat)
 livekit/bin/
+
+# Private local TLS, test PostgreSQL and signing material
+/backend/.local-https/
+**/credentials.json
+*.keystore
+*.pfx
+*.p8
+*.p12
+*.jks
+*.mobileprovision
+*.key
+*.pem

@@ -13,6 +13,10 @@ export class CompanyEntity {
 
 @Entity("contacts")
 export class ContactEntity {
+  /** Null preserves existing shared contacts. */
+  @Column({ name: "private_owner_id", type: "varchar", length: 40, nullable: true }) privateOwnerId: string | null;
+  @Column({ name: "invite_hash", type: "varchar", length: 64, nullable: true, select: false }) inviteHash: string | null;
+  @Column({ name: "invite_expires", ...TS_NULL }) inviteExpires: number | null;
   @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
   @Column({ type: "varchar", length: 200 }) name: string;
   @Column({ type: "varchar", length: 30 }) phone: string;

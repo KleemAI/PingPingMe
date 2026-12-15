@@ -4,7 +4,7 @@ import { useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { time } from "@/lib/format";
 import { inr, mmss, STATUS, useP2P } from "@/lib/p2p";
 import { discardItem, retryItem, sendNow, stillPending, useOutbox } from "@/lib/outbox";
@@ -74,10 +74,10 @@ export default function OrderScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.screen }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
       <ScrollView ref={scroll} contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
         <Card>
-          <View style={{ padding: 14, gap: 8 }}>
+          <View style={{ padding: 16, gap: 12 }}>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <T weight="700">{o.ref}</T>
               <Pill tone={STATUS[o.status].tone} label={STATUS[o.status].label} />
@@ -98,7 +98,7 @@ export default function OrderScreen() {
         </Card>
 
         <Card>
-          <View style={{ padding: 14, gap: 8 }}>
+          <View style={{ padding: 16, gap: 12 }}>
             <KV k="Product" v={o.product} />
             <KV k="Quantity" v={`${o.qty} units × ${inr(o.price)}`} />
             <KV k={role === "buyer" ? "You pay" : "You receive"} v={<T weight="700" size={17} color={c.accentStrong}>{inr(o.amount)}</T>} />
@@ -117,7 +117,7 @@ export default function OrderScreen() {
 
         {o.delivery && (role === "seller" || o.status === "completed") && (
           <Card title={role === "buyer" ? "Your product" : "Automatic delivery"} icon={role === "buyer" ? "gift-outline" : "flash-outline"}>
-            <View style={{ padding: 14, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               {!!o.delivery.link && (
                 <View style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, gap: 8 }}>
                   <T muted size={12}>Link</T>
@@ -147,7 +147,7 @@ export default function OrderScreen() {
 
         {role === "buyer" && o.status === "pending_payment" && (
           <Card title="Pay the seller" icon="wallet-outline">
-            <View style={{ padding: 14, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               <T size={13.5}>Send exactly <T weight="700" size={13.5}>{inr(o.amount)}</T> from your own UPI or bank app. Don&apos;t write product names in the payment note.</T>
               <View style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, gap: 4 }}>
                 <T muted size={12}>{o.paymentMethod === "UPI" ? "UPI ID" : "Account"}</T>
@@ -165,7 +165,7 @@ export default function OrderScreen() {
 
         {role === "buyer" && o.status === "paid" && (
           <Card>
-            <View style={{ padding: 14, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               <T size={13.5} muted>{seller?.name ?? "The seller"} has been notified{o.proof ? " and can see your proof" : ""}.{seller?.avgReleaseMin ? ` They usually release in about ${seller.avgReleaseMin} minutes.` : ""}</T>
               <Button variant="outline" icon="scale-outline" title="Open an appeal" onPress={() => setAppealOpen(true)} />
             </View>
@@ -178,7 +178,7 @@ export default function OrderScreen() {
 
         {role === "seller" && (o.status === "paid" || o.status === "appeal") && (
           <Card title="Check before you release" icon="shield-checkmark-outline">
-            <View style={{ padding: 14, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               {o.proof
                 ? <Button variant="outline" icon="image-outline" title={`View proof: ${o.proof.name}`} onPress={() => openFile(o.proof!)} />
                 : <T muted size={13}>No proof attached.</T>}
@@ -191,7 +191,7 @@ export default function OrderScreen() {
 
         {o.status === "completed" && (
           <Card>
-            <View style={{ padding: 14, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
                 <Ionicons name="checkmark-circle" size={20} color={c.accentStrong} />
                 <T weight="600">Released{o.releasedAt ? ` at ${time(o.releasedAt)}` : ""}</T>

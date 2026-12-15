@@ -17,7 +17,7 @@ export async function GET() {
   // "Add to Home screen" support: opens full-screen like an installed app
   const head = [
     '<link rel="manifest" href="/m/manifest.json">',
-    '<meta name="theme-color" content="#07090c">',
+    '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F7FA"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E1621">',
     '<meta name="mobile-web-app-capable" content="yes">',
     '<meta name="apple-mobile-web-app-capable" content="yes">',
     '<meta name="apple-mobile-web-app-title" content="BizMsg">',

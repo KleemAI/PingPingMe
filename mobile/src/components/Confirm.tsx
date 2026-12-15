@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { Modal, Pressable, View } from "react-native";
+import { Modal, Pressable, ScrollView, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
 import { T } from "./ui";
 import { ModalSafeArea } from "./ModalSafeArea";
-import { useGlass } from "./p2p/glass";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 export type ConfirmOptions = {
@@ -40,18 +39,17 @@ export const notice = (title: string, message?: string, icon: IconName = "inform
 
 export function ConfirmHost() {
   const { c } = useTheme();
-  const g = useGlass();
   const [open, setOpen] = useState<Open | null>(null);
   useEffect(() => { show = setOpen; return () => { show = null; }; }, []);
   const done = (ok: boolean) => { open?.resolve(ok); setOpen(null); };
-  const color = open?.danger ? c.danger : g.accent;
+  const color = open?.danger ? c.danger : c.accentStrong;
   const mainActionStyle = ({ pressed }: { pressed: boolean }) => ({
-    flex: 1, minHeight: 48, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 14,
+    flex: 1, minHeight: 48, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 16,
     alignItems: "center" as const, justifyContent: "center" as const,
-    backgroundColor: open?.danger ? c.danger : c.primary, opacity: pressed ? 0.85 : 1,
-    boxShadow: open?.danger ? undefined : g.pillGlow,
+    backgroundColor: open?.danger ? c.card : c.primary, opacity: pressed ? 0.85 : 1,
+    borderWidth: 1, borderColor: open?.danger ? c.danger : c.primary,
   });
-  const mainActionText = open?.danger ? "#fff" : c.onPrimary;
+  const mainActionText = open?.danger ? c.danger : c.onPrimary;
   const mainAction = (
     <Pressable onPress={() => done(true)} accessibilityRole="button" style={mainActionStyle}>
       <T size={15.5} weight="700" color={mainActionText} style={{ textAlign: "center" }}>{open?.ok ?? "OK"}</T>
@@ -61,21 +59,23 @@ export function ConfirmHost() {
   return (
     <Modal visible={!!open} transparent animationType="fade" onRequestClose={() => done(false)} statusBarTranslucent>
       <ModalSafeArea style={{ backgroundColor: "rgba(0,0,0,0.6)" }}>
-      <Pressable onPress={() => done(false)} style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 28 }}>
+      <Pressable accessible={false} onPress={() => done(false)} style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 18 }}>
         {open && (
-          <Pressable onPress={() => {}} accessibilityViewIsModal
-            style={{ width: "100%", maxWidth: 380, backgroundColor: c.card, backgroundImage: g.sheen, borderRadius: 26, borderWidth: 1, borderColor: g.border,
-              paddingTop: 26, paddingHorizontal: 22, paddingBottom: 18, alignItems: "center", gap: 10, elevation: 12, boxShadow: g.cardShadow }}>
-            <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: color + "1f", borderWidth: 1, borderColor: color + "55", alignItems: "center", justifyContent: "center", marginBottom: 2, boxShadow: `0px 0px 18px ${color}40` }}>
+          <Pressable accessible={false} onPress={() => {}} accessibilityViewIsModal
+            style={{ width: "100%", maxWidth: 380, backgroundColor: c.card, maxHeight: "95%", borderRadius: 24, borderWidth: 1, borderColor: c.border,
+              paddingTop: 26, paddingHorizontal: 22, paddingBottom: 18, alignItems: "center", gap: 10, elevation: 12 }}>
+            <ScrollView style={{flexShrink:1,alignSelf:"stretch"}} contentContainerStyle={{alignItems:"center",gap:8}}>
+            <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: c.card2, alignItems: "center", justifyContent: "center", marginBottom: 4 }}>
               <Ionicons name={icon} size={30} color={color} />
             </View>
             <T size={19} weight="700" style={{ textAlign: "center" }}>{open.title}</T>
             {!!open.message && <T size={14.5} muted style={{ textAlign: "center", lineHeight: 21 }}>{open.message}</T>}
+            </ScrollView>
             <View style={{ flexDirection: "row", gap: 10, marginTop: 12, alignSelf: "stretch" }}>
               {open.confirmFirst && mainAction}
               {open.cancel !== null && (
                 <Pressable onPress={() => done(false)} accessibilityRole="button"
-                  style={open.matchActionStyle ? mainActionStyle : ({ pressed }) => ({ flex: 1, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? g.cardPressed : g.field, backgroundImage: g.pill, borderWidth: 1, borderColor: g.pillBorder })}>
+                  style={open.matchActionStyle ? mainActionStyle : ({ pressed }) => ({ flex: 1, minHeight: 48, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.accentSoft : c.card2, borderWidth: 1, borderColor: c.border })}>
                   <T size={15.5} weight={open.matchActionStyle ? "700" : "600"} color={open.matchActionStyle ? mainActionText : undefined}>{open.cancel ?? "Cancel"}</T>
                 </Pressable>
               )}

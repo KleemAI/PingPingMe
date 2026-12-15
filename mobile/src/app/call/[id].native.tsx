@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ComponentType } from "react";
+import { useState, useLayoutEffect, useCallback, useEffect, useRef, type ComponentType } from "react";
 import { BackHandler, View } from "react-native";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -23,14 +23,14 @@ export default function CallScreen() {
   const calls = useCalls();
   const { groups } = usePersonalChats();
   const latest = useRef(calls);
-  latest.current = calls;
+  useLayoutEffect(() => { latest.current = calls; });
   const mine = calls.current?.call.id === id ? calls.current : null;
-  const lastCall = useRef<CallView | null>(null);
-  if (mine) lastCall.current = mine.call;
+  const [lastCall, setLastCall] = useState<CallView | null>(null);
+  if (mine && mine.call !== lastCall) setLastCall(mine.call);
 
   const focused = useIsFocused();
   const focusedRef = useRef(focused);
-  focusedRef.current = focused;
+  useLayoutEffect(() => { focusedRef.current = focused; });
   const closed = useRef(false);
   const close = useCallback(() => {
     // another call's screen was opened on top of this ended one: back() would close that one (and hang its call up).
@@ -59,10 +59,10 @@ export default function CallScreen() {
   }, [!!mine, focused, close]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!mine || !callsAvailable) {
-    const ended = calls.ended?.id === id ? calls.ended : lastCall.current;
+    const ended = calls.ended?.id === id ? calls.ended : lastCall?.id === id ? lastCall : null;
     const text = !callsAvailable ? "Calls need the latest app version" : callEndText(ended?.endReason, ended?.createdBy.id === calls.meId);
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, padding: 24, backgroundColor: "#0b0d10" }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, padding: 24, backgroundColor: "#0E1621" }}>
         <Ionicons name="call" size={40} color="#e5484d" style={{ transform: [{ rotate: "135deg" }] }} />
         <T weight="600" size={19} color="#fff">{text}</T>
         {ended?.endReason === "completed" && !!ended.durationMs && <T size={14} color="rgba(255,255,255,0.75)">{callDuration(ended.durationMs)}</T>}

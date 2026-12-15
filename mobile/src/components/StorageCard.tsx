@@ -23,8 +23,8 @@ export function StorageCard() {
       <View style={{ padding: 14, gap: 8 }}>
         <T>{u.quota ? `${size(u.used)} of ${size(u.quota)} used` : `${size(u.used)} used`}</T>
         {!!u.quota && (
-          <View style={{ height: 8, borderRadius: 4, backgroundColor: c.card2, overflow: "hidden" }}>
-            <View style={{ width: `${Math.max(pct, u.used ? 1 : 0)}%`, height: 8, backgroundColor: full ? c.danger : c.accent }} />
+          <View accessibilityRole="progressbar" accessibilityLabel="Storage used" accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }} style={{ height: 10, borderRadius: 5, backgroundColor: c.card2, overflow: "hidden" }}>
+            <View style={{ width: `${Math.max(pct, u.used ? 1 : 0)}%`, height: 10, backgroundColor: full ? c.danger : c.accentStrong }} />
           </View>
         )}
         <T muted size={12.5}>{u.files} file{u.files === 1 ? "" : "s"} · photos are made smaller on your phone and videos are saved in 720p, so they take less space.</T>

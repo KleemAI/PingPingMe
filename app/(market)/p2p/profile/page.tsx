@@ -63,7 +63,7 @@ function PayToCard() {
         <Field label="UPI ID"><input value={f.upi} onChange={set("upi")} placeholder="name@bank" maxLength={100} className={`${inputCls} h-10`} /></Field>
         <Field label="Bank account (optional)" hint="e.g. HDFC ••4421 — bank name and last digits are enough"><input value={f.bank} onChange={set("bank")} maxLength={100} className={`${inputCls} h-10`} /></Field>
         <Field label="Account holder name"><input value={f.accountName} onChange={set("accountName")} maxLength={100} className={`${inputCls} h-10`} /></Field>
-        {msg && <p role={msg.ok ? "status" : "alert"} className={`text-[13.5px] font-medium ${msg.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>{msg.text}</p>}
+        {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm font-medium ${msg.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>{msg.text}</p>}
         <Button type="submit" disabled={busy} className="!h-10">Save payment details</Button>
       </form>
     </Card>
@@ -79,8 +79,8 @@ export default function P2PProfile() {
       <Card className="flex flex-wrap items-center gap-4 p-5">
         <Avatar name={me.name} size={64} />
         <div className="min-w-0 flex-1">
-          <h1 className="flex items-center gap-2 text-[22px] font-bold">{me.name} {me.verified && <BadgeCheck size={20} className="text-[var(--accent-strong)]" aria-label="Verified" />}</h1>
-          <p className="text-[13.5px] text-[var(--muted)]">{KIND_LABEL[me.kind]} · P2P member since {new Date(me.joinedAt).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</p>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold">{me.name} {me.verified && <BadgeCheck size={20} className="text-[var(--accent-strong)]" aria-label="Verified" />}</h1>
+          <p className="text-sm text-[var(--muted)]">{KIND_LABEL[me.kind]} · P2P member since {new Date(me.joinedAt).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</p>
         </div>
         <div className="flex gap-2 text-[13px]">
           <span className="chip-on rounded-full px-3 py-1 font-semibold">Can buy</span>

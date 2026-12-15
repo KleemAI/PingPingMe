@@ -117,15 +117,15 @@ export default function OfficePage() {
 
       <div className="space-y-6 px-4 md:px-6">
         <section>
-          <h2 className="mb-2.5 text-[12px] font-semibold tracking-wide text-[var(--muted)]">CREATE OR OPEN</h2>
+          <h2 className="mb-2.5 text-lg font-semibold">Create or open</h2>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {TILES.map((k) => {
               const Icon = TILE_ICON[k];
               return (
                 <button key={k} onClick={() => create(k)} disabled={!!busy}
-                  className="glass group flex items-center gap-3.5 rounded-[20px] p-4 text-left transition hover:-translate-y-0.5 hover:shadow-[var(--card-shadow)] disabled:opacity-60">
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-md transition group-hover:scale-105"
-                    style={{ background: `linear-gradient(145deg, ${KIND_COLOR[k]}cc, ${KIND_COLOR[k]})` }}>
+                  className="glass group flex min-w-0 flex-col items-start gap-4 rounded-2xl p-5 text-left transition hover:border-[var(--accent-strong)] disabled:opacity-60">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white transition group-hover:scale-105"
+                    style={{ background: KIND_COLOR[k] }}>
                     {busy === k ? <Loader2 size={22} className="animate-spin" /> : <Icon size={23} />}
                   </span>
                   <span className="min-w-0">
@@ -139,13 +139,13 @@ export default function OfficePage() {
         </section>
 
         <section>
-          <h2 className="mb-2.5 text-[12px] font-semibold tracking-wide text-[var(--muted)]">MY FILES{files?.length ? ` · ${files.length}` : ""}</h2>
+          <h2 className="mb-2.5 text-lg font-semibold">My files{files?.length ? ` · ${files.length}` : ""}</h2>
           {files === null ? (
-            <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[var(--accent)]" size={28} /></div>
+            <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[var(--accent-strong)]" size={28} /></div>
           ) : files.length === 0 ? (
-            <div className="glass rounded-[20px]"><Empty icon={FolderOpen} title="No files yet" text="Pick one of the cards above to make a new file, or to open a Word, Excel, PowerPoint or PDF file from your computer. Only you can see your files." /></div>
+            <div className="glass rounded-2xl"><Empty icon={FolderOpen} title="No files yet" text="Pick one of the cards above to make a new file, or to open a Word, Excel, PowerPoint or PDF file from your computer. Only you can see your files." /></div>
           ) : (
-            <ul className="glass divide-y divide-[var(--border)] rounded-[20px] p-1.5">
+            <ul className="glass divide-y divide-[var(--border)] rounded-2xl p-1.5">
               {files.map((f) => {
                 const Icon = FILE_ICON[f.kind];
                 return (
@@ -180,14 +180,14 @@ export default function OfficePage() {
                 <button key={t.id} onClick={() => startFrom(chooser, t)} disabled={!!busy}
                   className="group flex flex-col overflow-hidden rounded-[14px] border border-[var(--border-strong)] text-left transition hover:border-[var(--accent)] hover:shadow-md disabled:opacity-60">
                   <TemplatePreview kind={chooser} t={t} busy={busy === `${chooser}:${t.id}`} />
-                  <span className="px-2.5 pt-2 text-[13.5px] font-semibold">{t.name}</span>
-                  <span className="px-2.5 pb-2.5 text-[11.5px] leading-snug text-[var(--muted)]">{t.hint}</span>
+                  <span className="px-2.5 pt-2 text-sm font-semibold">{t.name}</span>
+                  <span className="px-2.5 pb-2.5 text-xs leading-snug text-[var(--muted)]">{t.hint}</span>
                 </button>
               ))}
             </div>
             <button onClick={() => kindInput.current?.click()} disabled={!!busy}
               className="flex w-full items-center gap-3 rounded-[14px] border border-dashed border-[var(--border-strong)] px-4 py-3 text-left hover:bg-[var(--hover)] disabled:opacity-60">
-              {busy === chooser ? <Loader2 size={20} className="animate-spin text-[var(--accent)]" /> : <FolderInput size={20} className="text-[var(--accent)]" />}
+              {busy === chooser ? <Loader2 size={20} className="animate-spin text-[var(--accent-strong)]" /> : <FolderInput size={20} className="text-[var(--accent-strong)]" />}
               <span>
                 <span className="block text-[14px] font-semibold">{OPEN_LABEL[chooser].label}</span>
                 <span className="block text-[12px] text-[var(--muted)]">from your computer ({OPEN_LABEL[chooser].accept.replace(/,/g, ", ")})</span>
@@ -216,7 +216,7 @@ function RowMenu({ open, onOpen, onClose, onRename, onDownload, downloadLabel, o
   open: boolean; onOpen: () => void; onClose: () => void; onRename: () => void; onDownload?: () => void; downloadLabel?: string; onDelete: () => void; title: string;
 }) {
   const ref = useClickAway<HTMLDivElement>(open, onClose);
-  const item = "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13.5px] hover:bg-[var(--hover)]";
+  const item = "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm hover:bg-[var(--hover)]";
   return (
     <div ref={ref} className="relative">
       <button onClick={open ? onClose : onOpen} aria-label={`Options for ${title}`} className="rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--active)]"><MoreVertical size={18} /></button>
@@ -236,7 +236,7 @@ function TemplatePreview({ kind, t, busy }: { kind: Exclude<OfficeKind, "pdf">; 
   const blank = t.id === "blank";
   return (
     <span className="relative flex h-24 items-center justify-center bg-[var(--bg-app)]">
-      {busy ? <Loader2 size={22} className="animate-spin text-[var(--accent)]" /> : kind === "doc" ? (
+      {busy ? <Loader2 size={22} className="animate-spin text-[var(--accent-strong)]" /> : kind === "doc" ? (
         <span className="flex h-20 w-16 flex-col gap-1 rounded-sm bg-white p-2 shadow-sm">
           {!blank && <><span className="h-1.5 w-8 rounded-full" style={{ background: KIND_COLOR.doc }} />{[10, 12, 9, 11, 7].map((w, i) => <span key={i} className="h-1 rounded-full bg-slate-300" style={{ width: `${w * 4}px` }} />)}</>}
         </span>

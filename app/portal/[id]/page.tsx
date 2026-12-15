@@ -43,7 +43,7 @@ export default function PortalRequest({ params }: { params: Promise<{ id: string
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-4">
           <Card title="Requirement">
-            <div className="space-y-3 p-4 text-[13.5px]">
+            <div className="space-y-3 p-4 text-sm">
               <p className="whitespace-pre-wrap">{r.requirement}</p>
               <div className="flex flex-wrap gap-2 text-[12.5px] text-[var(--muted)]">
                 <Pill tone="violet"><Tag size={11} />{r.category}</Pill><Pill tone="blue"><MapPin size={11} />{c?.city ?? r.area}</Pill>

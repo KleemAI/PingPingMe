@@ -30,13 +30,13 @@ export default function CaseDetail() {
   const req = db.requests.find((y) => y.id === x.requestId);
   const order = db.orders.find((y) => y.id === x.orderId);
   const name = (uid?: string) => db.users.find((u) => u.id === uid)?.name ?? "—";
-  const link = (label: string, go: () => void) => <Pressable onPress={go}><T size={13.5} color={c.accent} weight="500">{label}</T></Pressable>;
+  const link = (label: string, go: () => void) => <Pressable onPress={go}><T size={13.5} color={c.accentStrong} weight="500">{label}</T></Pressable>;
 
   return (
     <ScrollPad>
       <Stack.Screen options={{ title: x.ref }} />
       <Card>
-        <View style={{ padding: 14, gap: 8 }}>
+        <View style={{ padding: 16, gap: 12 }}>
           <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}><StatusPill meta={CASE_STATUS[x.status]} /><StatusPill meta={PRIORITY[x.priority]} /><Pill label={x.category} /></View>
           <T size={19} weight="700">{x.title}</T>
           <T size={14}>{x.description}</T>
@@ -79,11 +79,11 @@ export default function CaseDetail() {
           <View key={e.id} style={{ padding: 14, gap: 4, borderBottomWidth: 1, borderColor: c.border }}>
             <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}><Pill tone={e.from === "customer" ? "green" : e.from === "reseller" ? "blue" : "gray"} label={e.from} /><T muted size={11.5}>{name(e.byId)} · {dateTime(e.at)}</T></View>
             <T size={14}>{e.text}</T>
-            {e.attachments.map((a) => <Pressable key={a.id} onPress={() => openFile(a)}><T size={13} color={c.accent}>📎 {a.name}</T></Pressable>)}
+            {e.attachments.map((a) => <Pressable key={a.id} onPress={() => openFile(a)}><T size={13} color={c.accentStrong}>📎 {a.name}</T></Pressable>)}
           </View>
         ))}
         {!resolved && (
-          <View style={{ padding: 14, gap: 8 }}>
+          <View style={{ padding: 16, gap: 12 }}>
             <Select label="From" value={ev.from} onChange={(v) => setEv({ ...ev, from: v })} options={[{ value: "customer", label: "Customer" }, { value: "reseller", label: "Reseller" }, { value: "team", label: "Our team" }]} />
             <Input multiline value={ev.text} onChangeText={(t) => setEv({ ...ev, text: t })} placeholder="What did they say / show?" />
             {files.map((f) => <T key={f.id} size={12.5} muted>📎 {f.name}</T>)}
@@ -103,7 +103,7 @@ export default function CaseDetail() {
 
       {!resolved && (
         <Card title="Resolution & remedy" icon="hammer-outline">
-          <View style={{ padding: 14, gap: 10 }}>
+          <View style={{ padding: 16, gap: 12 }}>
             <Input label="Proposed resolution" multiline value={proposal ?? x.proposedResolution ?? ""} onChangeText={setProposal} placeholder="e.g. Reseller replaces the unit within 3 days" />
             <Button variant="outline" small title="Propose to both sides" disabled={!(proposal ?? "").trim()} onPress={() => act("case.update", { id: x.id, proposedResolution: proposal }, "Resolution proposed")} />
             <Select<Remedy> label="Remedy requested" value={(x.remedy ?? "none") as Remedy} onChange={(v) => act("case.update", { id: x.id, remedy: v }, "Remedy updated")}
@@ -125,7 +125,7 @@ export default function CaseDetail() {
       )}
 
       <Card title="Case history" icon="time-outline">
-        <View style={{ padding: 14, gap: 10 }}>
+        <View style={{ padding: 16, gap: 12 }}>
           {x.history.map((h, i) => (
             <View key={i} style={{ flexDirection: "row", gap: 10 }}>
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.accent, marginTop: 5 }} />

@@ -32,7 +32,7 @@ export default function MerchantPage() {
               <div className="text-[15px] font-semibold">{a.side === "sell" ? "Selling" : "Buying"} · {a.product}</div>
               <div className="text-[12.5px] text-[var(--muted)]">Limit {inr(a.minAmount)} – {inr(a.maxAmount)} · {a.payments.join(", ")}</div>
             </div>
-            <div className="text-[18px] font-bold">{inr(a.price)} <span className="text-[12.5px] font-normal text-[var(--muted)]">/ unit</span></div>
+            <div className="text-lg font-semibold">{inr(a.price)} <span className="text-[12.5px] font-normal text-[var(--muted)]">/ unit</span></div>
             <Link href={`/p2p/trade/${a.id}`} className="glass-pill flex min-h-10 items-center rounded-full px-5 text-[14px] font-semibold transition hover:brightness-110">{a.side === "sell" ? "Buy" : "Sell"}</Link>
           </Card>
         ))}

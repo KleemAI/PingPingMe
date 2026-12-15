@@ -41,7 +41,7 @@ function Page() {
       <div className={`${selected ? "hidden xl:block" : ""} min-w-0 flex-1 overflow-y-auto pb-10`}>
         <PageHeader title="Resellers" subtitle="Your partner network — directory, verification, availability and workload." actions={isAdmin && <Button onClick={() => setEdit("new")}><Plus size={16} /> Add reseller</Button>} />
         <div className="flex flex-wrap items-center gap-2 px-4 pb-3 md:px-6">
-          <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2">
+          <label className="flex min-w-[220px] flex-1 items-center gap-2 min-h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2">
             <Search size={16} className="text-[var(--muted)]" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, contact, category, area…" className="w-full bg-transparent text-sm outline-none" />
           </label>
@@ -60,7 +60,7 @@ function Page() {
           <div className="grid gap-3 px-4 md:grid-cols-2 md:px-6 2xl:grid-cols-3">
             {list.map((r) => (
               <button key={r.id} onClick={() => router.replace(`/resellers?r=${r.id}`, { scroll: false })}
-                className={`glass rounded-[20px] p-4 text-left transition hover:-translate-y-0.5 ${selected?.id === r.id ? "!border-[var(--accent)]" : ""}`}>
+                className={`glass rounded-2xl p-4 text-left transition hover:border-[var(--accent-strong)] ${selected?.id === r.id ? "!border-[var(--accent)]" : ""}`}>
                 <div className="flex items-start gap-3">
                   <Avatar name={r.name} size={44} />
                   <div className="min-w-0 flex-1">
@@ -162,8 +162,8 @@ function Detail({ r, onClose, onEdit }: { r: Reseller; onClose: () => void; onEd
               const a = q.assignments.filter((x) => x.resellerId === r.id).at(-1)!;
               return (
                 <li key={q.id}><Link href={`/requests/${q.id}`} className="block px-4 py-2.5 hover:bg-[var(--hover)]">
-                  <div className="flex items-center gap-2 text-[13px]"><span className="font-mono text-[11.5px] text-[var(--muted)]">{q.ref}</span><span className="min-w-0 flex-1 truncate">{q.title}</span><StatusPill meta={REQ_STATUS[q.status]} /></div>
-                  <div className="text-[11.5px] text-[var(--muted)]">Assigned {dateTime(a.assignedAt)} · {q.resellerId === r.id ? (q.resellerResponse ?? "pending") : a.outcome ?? "—"}{a.reason ? ` · ${a.reason}` : ""}</div>
+                  <div className="flex items-center gap-2 text-[13px]"><span className="font-mono text-xs text-[var(--muted)]">{q.ref}</span><span className="min-w-0 flex-1 truncate">{q.title}</span><StatusPill meta={REQ_STATUS[q.status]} /></div>
+                  <div className="text-xs text-[var(--muted)]">Assigned {dateTime(a.assignedAt)} · {q.resellerId === r.id ? (q.resellerResponse ?? "pending") : a.outcome ?? "—"}{a.reason ? ` · ${a.reason}` : ""}</div>
                 </Link></li>
               );
             })}

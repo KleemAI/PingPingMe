@@ -4,10 +4,10 @@ import { router, useFocusEffect } from "expo-router";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import { useStore } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { firstLineOf, noteDraft } from "@/lib/noteDraft";
 import {
-  EXPORT_AS, fileDate, fileSize, KIND_COLOR, KIND_LABEL, makeSaver, OFFICE_TITLE_MAX, OPENABLE, officeCall, openableType, openFile, pdfFileId, settleSaves, UNTITLED,
+  EXPORT_AS, fileDate, fileSize, KIND_COLOR, KIND_LABEL, makeSaver, OFFICE_TITLE_MAX, OPENABLE, officeCall, openableType, openFile, settleSaves, UNTITLED,
   type OfficeDoc, type OfficeDocInfo, type OfficeKind,
 } from "@/lib/office";
 import { OPEN_LABEL, TEMPLATES, type Template } from "@/lib/officeTemplates";
@@ -153,16 +153,16 @@ export default function Office() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.screen }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 18, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={loading && !!files} onRefresh={load} tintColor={c.accent} />}>
         <View style={{ gap: 10 }}>
-          <T muted size={12} weight="600" style={{ letterSpacing: 0.6 }}>CREATE OR OPEN</T>
+          <T muted size={16} weight="600">Create or open</T>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
             {TILES.map((k) => (
               <Pressable key={k} onPress={() => create(k)} disabled={!!busy} accessibilityLabel={k === "pdf" ? "Open a PDF" : `New ${KIND_LABEL[k].toLowerCase()}`}
                 style={({ pressed }) => ({ width: "48%", flexGrow: 1, transform: [{ scale: pressed ? 0.97 : 1 }] })}>
-                <Card style={{ padding: 14, gap: 10 }}>
-                  <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: KIND_COLOR[k], alignItems: "center", justifyContent: "center", boxShadow: `0px 4px 12px ${KIND_COLOR[k]}55` }}>
+                <Card style={{ padding: 16, gap: 12 }}>
+                  <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: KIND_COLOR[k], alignItems: "center", justifyContent: "center" }}>
                     {busy === k ? <ActivityIndicator color="#fff" /> : <MaterialCommunityIcons name={KIND_ICON[k].tile} size={25} color="#fff" />}
                   </View>
                   <View>
@@ -176,14 +176,14 @@ export default function Office() {
         </View>
 
         <View style={{ gap: 10 }}>
-          <T muted size={12} weight="600" style={{ letterSpacing: 0.6 }}>MY FILES{files?.length ? ` · ${files.length}` : ""}</T>
+          <T muted size={16} weight="600">My files{files?.length ? ` · ${files.length}` : ""}</T>
           {files === null ? <ActivityIndicator color={c.accent} style={{ marginTop: 30 }} /> : files.length === 0 ? (
             <Card><Empty icon="folder-open-outline" title="No files yet" text="Tap a card above to make a new file, or to open a Word, Excel, PowerPoint or PDF file from your phone. Only you can see your files." /></Card>
           ) : (
             <Card>
               {files.map((f, n) => (
                 <Pressable key={f.id} onPress={() => open(f)}
-                  style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 14, paddingRight: 6, paddingVertical: 10, backgroundColor: pressed ? c.border : "transparent", borderTopWidth: n ? 1 : 0, borderColor: c.border })}>
+                  style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 16, paddingRight: 8, paddingVertical: 14, backgroundColor: pressed ? c.border : "transparent", borderTopWidth: n ? 1 : 0, borderColor: c.border })}>
                   <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: `${KIND_COLOR[f.kind]}22`, alignItems: "center", justifyContent: "center" }}>
                     <MaterialCommunityIcons name={KIND_ICON[f.kind].file} size={23} color={KIND_COLOR[f.kind]} />
                   </View>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { dateTime } from "@/lib/format";
@@ -38,7 +38,7 @@ function AppealCard({ o }: { o: P2POrder }) {
   };
   return (
     <Card>
-      <View style={{ padding: 14, gap: 8 }}>
+      <View style={{ padding: 16, gap: 12 }}>
         <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
           <T weight="700">{o.ref}</T>
           <Pill tone={STATUS[o.status].tone} label={STATUS[o.status].label} />
@@ -55,7 +55,7 @@ function AppealCard({ o }: { o: P2POrder }) {
           ))}
         </View>
         {mine ? (
-          <T muted size={13}>You're the {o.buyerId === s.meId ? "buyer" : "seller"} in this order, so another team member has to decide this appeal.</T>
+          <T muted size={13}>You’re the {o.buyerId === s.meId ? "buyer" : "seller"} in this order, so another team member has to decide this appeal.</T>
         ) : <>
           <Input label="Decision note (both sides see it)" multiline value={note} onChangeText={setNote} maxLength={1000} placeholder="e.g. Bank statement shows the payment arrived — goods released." />
           <View style={{ flexDirection: "row", gap: 8 }}>

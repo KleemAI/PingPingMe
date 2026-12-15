@@ -32,5 +32,6 @@ export class ChatPrefEntity {
   /** "Mark as unread": shows an unread dot until you open the chat again */
   @Column({ name: "marked_unread", default: false }) markedUnread: boolean;
   /** "Clear history" (personal chats and groups, only for you): messages up to this moment no longer show */
+  @Column({ name: "deleted_at", ...TS_NULL }) deletedAt: number | null;
   @Column({ name: "cleared_at", ...TS_NULL }) clearedAt: number | null;
 }

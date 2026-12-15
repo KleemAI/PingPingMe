@@ -12,7 +12,7 @@ export default function P2PLayout() {
   if (!token || !state) return <Redirect href="/login" />;
   return (
     <P2PProvider>
-      <Stack screenOptions={{ headerStyle: { backgroundColor: g.screen }, headerShadowVisible: false, headerTintColor: g.text, contentStyle: { backgroundColor: g.screen }, headerBackButtonDisplayMode: "minimal" }}>
+      <Stack screenOptions={{ headerStyle: { backgroundColor: g.card }, headerTitleStyle: { fontSize: 19, fontWeight: "600" }, headerShadowVisible: false, headerTintColor: g.text, contentStyle: { backgroundColor: g.screen }, headerBackButtonDisplayMode: "minimal" }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="trade/[id]" options={{ title: "Checkout" }} />
         <Stack.Screen name="order/[id]" options={{ title: "Order" }} />

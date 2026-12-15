@@ -32,7 +32,8 @@ export default function ClaimUsername() {
   const { state, token, api, refresh } = useStore();
   const me = state?.me;
   const initial = me?.username ?? "";
-  const [value, setValue] = useState(initial);
+  const [draft, setValue] = useState<string>();
+  const value = draft ?? initial;
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [busy, setBusy] = useState(false);
@@ -41,7 +42,6 @@ export default function ClaimUsername() {
   const known = useRef(""); // a suggestion they tapped: the server just said it's free
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
 
-  useEffect(() => { if (initial && !value) setValue(initial); }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const post = async (type: string, payload: Record<string, unknown>) => {
     try {
@@ -57,20 +57,17 @@ export default function ClaimUsername() {
   useEffect(() => {
     if (!editing) return;
     const u = value;
-    if (u === initial) return setStatus({ kind: "idle" });
-    if (u === known.current) return setStatus({ kind: "free" });
-    const problem = usernameProblem(u);
-    if (problem) return setStatus({ kind: "bad", error: problem, suggestions: [] });
-    setStatus({ kind: "checking" });
+    if (u === initial || u === known.current || usernameProblem(u)) return;
+    let active = true;
     const n = ++asked.current;
     const t = setTimeout(async () => {
       const r = await post("username.check", { username: u });
-      if (n !== asked.current) return;
+      if (!active || n !== asked.current) return;
       const check = r.result as UsernameCheck | undefined;
       if (!r.ok || !check) return setStatus({ kind: "bad", error: r.error ?? "Couldn't check that name", suggestions: [] });
       setStatus(check.available ? { kind: "free" } : { kind: "bad", error: check.error ?? `@${u} is taken`, suggestions: check.suggestions });
     }, DEBOUNCE_MS);
-    return () => clearTimeout(t);
+    return () => { active = false; clearTimeout(t); };
   }, [value, editing, initial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!token) return <Redirect href="/login" />;
@@ -105,18 +102,28 @@ export default function ClaimUsername() {
   return (
     <ScreenKeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: c.screen }}>
       <Glows />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ flexGrow: 1, width: "100%", maxWidth: 480, alignSelf: "center", justifyContent: "center", padding: 20, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }} keyboardShouldPersistTaps="handled">
+        <View style={g.dark ? { backgroundColor: g.card, backgroundImage: g.sheen, borderRadius: 24, borderWidth: 1, borderColor: g.border, boxShadow: g.cardShadow, padding: 16 } : undefined}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 24 }}>
+          <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: c.accent, boxShadow: g.pillGlow }}>
+            <Ionicons name="chatbubbles-outline" size={23} color="#fff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <T weight="700" size={18}>pingpingme</T>
+            <T muted size={14}>One last step</T>
+          </View>
+        </View>
         <View style={{ alignItems: "center", marginBottom: 22, gap: 6 }}>
-          <Text style={{ color: c.text, fontSize: 26, fontWeight: "800", textAlign: "center", letterSpacing: -0.3 }}>Claim your username{"\n"}to get started</Text>
+          <Text style={{ color: c.text, fontSize: 24, fontWeight: "600", textAlign: "center", letterSpacing: -0.3 }}>Claim your username{"\n"}to get started</Text>
           <T muted size={14} style={{ textAlign: "center" }}>Keep it or edit it — people can find you by it</T>
         </View>
 
-        <View style={{ backgroundColor: g.card, backgroundImage: g.sheen, borderRadius: 24, borderWidth: 1, borderColor: g.border, boxShadow: g.cardShadow, padding: 18, gap: 12 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-            <Avatar name={me?.name || value || "?"} size={58} />
-            <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ backgroundColor: g.card, borderRadius: 16, borderWidth: 1, borderColor: g.border, boxShadow: g.cardShadow, padding: 12, gap: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <Avatar name={me?.name || value || "?"} size={48} />
+            <View style={{ flex: 1, minWidth: 110, gap: 2 }}>
               <T muted size={13}>Your username</T>
-              {!editing && <T weight="700" size={19} numberOfLines={1}>{value}</T>}
+              {!editing && <T weight="700" size={16} numberOfLines={1}>{value}</T>}
             </View>
             {!editing ? (
               <Pressable onPress={() => { setEditing(true); setTimeout(() => input.current?.focus(), 50); }} hitSlop={6}
@@ -135,7 +142,10 @@ export default function ClaimUsername() {
             <View style={{ gap: 8 }}>
               <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: g.field, borderWidth: 1, borderColor: status.kind === "bad" ? c.danger : g.fieldBorder, borderRadius: 14, paddingHorizontal: 12 }}>
                 <T muted size={16}>@</T>
-                <TextInput ref={input} value={value} onChangeText={(v) => { setValue(tidyUsername(v)); setErr(""); }}
+                <TextInput ref={input} value={value} onChangeText={(v) => { const next = tidyUsername(v); const problem = usernameProblem(next);
+                  asked.current++;
+                  setStatus(next === initial ? { kind: "idle" } : next === known.current ? { kind: "free" } : problem ? { kind: "bad", error: problem, suggestions: [] } : { kind: "checking" });
+                  setValue(next); setErr(""); }}
                   autoCapitalize="none" autoCorrect={false} autoComplete="username" maxLength={USERNAME_MAX} returnKeyType="done" onSubmitEditing={claim}
                   placeholderTextColor={c.muted} style={{ flex: 1, color: c.text, fontSize: 16, paddingVertical: 12, paddingHorizontal: 6 }} />
                 {status.kind === "checking" && <ActivityIndicator size="small" color={c.muted} />}
@@ -159,6 +169,7 @@ export default function ClaimUsername() {
         {!!err && <Text style={{ color: c.danger, fontSize: 13.5, marginTop: 12 }}>{err}</Text>}
         <View style={{ marginTop: 18 }}>
           <Button title={busy ? "Saving…" : "Continue"} onPress={claim} disabled={!canGo} />
+        </View>
         </View>
       </ScrollView>
     </ScreenKeyboardAvoidingView>

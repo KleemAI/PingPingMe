@@ -61,7 +61,7 @@ const scheduledListeners = new Set<() => void>();
 export function onScheduledChange(fn: () => void) { scheduledListeners.add(fn); return () => { scheduledListeners.delete(fn); }; }
 
 /** Where each kind of account belongs. */
-const HOME: Record<AppState["scope"], string> = { team: "/", reseller: "/portal", customer: "/c/products" };
+const HOME: Record<AppState["scope"], string> = { team: "/inbox/customer", reseller: "/portal/people", customer: "/c/people" };
 
 export function StoreProvider({ children, expect }: { children: React.ReactNode; expect: AppState["scope"] | AppState["scope"][] }) {
   // a string key keeps the callbacks below stable even when an array literal is passed
@@ -112,7 +112,13 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     let socket: Socket | null = null;
     let live = false;
     if (REALTIME_URL) {
-      socket = io(realtimeOrigin(), { withCredentials: true, transports: ["websocket", "polling"] });
+      const local = process.env.NODE_ENV === "development" && REALTIME_URL === "https://127.0.0.1:4443";
+      socket = io(local ? window.location.origin : realtimeOrigin(), {
+        // The Next dev proxy forwards HTTP but does not reliably upgrade WebSockets.
+        // Socket.IO long polling still delivers incoming call events immediately.
+        withCredentials: true, transports: local ? ["polling"] : ["websocket", "polling"],
+        ...(local ? { path: "/dev-socket", addTrailingSlash: false } : {}),
+      });
       socket.on("ready", ({ version }: { version: number }) => {
         live = true;
         void peopleFeed.load(version);

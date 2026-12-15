@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   type TextInputProps, type ViewStyle, type StyleProp,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -37,11 +37,11 @@ export function Card({ children, title, action, style, icon }: { children: React
   const { c } = useTheme();
   const g = useGlass();
   return (
-    <View style={[{ backgroundColor: g.card, backgroundImage: g.sheen, borderRadius: 20, borderWidth: 1, borderColor: g.border, overflow: "hidden", boxShadow: g.cardShadow }, style]}>
+    <View style={[{ backgroundColor: g.card, backgroundImage: g.sheen, borderRadius: 16, borderWidth: 1, borderColor: c.border, overflow: "hidden" }, style]}>
       {title && (
-        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderColor: g.divider, gap: 8 }}>
-          {icon && <Ionicons name={icon} size={16} color={c.muted} />}
-          <T weight="600" size={14} style={{ flex: 1 }}>{title}</T>
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: g.divider, gap: 10 }}>
+          {icon && <Ionicons name={icon} size={19} color={c.accentStrong} />}
+          <T weight="600" size={16} style={{ flex: 1 }}>{title}</T>
           {action}
         </View>
       )}
@@ -62,7 +62,8 @@ export function Pill({ tone = "gray", label, icon }: { tone?: Tone; label: strin
 export const StatusPill = ({ meta }: { meta: { label: string; tone: Tone } }) => <Pill tone={meta.tone} label={meta.label} />;
 
 /** `square` = a community (rounded square, like WhatsApp), circles are people and groups. */
-export function Avatar({ name, size = 44, icon, square }: { name: string; size?: number; icon?: IconName; square?: boolean }) {
+export function Avatar({ photo, name, size = 44, icon, square }: { photo?: string; name: string; size?: number; icon?: IconName; square?: boolean }) {
+  if (photo) return <Image accessibilityLabel={name} source={{uri:photo}} style={{width:size,height:size,borderRadius:square ? size*0.25 : size/2}} />;
   return (
     <View style={{ width: size, height: size, borderRadius: square ? size * 0.28 : size / 2, backgroundColor: colorFor(name), alignItems: "center", justifyContent: "center" }}>
       {icon ? <Ionicons name={icon} size={size * 0.48} color="#fff" /> : <Text style={{ color: "#fff", fontWeight: "700", fontSize: size * 0.36 }}>{initials(name)}</Text>}
@@ -72,22 +73,22 @@ export function Avatar({ name, size = 44, icon, square }: { name: string; size?:
 
 export function Button({ title, onPress, variant = "primary", icon, disabled, small, color, style }: { title: string; onPress: () => unknown; variant?: "primary" | "outline" | "ghost" | "danger"; icon?: IconName; disabled?: boolean; small?: boolean; color?: string; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme();
-  const g = useGlass();
   const [busy, setBusy] = useState(false);
   const bg = variant === "primary" ? color ?? c.primary : variant === "danger" ? c.danger : "transparent";
-  const fg = variant === "primary" ? (color ? "#fff" : c.onPrimary) : variant === "danger" ? "#fff" : variant === "ghost" ? c.muted : c.text;
+  const fg = variant === "primary" ? (color ? "#fff" : c.onPrimary) : variant === "danger" ? "#fff" : variant === "ghost" ? c.muted : c.accentStrong;
   return (
     <Pressable
+      accessibilityRole="button" accessibilityState={{ disabled: !!disabled || busy, busy }}
       disabled={disabled || busy}
       onPress={async () => { setBusy(true); try { await onPress(); } catch {} finally { setBusy(false); } }}
       style={({ pressed }) => [{
-        flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: bg, borderRadius: small ? 12 : 14,
-        paddingHorizontal: small ? 14 : 18, height: small ? 36 : 48, opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
+        flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: small ? 10 : 12,
+        paddingHorizontal: small ? 12 : 16, minHeight: small ? 40 : 48, paddingVertical: 8, opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
         borderWidth: variant === "outline" ? 1 : 0, borderColor: c.borderStrong,
-        backgroundImage: variant === "outline" ? g.pill : undefined,
+        backgroundColor: variant === "outline" ? c.card : bg,
       }, style]}>
       {busy ? <ActivityIndicator size="small" color={fg} /> : icon && <Ionicons name={icon} size={small ? 15 : 17} color={fg} />}
-      <Text style={{ color: fg, fontWeight: "600", fontSize: small ? 13 : 15 }}>{title}</Text>
+      <Text style={{ color: fg, flexShrink: 1, textAlign: "center", fontWeight: "600", fontSize: small ? 13 : 15 }}>{title}</Text>
     </Pressable>
   );
 }
@@ -95,12 +96,15 @@ export function Button({ title, onPress, variant = "primary", icon, disabled, sm
 export function Input(props: TextInputProps & { label?: string; hint?: string }) {
   const { c } = useTheme();
   const { label, hint, style, ...rest } = props;
+  const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 5 }}>
-      {label && <T size={12.5} muted weight="500">{label}</T>}
-      <TextInput placeholderTextColor={c.muted} {...rest}
-        style={[{ borderWidth: 1, borderColor: c.borderStrong, backgroundColor: c.input, color: c.text, borderRadius: 14, paddingHorizontal: 14, paddingVertical: Platform.OS === "ios" ? 11 : 8, fontSize: 15, textAlignVertical: rest.multiline ? "top" : "center", minHeight: rest.multiline ? 80 : undefined }, style]} />
-      {hint && <T size={11.5} muted>{hint}</T>}
+      {label && <T size={13} weight="600">{label}</T>}
+      <TextInput accessibilityLabel={label ?? rest.placeholder} placeholderTextColor={c.muted} selectionColor={c.accentStrong} {...rest}
+        onFocus={event => { setFocused(true); rest.onFocus?.(event); }}
+        onBlur={event => { setFocused(false); rest.onBlur?.(event); }}
+        style={[{ borderWidth: 1, borderColor: focused ? c.accentStrong : c.borderStrong, backgroundColor: c.input, color: c.text, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, fontSize: 16, textAlignVertical: rest.multiline ? "top" : "center", minHeight: rest.multiline ? 96 : 46 }, style]} />
+      {hint && <T size={13} muted>{hint}</T>}
     </View>
   );
 }
@@ -112,7 +116,7 @@ export function Select<V extends string>({ label, value, options, onChange, disa
   const cur = options.find((o) => o.value === value);
   return (
     <View style={{ gap: 5, flex: 1 }}>
-      {label && <T size={12.5} muted weight="500">{label}</T>}
+      {label && <T size={13} weight="600">{label}</T>}
       <Pressable disabled={disabled} onPress={() => setOpen(true)} style={{ flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: c.borderStrong, backgroundColor: c.input, borderRadius: 14, paddingHorizontal: 14, height: 48, opacity: disabled ? 0.6 : 1 }}>
         <T style={{ flex: 1 }} numberOfLines={1}>{cur?.label ?? "Select…"}</T>
         <Ionicons name="chevron-down" size={16} color={c.muted} />
@@ -144,11 +148,11 @@ export function Sheet({ open, onClose, title, headerContent, footerContent, chil
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }}>
         <ModalSafeArea>
           <Pressable style={{ flex: 1 }} onPress={onClose} />
-          <View style={{ backgroundColor: c.card, backgroundImage: g.sheen, borderTopLeftRadius: 26, borderTopRightRadius: 26, borderWidth: 1, borderBottomWidth: 0, borderColor: g.border, maxHeight: "88%", paddingBottom: 10, boxShadow: "0px -10px 30px rgba(0,0,0,0.35)" }}>
+          <View style={{ backgroundColor: c.card, backgroundImage: g.sheen, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderBottomWidth: 0, borderColor: g.border, maxHeight: "88%", paddingBottom: 10, boxShadow: "0px -4px 16px rgba(0,0,0,0.12)" }}>
             <View style={{ alignItems: "center", paddingTop: 8 }}><View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: c.borderStrong }} /></View>
             <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingVertical: 10 }}>
               <T weight="700" size={17} style={{ flex: 1 }}>{title}</T>
-              <Pressable onPress={onClose} hitSlop={10}><Ionicons name="close" size={22} color={c.muted} /></Pressable>
+              <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={{ padding: 10 }}><Ionicons name="close" size={22} color={c.muted} /></Pressable>
             </View>
             {headerContent && <View style={{ paddingHorizontal: 18, paddingBottom: 10 }}>{headerContent}</View>}
             <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12, gap: 12 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
@@ -168,9 +172,9 @@ export function Chips<V extends string>({ items, value, onChange, compact = fals
       {items.map((it) => {
         const on = it.id === value;
         return (
-          <Pressable key={it.id} onPress={() => onChange(it.id)} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={compact ? { top: 4, bottom: 4 } : undefined} style={{ flexDirection: "row", gap: 5, alignItems: "center", backgroundColor: compact ? (on ? c.accentSoft : c.card) : (on ? g.chipOn : g.field), borderWidth: 1, borderColor: compact ? (on ? c.accent : c.border) : (on ? g.chipOn : g.fieldBorder), borderRadius: 999, paddingHorizontal: compact ? 11 : 16, paddingVertical: compact ? 6 : 7, boxShadow: on && !compact ? g.pillGlow : undefined }}>
+          <Pressable key={it.id} onPress={() => onChange(it.id)} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={compact ? { top: 4, bottom: 4 } : undefined} style={{ flexDirection: "row", gap: 5, alignItems: "center", backgroundColor: compact ? (on ? c.accentSoft : c.card) : (on ? g.chipOn : g.field), borderWidth: 1, borderColor: compact ? (on ? c.accent : c.border) : (on ? g.chipOn : g.fieldBorder), borderRadius: 12, minHeight: compact ? 36 : 40, paddingHorizontal: compact ? 11 : 14, paddingVertical: compact ? 6 : 7, boxShadow: on && !compact ? g.pillGlow : undefined }}>
             <Text style={{ color: on ? (compact ? c.accentStrong : g.chipOnText) : g.text, fontWeight: on ? "700" : "500", fontSize: compact ? 13 : 14 }}>{it.label}</Text>
-            {it.count !== undefined && <Text style={{ color: on ? (compact ? c.accentStrong : g.chipOnText) : g.muted, fontSize: 11.5, opacity: 0.75 }}>{it.count}</Text>}
+            {it.count !== undefined && <Text style={{ color: on ? (compact ? c.accentStrong : g.chipOnText) : g.muted, fontSize: 12, fontWeight: "600" }}>{it.count}</Text>}
           </Pressable>
         );
       })}
@@ -181,10 +185,10 @@ export function Chips<V extends string>({ items, value, onChange, compact = fals
 export function Row({ onPress, left, title, subtitle, right, children }: { onPress?: () => void; left?: React.ReactNode; title: string; subtitle?: string; right?: React.ReactNode; children?: React.ReactNode }) {
   const { c } = useTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 11, backgroundColor: pressed ? c.border : "transparent", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border })}>
+    <Pressable onPress={onPress} accessibilityRole={onPress ? "button" : undefined} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: pressed && onPress ? c.accentSoft : "transparent", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border })}>
       {left}
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <T weight="500" numberOfLines={1}>{title}</T>
+        <T weight="600" numberOfLines={2}>{title}</T>
         {subtitle ? <T muted size={13} numberOfLines={2}>{subtitle}</T> : null}
         {children}
       </View>
@@ -197,8 +201,8 @@ export function Empty({ icon, title, text }: { icon: IconName; title: string; te
   const { c } = useTheme();
   return (
     <View style={{ alignItems: "center", paddingVertical: 50, paddingHorizontal: 30, gap: 8 }}>
-      <Ionicons name={icon} size={42} color={c.muted} />
-      <T weight="600">{title}</T>
+      <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center", marginBottom: 8 }}><Ionicons name={icon} size={28} color={c.accentStrong} /></View>
+      <T size={17} weight="600" style={{ textAlign: "center" }}>{title}</T>
       {text && <T muted size={13.5} style={{ textAlign: "center" }}>{text}</T>}
     </View>
   );
@@ -211,7 +215,7 @@ export function SearchBar({ value, onChange, placeholder, autoFocus, autoCorrect
   const { c } = useTheme();
   const g = useGlass();
   return (
-    <View style={[{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: g.field, borderWidth: 1, borderColor: g.fieldBorder, borderRadius: 14, marginHorizontal: 16, marginTop: 10, paddingHorizontal: 14, minHeight: 46 }, style]}>
+    <View style={[{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: c.card2, borderWidth: 1, borderColor: c.border, borderRadius: 14, marginHorizontal: 16, marginTop: 10, paddingHorizontal: 14, minHeight: 46 }, style]}>
       <Ionicons name="search" size={19} color={g.muted} />
       <TextInput value={value} onChangeText={onChange} placeholder={placeholder} accessibilityLabel={placeholder} placeholderTextColor={c.muted} autoFocus={autoFocus} autoCorrect={autoCorrect} style={{ flex: 1, minWidth: 0, color: c.text, fontSize: 15 }} />
       {clearable && !!value && <Pressable onPress={() => onChange("")} accessibilityRole="button" accessibilityLabel="Clear search"

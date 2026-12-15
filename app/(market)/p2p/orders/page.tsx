@@ -25,9 +25,9 @@ export default function P2POrders() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-[24px] font-bold">My P2P orders</h1>
+      <h1 className="text-2xl font-semibold">My P2P orders</h1>
       <Tabs tabs={tabs} value={f} onChange={setF} />
-      <div className="glass overflow-hidden rounded-[20px]">
+      <div className="glass overflow-hidden rounded-2xl">
         {list.length === 0 && <Empty icon={ListOrdered} title="No orders here" text="Orders you place or receive on the P2P market show up here." />}
         {list.map((o) => {
           const role = myRole(o)!;
@@ -45,7 +45,7 @@ export default function P2POrders() {
                 <Pill tone={STATUS[o.status].tone}>{STATUS[o.status].label}</Pill>
                 {o.status === "pending_payment" && <span className="text-[12px] tabular-nums text-[var(--muted)]">{mmss(o.expiresAt - now)}</span>}
               </div>
-              {todo && <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11.5px] font-semibold text-white">{role === "buyer" ? "Pay now" : "Check & release"}</span>}
+              {todo && <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-xs font-semibold text-white">{role === "buyer" ? "Pay now" : "Check & release"}</span>}
             </Link>
           );
         })}

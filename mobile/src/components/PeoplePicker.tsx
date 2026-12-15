@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
-import { usePeopleSearch } from "@/lib/people";
+import { usePeopleSearch, usePersonalChats } from "@/lib/people";
 import { useTheme } from "@/lib/theme";
 import type { Person } from "@/lib/types";
 import { Avatar, SearchBar, T } from "./ui";
@@ -13,13 +13,19 @@ export function PeoplePicker({ picked, setPicked, exclude = [], max }: { picked:
   const { toast } = useStore();
   const [q, setQ] = useState("");
   const { found, searching } = usePeopleSearch(q);
+  const { chats, groups, blocked } = usePersonalChats();
+  const { state } = useStore();
+  const known = [...(chats ?? []).map(chat => chat.with), ...groups.flatMap(group => group.members)];
+  const recent = Array.from(new Map(known.map(p => [p.id, p])).values())
+    .filter(p => p.id !== state?.me.id && !blocked.some(b => b.id === p.id));
+  const candidates = q.trim() ? found ?? [] : recent;
 
   const toggle = (p: Person) => {
     if (picked.some((x) => x.id === p.id)) return setPicked(picked.filter((x) => x.id !== p.id));
     if (max && picked.length >= max) return toast(`Add up to ${max.toLocaleString("en-US")} people at a time`, "error"); // the server's cap per request
     setPicked([...picked, p]);
   };
-  const list = (found ?? []).filter((p) => p.role !== "reseller" && !exclude.includes(p.id));
+  const list = candidates.filter((p) => p.role !== "reseller" && !exclude.includes(p.id));
   return (
     <View style={{ flex: 1 }}>
       {picked.length > 0 && (
@@ -34,7 +40,7 @@ export function PeoplePicker({ picked, setPicked, exclude = [], max }: { picked:
           ))}
         </ScrollView>
       )}
-      <SearchBar value={q} onChange={setQ} placeholder="Search username" autoFocus />
+      <SearchBar value={q} onChange={setQ} placeholder="Search name or @username" autoFocus />
       {searching && <ActivityIndicator style={{ marginTop: 14 }} color={c.accent} />}
       <ScrollView keyboardShouldPersistTaps="handled" style={{ marginTop: 6 }}>
         {list.map((p) => {
@@ -47,7 +53,7 @@ export function PeoplePicker({ picked, setPicked, exclude = [], max }: { picked:
             </Pressable>
           );
         })}
-        {!q.trim() && <T muted size={13} style={{ padding: 16, textAlign: "center" }}>Enter a username to find people.</T>}
+        {!q.trim() && !list.length && <T muted size={13} style={{ padding: 16, textAlign: "center" }}>Enter a username to find people.</T>}
         {!!q.trim() && found && !list.length && !searching && <T muted size={13} style={{ padding: 16, textAlign: "center" }}>Nobody found.</T>}
       </ScrollView>
     </View>

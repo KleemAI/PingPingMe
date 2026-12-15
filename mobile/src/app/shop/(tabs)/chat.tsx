@@ -6,9 +6,8 @@ import { PeopleList } from "@/components/PeopleList";
 
 /** Chats tab (like WhatsApp): search people, our team's chat pinned on top, then your personal chats. */
 export default function CustomerChats() {
-  const { cs } = useCustomer();
+  const { cs, now } = useCustomer();
   const { seen } = useTeamChatSeen();
-  const now = Date.now();
   const visible = cs.messages.filter((m) => !m.expiresAt || m.expiresAt > now || m.disappeared);
   const last = visible.at(-1);
   const unread = visible.filter((m) => m.direction === "out" && m.createdAt > seen).length;

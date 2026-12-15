@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Image, Modal, Pressable, ScrollView, StatusBar, TextInput, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
@@ -56,8 +56,12 @@ export function SlidesEditor({ deck, onChange, imageUrl, pickPhoto, busyPhoto, j
 }) {
   const { c } = useTheme();
   const { width } = useWindowDimensions();
-  const [at, setAt] = useState(0);
-  useEffect(() => { if (jump) setAt(jump.slide); }, [jump]);
+  const [at, setAt] = useState(jump?.slide ?? 0);
+  const [lastJump, setLastJump] = useState(jump?.n);
+  if (lastJump !== jump?.n) {
+    setLastJump(jump?.n);
+    if (jump) setAt(jump.slide);
+  }
   const i = Math.min(at, deck.slides.length - 1);
   const s = deck.slides[i];
   const set = (patch: Partial<Slide>) => onChange({ ...deck, slides: deck.slides.map((x, n) => (n === i ? { ...x, ...patch } : x)) });
@@ -83,17 +87,6 @@ export function SlidesEditor({ deck, onChange, imageUrl, pickPhoto, busyPhoto, j
   const move = (to: number) => { if (to < 0 || to >= deck.slides.length) return; onChange(moveSlide(deck, i, to)); setAt(to); };
 
   const field = { borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, color: c.text, backgroundColor: c.card, fontSize: 15 };
-  const Tool = ({ icon, label, onPress, disabled, danger }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) => (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityLabel={label} style={({ pressed }) => ({ alignItems: "center", gap: 2, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 10, opacity: disabled ? 0.35 : 1, backgroundColor: pressed ? c.border : "transparent" })}>
-      <Ionicons name={icon} size={20} color={danger ? "#e11d48" : c.text} />
-      <T size={11} muted>{label}</T>
-    </Pressable>
-  );
-  const LayoutChip = ({ l, label }: { l: SlideLayout; label: string }) => (
-    <Pressable onPress={() => set({ layout: l })} style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: s.layout === l ? c.accent : c.border, backgroundColor: s.layout === l ? c.accentSoft : "transparent" }}>
-      <T size={13} weight={s.layout === l ? "700" : "500"} color={s.layout === l ? c.accentStrong : c.text}>{label}</T>
-    </Pressable>
-  );
 
   return (
     <View style={{ flex: 1 }}>
@@ -110,8 +103,8 @@ export function SlidesEditor({ deck, onChange, imageUrl, pickPhoto, busyPhoto, j
           <Tool icon="trash-outline" label="Delete" onPress={remove} danger />
         </View>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <LayoutChip l="title" label="Title slide" />
-          <LayoutChip l="content" label="Title & points" />
+          <LayoutChip selected={s.layout === "title"} onSelect={() => set({ layout: "title" })} l="title" label="Title slide" />
+          <LayoutChip selected={s.layout === "content"} onSelect={() => set({ layout: "content" })} l="content" label="Title & points" />
         </View>
         <TextInput value={s.title} onChangeText={(t) => set({ title: t })} placeholder="Title" placeholderTextColor={c.muted} maxLength={SLIDE_TITLE_MAX} style={[field, { fontSize: 17, fontWeight: "600" }]} />
         <TextInput value={s.body} onChangeText={(t) => set({ body: t })} multiline placeholder={s.layout === "title" ? "Subtitle (optional)" : "One point per line"} placeholderTextColor={c.muted} maxLength={SLIDE_BODY_MAX}
@@ -174,3 +167,21 @@ export function SlidesPlayer({ deck, open, onClose, imageUrl }: { deck: Deck; op
     </Modal>
   );
 }
+
+const Tool = ({ icon, label, onPress, disabled, danger }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) => {
+  const { c } = useTheme();
+  return (
+  <Pressable onPress={onPress} disabled={disabled} accessibilityLabel={label} style={({ pressed }) => ({ alignItems: "center", gap: 2, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 10, opacity: disabled ? 0.35 : 1, backgroundColor: pressed ? c.border : "transparent" })}>
+    <Ionicons name={icon} size={20} color={danger ? "#e11d48" : c.text} />
+    <T size={11} muted>{label}</T>
+  </Pressable>
+  );
+};
+const LayoutChip = ({ l, label, selected, onSelect }: { selected: boolean; onSelect: () => void; l: SlideLayout; label: string }) => {
+  const { c } = useTheme();
+  return (
+  <Pressable onPress={onSelect} style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: selected ? c.accent : c.border, backgroundColor: selected ? c.accentSoft : "transparent" }}>
+    <T size={13} weight={selected ? "700" : "500"} color={selected ? c.accentStrong : c.text}>{label}</T>
+  </Pressable>
+  );
+};

@@ -53,25 +53,6 @@ export default function Checkout() {
     } finally { setBusy(false); }
   };
 
-  const Step = ({ n: k, label, on }: { n: number; label: string; on?: boolean }) => (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: on ? g.chipOn : "transparent", borderWidth: on ? 0 : 1.5, borderColor: g.muted }}>
-        <Text style={{ fontSize: 14, fontWeight: "700", color: on ? g.chipOnText : g.muted }}>{k}</Text>
-      </View>
-      <Text style={{ fontSize: 15, fontWeight: on ? "700" : "500", color: on ? g.text : g.muted }}>{label}</Text>
-    </View>
-  );
-  const Row = ({ icon, title, sub, onPress, right }: { icon: keyof typeof Ionicons.glyphMap; title: string; sub?: string; onPress?: () => void; right?: React.ReactNode }) => (
-    <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 15, borderTopWidth: 1, borderColor: g.divider, opacity: pressed ? 0.7 : 1 })}>
-      <Ionicons name={icon} size={24} color={g.text} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: g.text, fontSize: 16.5, fontWeight: "600" }}>{title}</Text>
-        {!!sub && <Text style={{ color: g.muted, fontSize: 14 }}>{sub}</Text>}
-      </View>
-      {right ?? (onPress ? <Ionicons name="chevron-forward" size={20} color={g.muted} /> : null)}
-    </Pressable>
-  );
-  const Line = () => <View style={{ flex: 1, height: 1, backgroundColor: g.fieldBorder }} />;
   const box = { width: 48, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: g.field, borderWidth: 1, borderColor: g.border } as const;
   const speed = deliveryText(m);
 
@@ -225,3 +206,29 @@ export default function Checkout() {
     </GlassScreen>
   );
 }
+
+const Step = ({ n: k, label, on }: { n: number; label: string; on?: boolean }) => {
+  const g = useGlass();
+  return (
+  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+    <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: on ? g.chipOn : "transparent", borderWidth: on ? 0 : 1.5, borderColor: g.muted }}>
+      <Text style={{ fontSize: 14, fontWeight: "700", color: on ? g.chipOnText : g.muted }}>{k}</Text>
+    </View>
+    <Text style={{ fontSize: 15, fontWeight: on ? "700" : "500", color: on ? g.text : g.muted }}>{label}</Text>
+  </View>
+  );
+};
+const Row = ({ icon, title, sub, onPress, right }: { icon: keyof typeof Ionicons.glyphMap; title: string; sub?: string; onPress?: () => void; right?: React.ReactNode }) => {
+  const g = useGlass();
+  return (
+  <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 15, borderTopWidth: 1, borderColor: g.divider, opacity: pressed ? 0.7 : 1 })}>
+    <Ionicons name={icon} size={24} color={g.text} />
+    <View style={{ flex: 1, gap: 2 }}>
+      <Text style={{ color: g.text, fontSize: 16.5, fontWeight: "600" }}>{title}</Text>
+      {!!sub && <Text style={{ color: g.muted, fontSize: 14 }}>{sub}</Text>}
+    </View>
+    {right ?? (onPress ? <Ionicons name="chevron-forward" size={20} color={g.muted} /> : null)}
+  </Pressable>
+  );
+};
+const Line = () => { const g = useGlass(); return <View style={{ flex: 1, height: 1, backgroundColor: g.fieldBorder }} />; };

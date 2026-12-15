@@ -41,7 +41,7 @@ function Page() {
   return (
     <div className="flex h-full min-h-0">
       <div className={`${sel ? "hidden xl:block" : ""} min-w-0 flex-1 overflow-y-auto pb-10`}>
-        <PageHeader title="Orders & quotes" subtitle="Items, prices, delivery, reseller and customer approval for every order."
+        <PageHeader title="Orders & quotes" subtitle="Track approvals, order totals and delivery."
           actions={<a href="/api/export/orders"><Button variant="outline"><Download size={15} /> Export CSV</Button></a>} />
         <div className="space-y-3 px-4 pb-4 md:px-6">
           <div className="flex gap-2">
@@ -49,7 +49,7 @@ function Page() {
           </div>
           {view === "orders" && (
             <>
-              <label className="flex max-w-md items-center gap-2 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2">
+              <label className="flex max-w-md items-center gap-2 min-h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--input)] px-3 py-2">
                 <Search size={16} className="text-[var(--muted)]" />
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search order, customer, reseller, item…" className="w-full bg-transparent text-sm outline-none" />
               </label>
@@ -59,23 +59,23 @@ function Page() {
         </div>
         <div className="px-4 md:px-6">
           {view === "orders" ? (list.length === 0 ? <Empty icon={Package} title="No orders" text="Orders are created when a quote is sent and confirmed when the customer approves." /> : (
-            <div className="glass overflow-hidden rounded-[20px]">
+            <div className="record-list glass overflow-hidden rounded-2xl">
               <div className="scroll-thin overflow-x-auto">
-                <table className="w-full min-w-[820px] text-[13.5px]">
+                <table className="w-full min-w-[820px] text-sm">
                   <thead className="bg-[var(--hover)] text-left text-[12px] text-[var(--muted)]">
                     <tr>{["Order", "Customer", "Items", "Reseller", "Total", "Delivery", "Status", "Created"].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}</tr>
                   </thead>
                   <tbody>
                     {list.map((o) => (
                       <tr key={o.id} onClick={() => router.replace(`/orders?o=${o.id}`, { scroll: false })} className={`cursor-pointer border-t border-[var(--border)] hover:bg-[var(--hover)] ${sel?.id === o.id ? "bg-[var(--active)]" : ""}`}>
-                        <td className="px-4 py-3 font-mono text-[12.5px]">{o.ref}<span className="block font-sans text-[11.5px] text-[var(--muted)]">{db.requests.find((r) => r.id === o.requestId)?.ref}</span></td>
-                        <td className="px-4">{db.contacts.find((c) => c.id === o.contactId)?.name}</td>
-                        <td className="max-w-[220px] truncate px-4">{o.items.map((i) => `${i.name} ×${i.qty}`).join(", ")}</td>
-                        <td className="px-4">{db.resellers.find((r) => r.id === o.resellerId)?.name}</td>
-                        <td className="px-4 font-medium">{rupees(o.total)}</td>
-                        <td className="px-4 text-[var(--muted)]">{o.deliveryEstimate}</td>
-                        <td className="px-4"><StatusPill meta={ORDER_STATUS[o.status]} /></td>
-                        <td className="px-4 text-[var(--muted)]">{listTime(o.createdAt)}</td>
+                        <td data-label="Order" className="px-4 py-3 font-mono text-[12.5px]"><button type="button" aria-label={`View order ${o.ref}`} className="font-semibold hover:underline">{o.ref}</button><span className="block font-sans text-xs text-[var(--muted)]">{db.requests.find((r) => r.id === o.requestId)?.ref}</span></td>
+                        <td data-label="Customer" className="px-4">{db.contacts.find((c) => c.id === o.contactId)?.name}</td>
+                        <td data-label="Items" className="max-w-[220px] truncate px-4">{o.items.map((i) => `${i.name} ×${i.qty}`).join(", ")}</td>
+                        <td data-label="Reseller" className="px-4">{db.resellers.find((r) => r.id === o.resellerId)?.name}</td>
+                        <td data-label="Total" className="px-4 font-medium">{rupees(o.total)}</td>
+                        <td data-label="Delivery" className="px-4 text-[var(--muted)]">{o.deliveryEstimate}</td>
+                        <td data-label="Status" className="px-4"><StatusPill meta={ORDER_STATUS[o.status]} /></td>
+                        <td data-label="Created" className="px-4 text-[var(--muted)]">{listTime(o.createdAt)}</td>
                       </tr>
                     ))}
                   </tbody>

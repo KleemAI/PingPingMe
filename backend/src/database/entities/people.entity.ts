@@ -62,6 +62,7 @@ export class PersonalMessageEntity {
  */
 @Entity("group_chats")
 export class GroupChatEntity {
+  @Column({ type: "text", nullable: true }) photo: string | null;
   @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
   @Column({ type: "varchar", length: 80 }) name: string;
   @Column({ name: "created_by", type: "varchar", length: 40 }) createdBy: string;
@@ -72,6 +73,7 @@ export class GroupChatEntity {
   @Index() @Column({ name: "community_id", type: "varchar", length: 40, nullable: true }) communityId: string | null;
   /** a community's announcement group: everyone in the community, only community admins post */
   @Column({ default: false }) announcement: boolean;
+  @Column({ name: "admins_only", default: false }) adminsOnly: boolean;
   /**
    * Members, kept up to date by every insert / delete of group_members (raw SQL; `update: false` so a `save()` of a
    * stale entity never overwrites it). Spares a count(*) over up to 200,000 rows per GET /people. NULL = not counted yet.

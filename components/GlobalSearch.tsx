@@ -96,7 +96,7 @@ export function SearchResults({ hits, searching, onOpen, empty, error }: { hits:
           <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate text-[14.5px]">{h.title}</span>
-              {h.at ? <span className="shrink-0 text-[11.5px] text-[var(--muted)]">{listTime(h.at)}</span> : null}
+              {h.at ? <span className="shrink-0 text-xs text-[var(--muted)]">{listTime(h.at)}</span> : null}
             </div>
             <div className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)]">
               <span className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--hover)] px-1.5 py-px text-[10.5px]"><B.icon size={10} /> {B.label}</span>

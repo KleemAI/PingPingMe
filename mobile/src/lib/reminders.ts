@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { AndroidImportance, AndroidNotificationVisibility, AndroidNotificationPriority } from "expo-notifications";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { Platform, Vibration } from "react-native";
 import { router } from "expo-router";
 import * as Notifications from "expo-notifications";
@@ -46,7 +47,8 @@ function setHandler() {
     handleNotification: async (n) => {
       const d = n.request.content.data ?? {};
       // an incoming call while the app is open: the full-screen incoming call rings instead
-      if (d.type === "call") return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
+      // Chat updates are already shown by MessageAlerts while the app is active.
+      if (d.type === "call" || ["pm","group","conv","support"].includes(String(d.type))) return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
       const ours = typeof d.planId === "string" || !!d.voiceTest || !!d.snoozeOf;
       // a spoken one: the app plays the saved clip itself (received listener); it still goes in the notification list,
       // but silently (no sound + no vibration → expo posts it with setSilent), so the title isn't played twice
@@ -104,8 +106,8 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
   if (!(await notificationsAllowed())) return 0;
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(CHANNEL, {
-      name: "Tasks & reminders", description: "Your tasks and reminders from our team, at their time", importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250], lightColor: "#2f7fe0", lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      name: "Tasks & reminders", description: "Your tasks and reminders from our team, at their time", importance: AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 250, 250], lightColor: "#2f7fe0", lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
     });
   }
   const now = Date.now();
@@ -167,14 +169,14 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
     await Notifications.scheduleNotificationAsync({
       identifier: p.id,
       content: {
-        title: p.title, subtitle: "Business Messaging", body: p.body, sound: p.voice?.sound ?? true,
+        title: p.title, subtitle: "pingpingme", body: p.body, sound: p.voice?.sound ?? true,
         data: {
           planId: p.id, key: p.key, kind: p.kind, title: p.title, message: p.body, channelId: p.voice?.channelId ?? CHANNEL,
           ...(p.kind === "task" ? { taskId: p.taskId, taskTitle: p.speak } : {}),
           ...(p.voice ? { voiceUri: p.voice.file, ringtoneOnly: p.ringtoneOnly } : {}), ...(p.voice?.sound ? { iosSound: p.voice.sound } : {}),
         },
         categoryIdentifier: REMINDER_CATEGORY,
-        priority: Notifications.AndroidNotificationPriority.HIGH, color: "#2f7fe0",
+        priority: AndroidNotificationPriority.HIGH, color: "#2f7fe0",
       },
       // alarmClock: Android rings it exactly on time even when the app is closed (phones may delay ordinary ones a lot)
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(p.at), channelId: p.voice?.channelId ?? CHANNEL, delivery: "alarmClock" },
@@ -196,7 +198,7 @@ export function useReminderNotifications(broadcasts: Broadcast[] | undefined, si
   useEffect(() => onTodoRingtone(setRingtone), []);
   useEffect(() => onTaskReminderSettings(() => setTaskSoundRevision((previous) => previous + 1)), []);
   const authRef = useRef(auth);
-  authRef.current = auth;
+  useLayoutEffect(() => { authRef.current = auth; });
   const sig = signedIn
     ? [(broadcasts ?? []).map((b) => `${b.id}:${b.dueAt}:${b.title}:${b.message ?? ""}`).join("|"),
       (tasks ?? []).map((t) => `${t.id}:${t.status}:${t.done}:${t.dueDate}:${t.dueTime}:${t.repeat}:${t.repeatEvery}:${t.repeatUnit}:${t.title}:${t.note ?? ""}`).join("|"),

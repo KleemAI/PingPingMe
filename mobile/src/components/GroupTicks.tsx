@@ -10,7 +10,7 @@ export const freeGroups = (groups: GroupChat[]) => groups.filter((g) => g.admin 
 
 export function GroupTicks({ groups, picked, setPicked }: { groups: GroupChat[]; picked: string[]; setPicked: (ids: string[]) => void }) {
   const { c } = useTheme();
-  if (!groups.length) return <T muted size={13}>No groups to add — you can add groups you're an admin of that aren't in a community.</T>;
+  if (!groups.length) return <T muted size={13}>No groups to add — you can add groups you’re an admin of that aren’t in a community.</T>;
   return (
     <Card style={{ padding: 0 }}>
       {groups.map((g, i) => {

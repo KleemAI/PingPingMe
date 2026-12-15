@@ -1,3 +1,4 @@
+import { usbConnectOptions } from "@/shared/localCalls";
 import { useEffect, useState } from "react";
 import { PermissionsAndroid, Platform, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -31,6 +32,7 @@ export function CallTestRoom() {
         const want = [PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, ...(withVideo ? [PermissionsAndroid.PERMISSIONS.CAMERA] : [])];
         const got = await PermissionsAndroid.requestMultiple(want);
         if (got[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] !== "granted") return setErr("Allow the microphone to test calls.");
+        if (withVideo && got[PermissionsAndroid.PERMISSIONS.CAMERA] !== "granted") return setErr("Allow the camera to test video, or choose the voice test.");
       }
       const r = await fetch(`${server.replace(/\/$/, "")}/api/v1/calls/test-token`, {
         method: "POST", headers: { "content-type": "application/json", Authorization: `Bearer ${token}` }, body: "{}",
@@ -50,15 +52,15 @@ export function CallTestRoom() {
     setJoin(null);
     AudioSession.stopAudioSession().catch(() => {});
   };
-  useEffect(() => () => { AudioSession.stopAudioSession().catch(() => {}); }, []);
+  useEffect(() => () => { AudioSession.stopAudioSession().catch(() => {}); }, [AudioSession]);
 
   if (!join) {
     return (
       <ScrollPad>
         <Card title="Call test (P0)" icon="call-outline">
           <View style={{ padding: 14, gap: 10 }}>
-            <T size={13.5}>Open this screen on two phones (same Wi-Fi as the computer), signed in as different people, and tap the same button on both.</T>
-            <T muted size={12.5}>Needs livekit\start-livekit.bat running on the computer.</T>
+            <T size={13.5}>Sign in as different people on two phones and join the same voice or video test.</T>
+            <T muted size={12.5}>USB development uses the local backend and LiveKit. Keep the USB cable connected.</T>
             {!!err && <T size={13.5} color={c.danger}>{err}</T>}
             <Button icon="videocam" title="Join video test" onPress={() => start(true)} />
             <Button icon="call" title="Join voice test" variant="outline" onPress={() => start(false)} />
@@ -69,7 +71,7 @@ export function CallTestRoom() {
   }
 
   return (
-    <LiveKitRoom serverUrl={join.url} token={join.token} connect audio={MIC} video={video}
+    <LiveKitRoom serverUrl={join.url} connectOptions={usbConnectOptions(join.url, __DEV__)} token={join.token} connect audio={MIC} video={video}
       options={{ adaptiveStream: true, dynacast: true }}
       onError={(e) => setErr(e.message)} onDisconnected={leave}>
       <InCall onLeave={leave} err={err} url={join.url} loud={video} />

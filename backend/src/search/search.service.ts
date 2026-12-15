@@ -1,3 +1,4 @@
+import { restrictedIds } from "../contacts/visibility";
 import { Injectable } from "@nestjs/common";
 import { In } from "typeorm";
 import type { User } from "../common/contract";
@@ -62,7 +63,7 @@ export class SearchService {
       const known = new Set(hits.filter((h) => h.type === "personal").map((h) => h.target.userId));
       for (const p of (await this.people.search(user, q)).people) {
         if (known.has(p.id)) continue;
-        hits.push({ type: "person", id: p.id, title: p.name, subtitle: `${p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, score: chatUsernameScore(username, p.username), target: { kind: "person", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" } });
+        hits.push({ type: "person", id: p.id, title: p.name, subtitle: `${p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, score: Math.max(chatUsernameScore(username, p.username), fuzzyScore(q, p.name)), target: { kind: "person", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" } });
       }
     }
     // On an explicit @handle lookup, open the person's chat before related orders or inbox threads.
@@ -88,7 +89,8 @@ export class SearchService {
                 WHERE active AND contact_id IS NOT NULL AND strpos(username_key, $1) > 0`, [usernameQuery])
           : [],
       ]);
-      const ct = new Map(contacts.map((c) => [c.id, c]));
+      const restricted = await restrictedIds(em, user.id);
+      const ct = new Map(contacts.filter(c => !restricted.has(c.id)).map((c) => [c.id, c]));
       const co = new Map(companies.map((c) => [c.id, c]));
       const usernames = new Map<string, string>();
       for (const match of matches) {
@@ -102,7 +104,8 @@ export class SearchService {
         if (!contact) continue;
         const company = contact.companyId ? co.get(contact.companyId) : undefined;
         const username = usernames.get(contact.id);
-        const score = Math.max(fuzzyScore(q, company?.name), chatUsernameScore(usernameQuery, username));
+        const number = /^[+()\d .-]+$/.test(q) ? q.replace(/\D/g, "") : "";
+        const score = Math.max(number.length >= 3 && contact.phone.replace(/\D/g, "").includes(number) ? 1 : 0, fuzzyScore(q, contact.name), fuzzyScore(q, company?.name), chatUsernameScore(usernameQuery, username));
         if (score >= MIN_SCORE) hits.push(this.convHit(c, contact, company?.name, score, username));
       }
       // message text in the inboxes (never the reseller threads)
@@ -111,6 +114,7 @@ export class SearchService {
           WHERE conversation_id IS NOT NULL AND audience IN ('customer','internal') AND NOT hidden_from_team AND lower(text) LIKE $1
             AND (expires_at IS NULL OR expires_at > now()) AND deleted_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.user_id = $2 AND h.message_id = messages.id)
+            AND NOT EXISTS (SELECT 1 FROM chat_prefs cp WHERE cp.user_id = $2 AND cp.kind = 'conv' AND cp.chat_id = messages.conversation_id AND cp.cleared_at >= messages.created_at)
           ORDER BY created_at DESC LIMIT 20`, [like(q), user.id]);
       for (const r of rows) {
         const c = convs.find((x) => x.id === r.conversation_id);
@@ -157,13 +161,14 @@ export class SearchService {
     const hits: SearchHit[] = [];
     for (const c of chats) {
       const peer = people.get(other(c));
-      const score = chatUsernameScore(usernameQuery, peer?.username);
+      const score = Math.max(fuzzyScore(q, peer?.name), chatUsernameScore(usernameQuery, peer?.username));
       if (peer?.username && score >= MIN_SCORE) hits.push({ type: "personal", id: c.id, title: peer.name, subtitle: `@${peer.username}`, at: c.lastMessageAt, score, target: { kind: "pm", chatId: c.id, userId: other(c) } });
     }
     const rows: { id: string; chat_id: string; text: string; created_at: Date }[] = await this.em.query(
       `SELECT id, chat_id, text, created_at FROM personal_messages WHERE chat_id = ANY($1) AND NOT view_once AND lower(text) LIKE $2
           AND (expires_at IS NULL OR expires_at > now()) AND NOT (hidden_for_recipient AND author_id <> $3) AND deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.user_id = $3 AND h.message_id = personal_messages.id)
+          AND NOT EXISTS (SELECT 1 FROM chat_prefs cp WHERE cp.user_id = $3 AND cp.kind = 'pm' AND cp.chat_id = personal_messages.chat_id AND cp.cleared_at >= personal_messages.created_at)
         ORDER BY created_at DESC LIMIT 20`, [chats.map((c) => c.id), like(q), user.id]);
     for (const r of rows) {
       const c = chats.find((x) => x.id === r.chat_id)!;
@@ -188,6 +193,7 @@ export class SearchService {
       `SELECT id, group_id, text, created_at FROM group_messages WHERE group_id = ANY($1) AND NOT view_once AND NOT system AND lower(text) LIKE $2
           AND (expires_at IS NULL OR expires_at > now()) AND deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.user_id = $3 AND h.message_id = group_messages.id)
+          AND NOT EXISTS (SELECT 1 FROM chat_prefs cp WHERE cp.user_id = $3 AND cp.kind = 'group' AND cp.chat_id = group_messages.group_id AND cp.cleared_at >= group_messages.created_at)
         ORDER BY created_at DESC LIMIT 40`, [[...joined.keys()], like(q), user.id]);
     for (const r of rows) {
       const at = new Date(r.created_at).getTime();

@@ -8,14 +8,14 @@ import { StorageCard } from "@/components/StorageCard";
 import { confirm } from "@/components/Confirm";
 
 export default function Account() {
-  const { rs, act, logout, server } = useReseller();
+  const { rs, now, act, logout, server } = useReseller();
   const r = rs.reseller;
   return (
     <ScrollPad>
       <Card>
-        <View style={{ alignItems: "center", padding: 18, gap: 6 }}>
-          <Avatar name={r.name} size={70} />
-          <T size={19} weight="700">{r.name}</T>
+        <View style={{ alignItems: "center", padding: 24, gap: 8 }}>
+          <Avatar name={r.name} size={76} />
+          <T size={21} weight="600">{r.name}</T>
           <T muted>{rs.me.name} · {rs.me.email}</T>
           <View style={{ flexDirection: "row", gap: 6 }}><Pill tone="green" label={r.status} /><Pill tone="teal" label={r.verification.replace("_", " ")} /></View>
         </View>
@@ -33,7 +33,7 @@ export default function Account() {
       <Card title="Reminders" icon="alarm-outline">
         <Row title="My To-Do" subtitle="Your own tasks, with date, time and repeat" onPress={() => router.push("/todo")} />
         {Platform.OS !== "web" && <Row title="Call test (P0)" subtitle="Voice and video between two phones (LiveKit)" onPress={() => router.push("/call-test")} />}
-        <Row title="Reminders from our team" subtitle={`${(rs.broadcasts ?? []).filter((b) => b.dueAt > Date.now()).length} upcoming`} onPress={() => router.push("/reminders")} />
+        <Row title="Reminders from our team" subtitle={`${(rs.broadcasts ?? []).filter((b) => b.dueAt > now).length} upcoming`} onPress={() => router.push("/reminders")} />
       </Card>
       <Card title="Catalogue" icon="bag-handle-outline">
         <Row title="My products" subtitle={`${rs.products.filter((p) => p.status === "approved").length} live · ${rs.products.filter((p) => p.status === "pending").length} waiting for review`} onPress={() => router.push("/portal/products")} />

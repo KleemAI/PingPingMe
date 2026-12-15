@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
@@ -33,7 +33,11 @@ export default function Devices() {
       setErr("Can't reach the server");
     }
   }, [api]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => { if (active) return load(); });
+    return () => { active = false; };
+  }, [load]);
 
   const signOut = async (d: LinkedDevice | "others") => {
     const others = d === "others";
@@ -65,7 +69,7 @@ export default function Devices() {
         <Card title={`${list.length} of ${MAX_DEVICES} devices`} icon="phone-portrait-outline">
           {list.map((d) => (
             <View key={d.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: 1, borderColor: c.border }}>
-              <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: c.card2, alignItems: "center", justifyContent: "center" }}>
+              <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}>
                 <Ionicons name={icon(d.kind)} size={19} color={c.muted} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>

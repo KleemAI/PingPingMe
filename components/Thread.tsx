@@ -43,9 +43,9 @@ export const disappearLabel = (s?: number) => DISAPPEAR_CHOICES.find((c) => c.va
 export function DisappearingPicker({ value, onChange }: { value?: number; onChange: (seconds: number) => unknown }) {
   return (
     <label title="Disappearing messages: new messages leave this chat after the chosen time (admins keep them for the audit log)"
-      className={`flex min-w-0 shrink items-center gap-1 rounded-full px-2 py-1 text-[12px] ${value ? "bg-[var(--accent)]/15 text-[var(--accent-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
-      <Timer size={15} className="shrink-0" />
-      <select value={value ?? 0} onChange={(e) => onChange(Number(e.target.value))} aria-label="Disappearing messages" className="min-w-0 max-w-full cursor-pointer bg-transparent outline-none">
+      className={`relative flex size-10 shrink-0 items-center justify-center gap-1 rounded-full text-xs focus-within:ring-2 xl:h-auto xl:w-auto xl:px-2 xl:py-1 ${value ? "bg-[var(--accent)]/15 text-[var(--accent-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
+      <Timer size={18} className="shrink-0" />
+      <select value={value ?? 0} onChange={(e) => onChange(Number(e.target.value))} aria-label="Disappearing messages" className="absolute inset-0 w-full cursor-pointer bg-transparent opacity-0 outline-none xl:static xl:w-auto xl:opacity-100">
         {DISAPPEAR_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.value ? c.label : "Disappearing: off"}</option>)}
       </select>
     </label>
@@ -381,7 +381,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
         const prev = messages[i - 1];
         const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
         const s = side(m);
-        const tail = newDay || !prev || side(prev) !== s || prev.audience !== m.audience;
+        const tail = newDay || !prev || side(prev) !== s || prev.audience !== m.audience || prev.authorId !== m.authorId || prev.authorName !== m.authorName || m.createdAt - prev.createdAt > 300000;
         if (m.call && !m.deleted) {
           // a call log line ("Missed voice call", "Video call · 3 people · 25:03"): group ones centred like notices
           return (
@@ -409,7 +409,19 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
               {newDay && <DayDivider ts={m.createdAt} />}
               <div data-msg={m.id}
                 onClick={usable && sel.length ? () => toggle(m.id) : undefined}
-                onContextMenu={usable && !sel.length ? (e) => { e.preventDefault(); setMenuFor(m.id); } : undefined}
+                onTouchStart={usable && !m.deleted && !sel.length ? e => {
+                const point = e.touches[0];
+                if (e.touches.length === 1) e.currentTarget.dataset.replyStart = point.clientX + "," + point.clientY;
+              } : undefined}
+              onTouchEnd={usable && !m.deleted && !sel.length ? e => {
+                const start = e.currentTarget.dataset.replyStart;
+                delete e.currentTarget.dataset.replyStart;
+                if (!start || e.touches.length) return;
+                const [x,y] = start.split(",").map(Number);
+                const dx = Math.abs(e.changedTouches[0].clientX - x);
+                if (dx >= 42 && dx > 1.6 * Math.abs(e.changedTouches[0].clientY - y)) tools?.onReply(m);
+              } : undefined}
+              onContextMenu={usable && !sel.length ? (e) => { e.preventDefault(); setMenuFor(m.id); } : undefined}
                 className={`group my-2 flex items-center justify-center gap-2 px-4 animate-pop transition-colors ${menuFor === m.id ? "relative z-20" : ""} ${usable && sel.length ? "cursor-pointer" : ""} ${selected ? "bg-[var(--accent)]/15" : flash === m.id ? "bg-[var(--accent)]/10" : ""}`}>
                 {usable && sel.length > 0 && (
                   <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${selected ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-strong)]"}`}>{selected && <Check size={13} />}</span>
@@ -453,12 +465,24 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
             {newDay && <DayDivider ts={m.createdAt} />}
             <div data-msg={m.id}
               onClick={usable && sel.length ? () => toggle(m.id) : undefined}
+              onTouchStart={usable && !m.deleted && !sel.length ? e => {
+                const point = e.touches[0];
+                if (e.touches.length === 1) e.currentTarget.dataset.replyStart = point.clientX + "," + point.clientY;
+              } : undefined}
+              onTouchEnd={usable && !m.deleted && !sel.length ? e => {
+                const start = e.currentTarget.dataset.replyStart;
+                delete e.currentTarget.dataset.replyStart;
+                if (!start || e.touches.length) return;
+                const [x,y] = start.split(",").map(Number);
+                const dx = Math.abs(e.changedTouches[0].clientX - x);
+                if (dx >= 42 && dx > 1.6 * Math.abs(e.changedTouches[0].clientY - y)) tools?.onReply(m);
+              } : undefined}
               onContextMenu={usable && !sel.length ? (e) => { e.preventDefault(); setMenuFor(m.id); } : undefined}
               className={`group flex items-center ${mine ? "justify-end" : "justify-start"} ${tail ? "mt-2" : "mt-0.5"} px-[4%] transition-colors animate-pop ${menuFor === m.id ? "relative z-20" : ""} ${usable && sel.length ? "cursor-pointer" : ""} ${selected ? "bg-[var(--accent)]/15" : flash === m.id ? "bg-[var(--accent)]/10" : ""}`}>
               {usable && sel.length > 0 && (
                 <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${mine ? "mr-auto" : "mr-2"} ${selected ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border-strong)]"}`}>{selected && <Check size={13} />}</span>
               )}
-              <div className={`relative max-w-[85%] rounded-2xl px-3 pt-1.5 pb-1 text-[14px] leading-[19px] shadow-[0_1px_2px_rgba(0,0,0,0.12)] md:max-w-[70%] ${usable && sel.length ? "[&_*]:pointer-events-none" : ""} ${tail && !bare ? (mine ? "rounded-tr-md" : "rounded-tl-md") : ""} ${bg} ${m.status === "failed" || m.local?.state === "failed" ? "ring-1 ring-rose-400" : ""} ${m.disappeared ? "opacity-60" : ""}`}>
+              <div className={`relative max-w-[85%] rounded-2xl px-3 pt-1.5 pb-1 text-base leading-[22px] shadow-xs md:max-w-[70%] ${usable && sel.length ? "[&_*]:pointer-events-none" : ""} ${tail && !bare ? (mine ? "rounded-tr-md" : "rounded-tl-md") : ""} ${bg} ${m.status === "failed" || m.local?.state === "failed" ? "ring-1 ring-rose-400" : ""} ${m.disappeared ? "opacity-60" : ""}`}>
                 {m.disappeared && <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-300"><EyeOff size={12} /> Disappeared for everyone else · admins only (audit)</div>}
                 {usable && !sel.length && (
                   <button type="button" onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === m.id ? null : m.id); }} aria-label="Message menu" title="Reply, forward, star, pin…"
@@ -571,7 +595,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   const fileRef = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const [emoji, setEmoji] = useState(false); // emoji / sticker panel
-  const [focused, setFocused] = useState(false);
+  const [selection, setSelection] = useState(false);
   const mode = modes.find((m) => m.id === modeId) ?? modes[0];
   const st = MODE_STYLE[mode.kind];
   useEffect(() => { if (replyTo) box.current?.focus(); }, [replyTo]);
@@ -637,6 +661,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + s.length, a + s.length); });
   };
   const format = (mark: string) => {
+    setSelection(false);
     const el = box.current;
     const r = wrapSelection(text, el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length, mark);
     setText(r.text);
@@ -678,7 +703,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   if (disabled) return <div className="glass-bar border-t border-[var(--border)] px-4 py-3 text-center text-[13px] text-[var(--muted)]">{disabled}</div>;
 
   return (
-    <div className="glass-bar relative border-t border-[var(--border)] px-3 pt-2 pb-2.5">
+    <div className="pp-composer glass-bar relative border-t border-[var(--border)] px-3 pt-2 pb-2.5">
       {open && (
         <div className="animate-pop absolute right-3 bottom-full left-3 z-20 mb-2 max-w-xl overflow-hidden rounded-[20px] border border-[var(--border)] bg-[var(--panel-solid)] shadow-xl">
           <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2 text-[13px]">
@@ -717,7 +742,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
         </div>
       )}
       {emoji && <EmojiPanel onEmoji={insert} onSticker={mode.kind === "internal" || editing ? undefined : sendSticker} />}
-      {(focused || emoji) && <FormatBar onFormat={format} />}
+      {selection && !!text && !emoji && <FormatBar onFormat={format} />}
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
         {modes.map((m) => {
           const s = MODE_STYLE[m.kind];
@@ -751,7 +776,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
       )}
 
       <div className="flex items-end gap-2">
-        <div className={`flex min-w-0 flex-1 items-end gap-1 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-1.5 ring-1 backdrop-blur-md ${st.ring}`}>
+        <div className={`pp-write flex min-w-0 flex-1 items-end gap-1 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-1.5 ring-1 backdrop-blur-md ${st.ring}`}>
           <button type="button" onClick={() => setEmoji((x) => !x)} title="Emoji & stickers" aria-label="Emoji and stickers" aria-expanded={emoji}
             className={`p-2 ${emoji ? "text-[var(--accent-strong)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`}><Smile size={19} /></button>
           <button onClick={() => fileRef.current?.click()} hidden={!!editing} title="Attach a photo, video or document" aria-label="Attach file" className="p-2 text-[var(--muted)] hover:text-[var(--text)]">{uploading ? <Loader2 size={19} className="animate-spin" /> : <Paperclip size={19} />}</button>
@@ -766,8 +791,8 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
             rows={1}
             maxLength={MAX_MESSAGE}
             onChange={(e) => setText(e.target.value)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onSelect={e => setSelection(e.currentTarget.selectionEnd > e.currentTarget.selectionStart)}
+            onBlur={() => setSelection(false)}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && (e.key === "b" || e.key === "i")) { e.preventDefault(); format(e.key === "b" ? "*" : "_"); return; }
               if (e.key === "Escape" && editing) { e.preventDefault(); onCancelEdit?.(); return; }
@@ -777,11 +802,11 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
                 send();
               }
             }}
-            placeholder={mode.kind === "internal" ? "Write an internal note…" : savedReplies.length ? "Type a message — / for saved replies" : "Type a message"}
-            className="max-h-36 min-h-[42px] min-w-0 flex-1 resize-none bg-transparent py-[10px] text-[14.5px] outline-none placeholder:text-[var(--muted)]"
+            aria-label={mode.kind === "internal" ? "Internal note" : "Message"}
+            placeholder={mode.kind === "internal" ? "Note" : "Message"}
+            className="max-h-36 min-h-[42px] min-w-0 flex-1 resize-none bg-transparent py-[10px] text-base outline-none placeholder:text-[var(--muted)]"
           />
           {savedReplies.length > 0 && <button onClick={() => setShowSaved((s) => !s)} title="Saved replies" className="p-2 text-[var(--muted)] hover:text-[var(--text)]"><Zap size={18} /></button>}
-          {mode.kind !== "internal" && !editing && <VoiceRecorder onRecorded={addFile} disabled={uploading} />}
         </div>
         {onSchedule && !editing && (
           <button type="button" onClick={openSchedule} disabled={busy} title="Schedule message" aria-label="Schedule message"
@@ -789,11 +814,12 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
             <CalendarClock size={19} />
           </button>
         )}
-        <button onClick={send} disabled={!canSend || busy || uploading} title={onSchedule && !editing ? "Send (right-click to schedule)" : "Send"}
+        {mode.kind !== "internal" && !editing && <VoiceRecorder hideIdle={canSend || busy} onRecorded={addFile} disabled={uploading} />}
+        {(mode.kind === "internal" || editing || canSend || busy) && <button aria-label="Send" onClick={send} disabled={!canSend || busy || uploading} title={onSchedule && !editing ? "Send (right-click to schedule)" : "Send"}
           onContextMenu={onSchedule && !editing ? (e) => { e.preventDefault(); openSchedule(); } : undefined}
-          className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${st.btn}`}>
+          className={`flex size-11 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${st.btn}`}>
           {busy ? <Loader2 size={18} className="animate-spin" /> : mode.kind === "internal" ? <StickyNote size={18} /> : <SendHorizontal size={19} />}
-        </button>
+        </button>}
       </div>
       {onSchedule && <SchedulePicker open={scheduling} onClose={() => setScheduling(false)} onPick={schedule}
         repeatOff={repeatBlocked({ e2e: encrypt, viewOnce: viewOnceOk && viewOnce })} />}

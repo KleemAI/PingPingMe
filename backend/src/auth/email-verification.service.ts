@@ -39,9 +39,9 @@ export class EmailVerification {
     const [what, ignore] = purpose === "todo"
       ? ["Enter it in the app to change or reset your To-Do password. It works for 15 minutes.", "If you didn't ask for this, you can ignore this email — your To-Do password stays the same."]
       : ["Enter it in the app to confirm this email address. It works for 15 minutes.", "If you didn't sign up, you can ignore this email."];
-    const text = [`Hi ${user.name},`, "", `Your Business Messaging code is: ${code}`, "", what, ignore].join("\n");
-    const html = `<p>Hi ${escapeHtml(user.name)},</p><p>Your Business Messaging code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>${what}</p><p style="color:#777">${ignore}</p>`;
-    const ok = await this.mail.send(user.email, `${code} is your Business Messaging code`, text, html);
+    const text = [`Hi ${user.name},`, "", `Your pingpingme code is: ${code}`, "", what, ignore].join("\n");
+    const html = `<p>Hi ${escapeHtml(user.name)},</p><p>Your pingpingme code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>${what}</p><p style="color:#777">${ignore}</p>`;
+    const ok = await this.mail.send(user.email, `${code} is your pingpingme code`, text, html);
     if (!ok && this.mail.configured) {
       // email is set up but this one didn't go out: say so (and let them try again right away) instead of "sent"
       await em.delete(EmailCodeEntity, { id });

@@ -65,8 +65,8 @@ after(async () => {
 });
 
 test("setup: sign in, open sockets, the LiveKit dev server is up", async (t) => {
-  const lk = await fetch("http://127.0.0.1:7880").catch(() => null);
-  if (!lk) t.diagnostic("LiveKit dev server not answering on :7880 — starting calls will answer 503");
+  const lk = await fetch(process.env.LIVEKIT_TEST_URL ?? "http://127.0.0.1:7880").catch(() => null);
+  if (!lk) t.diagnostic("LiveKit dev server not answering — starting calls will answer 503");
   [nisha, arjun, sneha, kiran] = await Promise.all(["nisha@company.in", "arjun@company.in", "sneha@company.in", "kiran@techhub.in"].map((e) => login(e)));
   [sN, sA, sS] = await Promise.all([nisha, arjun, sneha].map(listen));
   // leftovers of an earlier run (a block from a failed case) would change the answers below

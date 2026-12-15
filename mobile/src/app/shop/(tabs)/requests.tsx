@@ -30,7 +30,7 @@ export default function Requests() {
       ListHeaderComponent={<T muted size={12.5} style={{ padding: 14, paddingBottom: 8 }}>Quotes and updates for these requests arrive in Chat.</T>}
       ListEmptyComponent={<View style={{ padding: 14 }}><Empty icon="clipboard-outline" title="No requests yet" text="Open Products and tap “Ask for price”." /><Button title="Browse products" onPress={() => router.push("/shop")} /></View>}
       renderItem={({ item: r }) => (
-        <View style={{ backgroundColor: c.card, borderBottomWidth: 1, borderColor: c.border, paddingHorizontal: 14, paddingVertical: 12, gap: 4 }}>
+        <View style={{ backgroundColor: c.card, borderBottomWidth: 1, borderColor: c.border, paddingHorizontal: 16, paddingVertical: 16, gap: 4 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
             <T weight="600" numberOfLines={1} style={{ flex: 1 }}>{r.title}</T>
             <Pill tone={LABEL[r.status].tone} label={LABEL[r.status].label} />

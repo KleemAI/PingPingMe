@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { playLoop } from "@/lib/playLoop";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, AppState, Easing, Modal, Platform, Pressable, Text, Vibration, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { setAudioModeAsync, useAudioPlayer } from "expo-audio";
@@ -23,7 +24,7 @@ export function IncomingCall() {
   const { c } = useTheme();
   const g = useGlass();
   const player = useAudioPlayer(require("../../../assets/sounds/new_order.wav"));
-  const pulse = useRef(new Animated.Value(0)).current;
+  const [pulse] = useState(() => new Animated.Value(0));
   // rings only on screen: in the background the phone-style call notification rings instead (modules/call-notify)
   const [active, setActive] = useState(AppState.currentState === "active");
   useEffect(() => {
@@ -36,7 +37,7 @@ export function IncomingCall() {
   const [answeringId, setAnsweringId] = useState<string | null>(null);
   const answering = !!id && answeringId === id;
 
-  const answer = async (callId: string, asVoice = false) => {
+  const answer = useCallback(async (callId: string, asVoice = false) => {
     if (pendingAnswer.current === callId) return;
     pendingAnswer.current = callId;
     setAnsweringId(callId);
@@ -46,7 +47,7 @@ export function IncomingCall() {
         setAnsweringId(null);
       }
     }
-  };
+  }, [accept]);
 
   // ring + vibrate while it's up; any change (answered, declined, ended) takes it down and stops both
   useEffect(() => {
@@ -56,7 +57,7 @@ export function IncomingCall() {
     // Accepting takes this down (pause also gives up expo-audio's audio focus) before the call screen starts its audio.
     if (!inCallRoom()) {
       setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
-      try { player.loop = true; player.seekTo(0); player.play(); } catch {}
+      try { playLoop(player); } catch {}
     }
     if (Platform.OS !== "web") Vibration.vibrate([0, 1000, 800], true);
     const anim = Animated.loop(Animated.sequence([
@@ -83,24 +84,11 @@ export function IncomingCall() {
   const who = incoming.createdBy.name;
   const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] });
   const ring = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.6] });
-  const round = (bg: string, icon: React.ComponentProps<typeof Ionicons>["name"], label: string, onPress: () => void, rotate = false) => {
-    const pending = answering && label === "Accept";
-    return (
-      <Pressable onPress={onPress} disabled={answering} accessibilityRole="button" accessibilityLabel={label}
-        accessibilityState={{ disabled: answering, busy: pending }} hitSlop={8}
-        style={({ pressed }) => ({ alignItems: "center", gap: 8, minWidth: 94, paddingVertical: 4, opacity: pressed ? 0.8 : 1 })}>
-        <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
-          {pending ? <ActivityIndicator color="#fff" /> :
-            <Ionicons name={icon} size={32} color="#fff" style={rotate ? { transform: [{ rotate: "135deg" }] } : undefined} />}
-        </View>
-        <Text style={{ color: g.text, fontSize: 14, fontWeight: "600" }}>{pending ? "Answering…" : label}</Text>
-      </Pressable>
-    );
-  };
+
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
-      <ModalSafeArea style={{ backgroundColor: g.dark ? "rgba(5,6,8,0.96)" : "rgba(240,243,247,0.97)", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 42, paddingBottom: 24 }}>
+      <ModalSafeArea style={{ backgroundColor: g.screen, alignItems: "center", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 42, paddingBottom: 24 }}>
         <Glows />
         <View style={{ alignItems: "center", gap: 8 }}>
           <Text style={{ color: g.muted, fontSize: 15, fontWeight: "600", letterSpacing: 0.3 }}>{video ? "Incoming video call" : "Incoming voice call"}</Text>
@@ -108,15 +96,15 @@ export function IncomingCall() {
             <Animated.View style={{ position: "absolute", width: 140, height: 140, borderRadius: 70, backgroundColor: g.accentSoft, borderWidth: 2, borderColor: g.accent, opacity: ring, transform: [{ scale }] }} />
             <Avatar name={group ? incoming.groupName ?? who : who} size={100} icon={group ? "people" : undefined} />
           </View>
-          <Text style={{ color: g.text, fontSize: 26, fontWeight: "800", textAlign: "center" }} numberOfLines={2}>{group ? incoming.groupName ?? "Group call" : who}</Text>
+          <Text style={{ color: g.text, fontSize: 26, fontWeight: "600", textAlign: "center" }} numberOfLines={2}>{group ? incoming.groupName ?? "Group call" : who}</Text>
           {group && <Text style={{ color: g.muted, fontSize: 15, textAlign: "center" }} numberOfLines={1}>{who} is calling</Text>}
         </View>
 
         {callsAvailable ? (
           <View style={{ alignSelf: "stretch", gap: 22 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
-              {round(c.danger, "call", "Decline", decline, true)}
-              {round("#16a34a", video ? "videocam" : "call", "Accept", () => { void answer(incoming.id); })}
+              <RoundButton bg={c.danger} icon="call" label="Decline" onPress={decline} rotate answering={answering} />
+              <RoundButton bg="#16a34a" icon={video ? "videocam" : "call"} label="Accept" onPress={() => { void answer(incoming.id); }} answering={answering} />
             </View>
             {video && (
               <Pressable onPress={() => { void answer(incoming.id, true); }} disabled={answering} accessibilityRole="button"
@@ -129,10 +117,29 @@ export function IncomingCall() {
         ) : (
           <View style={{ alignSelf: "stretch", alignItems: "center", gap: 18 }}>
             <Text style={{ color: g.text, fontSize: 15, textAlign: "center" }}>Update the app to answer calls</Text>
-            {round(c.danger, "call", "Decline", decline, true)}
+            <RoundButton bg={c.danger} icon="call" label="Decline" onPress={decline} rotate answering={answering} />
           </View>
         )}
       </ModalSafeArea>
     </Modal>
+  );
+}
+
+function RoundButton({ bg, icon, label, onPress, rotate, answering }: {
+  bg: string; icon: React.ComponentProps<typeof Ionicons>["name"]; label: string;
+  onPress: () => void; rotate?: boolean; answering: boolean;
+}) {
+  const g = useGlass();
+  const pending = answering && label === "Accept";
+  return (
+    <Pressable onPress={onPress} disabled={answering} accessibilityRole="button" accessibilityLabel={label}
+      accessibilityState={{ disabled: answering, busy: pending }} hitSlop={8}
+      style={({ pressed }) => ({ alignItems: "center", gap: 8, minWidth: 94, paddingVertical: 4, opacity: pressed ? 0.8 : 1 })}>
+      <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
+        {pending ? <ActivityIndicator color="#fff" /> :
+          <Ionicons name={icon} size={32} color="#fff" style={rotate ? { transform: [{ rotate: "135deg" }] } : undefined} />}
+      </View>
+      <Text style={{ color: g.text, fontSize: 14, fontWeight: "600" }}>{pending ? "Answering…" : label}</Text>
+    </Pressable>
   );
 }

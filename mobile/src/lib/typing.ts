@@ -97,7 +97,7 @@ export function useTypingSender(chat: TypingChat | null | undefined, text: strin
   };
 
   // leaving the chat (or the page): say "stopped" there
-  useEffect(() => () => sendStop(), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => sendStop(), [key]);
 
   useEffect(() => {
     const changed = text !== prevText.current;

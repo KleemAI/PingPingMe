@@ -81,8 +81,8 @@ export function ClaimUsername({ name, initial, onDone }: { name: string; initial
   return (
     <form onSubmit={claim} className="space-y-4" noValidate>
       <div className="text-center">
-        <h2 className="text-[22px] font-bold leading-tight">Claim your username<br />to get started</h2>
-        <p className="mt-1.5 text-[13.5px] text-[var(--muted)]">Keep it or edit it — people can find you by it</p>
+        <h2 className="text-2xl font-semibold leading-tight">Claim your username<br />to get started</h2>
+        <p className="mt-1.5 text-sm text-[var(--muted)]">Keep it or edit it — people can find you by it</p>
       </div>
 
       <div className="rounded-[18px] border border-[var(--border)] bg-[var(--hover)] p-4">
@@ -93,7 +93,7 @@ export function ClaimUsername({ name, initial, onDone }: { name: string; initial
             {!editing && <p className="truncate text-[18px] font-semibold">{value}</p>}
           </div>
           {!editing ? (
-            <button type="button" onClick={() => setEditing(true)} className="glass-pill flex h-9 items-center gap-1.5 rounded-[12px] px-3 text-[13.5px] font-medium hover:brightness-110">
+            <button type="button" onClick={() => setEditing(true)} className="glass-pill flex h-9 items-center gap-1.5 rounded-[12px] px-3 text-sm font-medium hover:brightness-110">
               <Pencil size={14} /> Edit
             </button>
           ) : (

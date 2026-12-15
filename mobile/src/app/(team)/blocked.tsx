@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useTeam } from "@/lib/store";
-import { useTheme } from "@/lib/theme";
+import { screenSurface, useTheme } from "@/lib/theme";
 import { relative } from "@/lib/format";
 import { Avatar, Button, Empty, T } from "@/components/ui";
 
@@ -18,18 +18,18 @@ export default function BlockedCustomers() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.card }}>
+    <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
       <FlatList
         data={blocked}
         keyExtractor={(x) => x.id}
-        ListHeaderComponent={blocked.length ? <T muted size={12.5} style={{ paddingHorizontal: 14, paddingVertical: 10 }}>Their new messages don't reach the inbox and nobody on the team is notified. They aren't told. Messages sent while blocked stay hidden after you unblock.</T> : undefined}
+        ListHeaderComponent={blocked.length ? <T muted size={12.5} style={{ paddingHorizontal: 14, paddingVertical: 10 }}>Their new messages don’t reach the inbox and nobody on the team is notified. They aren’t told. Messages sent while blocked stay hidden after you unblock.</T> : undefined}
         ListEmptyComponent={<Empty icon="ban-outline" title="No blocked customers" text="Block a contact from the ⋮ menu in their chat." />}
         renderItem={({ item: ct }) => {
           const co = db.companies.find((x) => x.id === ct.companyId);
           const by = db.users.find((u) => u.id === ct.blockedBy);
           const cv = db.conversations.filter((x) => x.contactId === ct.id).sort((a, b) => b.lastMessageAt - a.lastMessageAt)[0];
           return (
-            <Pressable disabled={!cv} onPress={() => cv && router.push(`/chat/${cv.id}`)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 14, backgroundColor: pressed ? c.card2 : c.card })}>
+            <Pressable disabled={!cv} onPress={() => cv && router.push(`/chat/${cv.id}`)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 14, backgroundColor: pressed ? c.accentSoft : c.card })}>
               <View style={{ paddingVertical: 10 }}><Avatar name={co?.name ?? ct.name} size={46} /></View>
               <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, paddingRight: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
                 <View style={{ flex: 1, gap: 2 }}>
