@@ -23,6 +23,9 @@ export default function Products() {
 
   return (
     <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
+      <View style={{marginHorizontal:16,marginTop:10}}>
+        <Button variant="outline" title={"My requests (" + cs.requests.length + ")"} onPress={()=>router.push("/shop/requests")} />
+      </View>
       <SearchBar clearable value={q} onChange={setQ} placeholder="Search products and services" />
       <Chips items={cats.map((x) => ({ id: x, label: x }))} value={cat} onChange={setCat} />
       <FlatList

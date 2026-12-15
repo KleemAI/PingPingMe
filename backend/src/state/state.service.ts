@@ -47,6 +47,10 @@ export class StateService {
       this.chatPrefs.forUser(user), // pinned chats, folders (customers and the team)
     ]);
     // Keep the team's actual records intact. Only trim this user's view.
+    if (state.scope === "customer") {
+      const cutoff = chatPrefs.chatPrefs?.chats.find(p => p.kind === "conv" && p.id === "support")?.clearedAt;
+      if (cutoff) state.messages = state.messages.filter(m => m.createdAt > cutoff);
+    }
     if (state.scope === "team") {
       const cut = new Map(chatPrefs.chatPrefs?.chats.filter(p => p.kind === "conv" && p.clearedAt).map(p => [p.id, p.clearedAt!]));
       if (cut.size) {

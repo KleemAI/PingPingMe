@@ -8,11 +8,11 @@ import { PeopleList } from "@/components/PeopleList";
 export default function CustomerChats() {
   const { cs, now } = useCustomer();
   const { seen } = useTeamChatSeen();
-  const visible = cs.messages.filter((m) => !m.expiresAt || m.expiresAt > now || m.disappeared);
+  const visible = cs.messages.filter((m) => !m.disappeared && (!m.expiresAt || m.expiresAt > now));
   const last = visible.at(-1);
   const unread = visible.filter((m) => m.direction === "out" && m.createdAt > seen).length;
   const sub = last
     ? `${last.direction === "in" ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : last.text ? plain(last.text) : "📎 Attachment"}`
     : "Ask us anything — products, prices, orders";
-  return <PeopleList pinned={{ name: cs.business.name, sub, time: last?.createdAt, unread: seen ? unread : 0, onPress: () => router.push("/shop/support") }} />;
+  return <PeopleList pinned={{ name: cs.business.name === "Your Company" ? "pingpingme support" : cs.business.name, sub, time: last?.createdAt, unread: seen ? unread : 0, onPress: () => router.push("/shop/support") }} />;
 }

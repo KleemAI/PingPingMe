@@ -69,6 +69,18 @@ try {
   assert.ok((await state(signup.accessToken)).me.contactId===(await state(admin)).db.conversations.find(c=>c.id===id).contactId);
   await request("auth/signup",null,{...customer,invite},400);
   console.log("Invitation, customer account linking and reuse rejection passed");
+  const customerToken=signup.accessToken;
+  const first=await act(customerToken,"chat.send",{text:"Support fixture"});
+  await act(customerToken,"chat.send",{text:"Reply fixture",replyTo:first});
+  assert.ok((await state(customerToken)).messages.some(m=>m.replyTo===first));
+  await act(customerToken,"chat.send",{text:"Invalid reply",replyTo:"unrelated"},404);
+  await act(customerToken,"chat.clear",{kind:"conv",id},404);
+  const support={kind:"conv",id:"support"};
+  await act(customerToken,"chat.pin",support);
+  await act(customerToken,"chat.clearSelected",{chats:[support]});
+  assert.equal((await state(customerToken)).messages.length,0);
+  assert.ok((await state(admin)).db.messages.some(m=>m.id===first));
+  console.log("Customer replies, support permissions and private clearing passed");
   await act(admin,"conv.update",{id,assigneeId:who.id});
   assert.ok((await state(agent)).db.conversations.some(c=>c.id===id));
   const groupId=(await act(admin,"group.create",{name:"Inbox Group",memberIds:[who.id]})).id;

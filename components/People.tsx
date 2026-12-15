@@ -1,5 +1,8 @@
 "use client";
 
+import { useChatSelection } from "./useChatSelection";
+import ChatWelcome from "./layout/ChatWelcome";
+import { ListChecks, Plus, SlidersHorizontal, Headphones, UserRound, Inbox, Mail } from "lucide-react";
 import { ChatPhoto } from "@/components/ChatPhoto";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Ban, Check, Crown, Download, FolderOpen, Heart, Images, Info, Loader2, Lock, LogOut, Megaphone, MessagesSquare, MoreVertical, Pencil, Search, Settings, Trash2, UserMinus, UserPlus, Users, X } from "lucide-react";
@@ -293,6 +296,22 @@ export default function People() {
   const { chats, groups, communities, blocked, starred, reload } = usePersonalChats();
   const { block, unblock } = useBlocking(reload);
   const [creating, setCreating] = useState(false);
+  const customer = state?.scope === "customer" ? state : null;
+  const [filters,setFilters]=useState(false);
+  const [supportSeen,setSupportSeen]=useState<number | null>(null);
+  useEffect(()=>{
+    if(!customer) return;
+    const key="support-seen-"+customer.me.id;
+    try {
+      const stored=localStorage.getItem(key);
+      const seen=stored===null ? customer.messages.at(-1)?.createdAt ?? 0 : Number(stored);
+      if(stored===null) localStorage.setItem(key,String(seen));
+      setSupportSeen(seen);
+    } catch {}
+  },[customer?.me.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [category,setCategory]=useState("All chats");
+  const options = [["All chats",Inbox],["Unread",Mail],["Personal",UserRound],["Groups",Users],["Support",Headphones],["Communities",Megaphone]] as const;
+  const {selection,setSelection,clearing,checked,toggleRow,clearSelected}=useChatSelection((r:ChatRef)=>r,reload);
   const [showBlocked, setShowBlocked] = useState(false);
   const [q, setQ] = useState("");
   const [type, setType] = useState<SearchType>("all");
@@ -351,7 +370,7 @@ export default function People() {
   const t = q.trim().toLowerCase();
   type Item = { key: string; name: string; at: number; unread: number; sub: string; group: boolean; announcement?: boolean; onClick: () => void; active: boolean; ref: ChatRef; menu: MenuChat };
   const allItems: Item[] = [
-    ...(chats ?? []).filter((c) => !t || matchesChatUsername(t, c.with.username)).map((c) => {
+    ...(chats ?? []).filter((c) => !t || c.with.name.toLowerCase().includes(t) || matchesChatUsername(t, c.with.username)).map((c) => {
       const last = c.messages.at(-1);
       return {
         key: c.id, name: c.with.name, at: c.lastMessageAt, unread: c.unread, group: false, active: chat?.id === c.id, ref: { kind: "pm" as const, id: c.id },
@@ -376,58 +395,81 @@ export default function People() {
   ];
   // a search lists every match newest first; otherwise the folder tab's chats, pinned on top
   const typingAll = useTypingAll(); // "typing…" in a row replaces its last message while it lasts
-  const items = t ? allItems.sort((a, b) => b.at - a.at) : arrange(allItems, ix, tab, (i) => i.ref, (i) => i.at);
+  if(customer) {
+    const name=customer.business.name==="Your Company"?"pingpingme support":customer.business.name;
+    const last=customer.messages.at(-1);
+    const unread=supportSeen===null?0:customer.messages.filter(m=>m.direction==="out" && m.createdAt>supportSeen && !m.disappeared).length;
+    const ref={kind:"conv",id:"support"} as const;
+    if(!t || name.toLowerCase().includes(t)) allItems.push({key:"support",name,ref,menu:{...ref,name,unread,canClear:true},group:false,active:false,unread,at:last?.createdAt??0,
+      sub:!last?"Ask about products or orders":last.deleted?"Message deleted":last.viewOnce?"View-once media":plain(last.text)||"Attachment",onClick:()=>router.push("/c/chat")});
+  }
+  const items = t ? allItems.sort((a, b) => b.at - a.at) : arrange(allItems, ix, tab, (i) => i.ref, (i) => i.at).filter(i=>{
+    if(category==="All chats") return true;
+    if(category==="Unread") return i.unread || isMarkedUnread(ix,i.ref);
+    if(category==="Communities") return i.announcement;
+    return i.ref.kind===(category==="Personal"?"pm":category==="Groups"?"group":"conv");
+  });
   const folderUnread = (f: string) => unreadChats(allItems, ix, f, (i) => i.ref, (i) => i.unread);
   const newPeople = (found ?? []).filter((p) => !(chats ?? []).some((c) => c.with.id === p.id));
 
   const row = (key: string, name: string, sub: React.ReactNode, right: React.ReactNode, onClick: () => void, active: boolean, isGroup = false, kind?: "community" | "announcement", menu?: MenuChat) => (
     <li key={key} className="group relative">
-      <button onClick={onClick} onContextMenu={menu ? (e) => setMenuAt(menuFrom(menu, e)) : undefined} className={`flex w-full items-center gap-3 px-3 text-left transition ${active ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
+      <button aria-pressed={selection && menu?checked(menu):undefined} onClick={selection && menu?()=>toggleRow(menu):onClick} onContextMenu={!selection && menu ? (e) => setMenuAt(menuFrom(menu, e)) : undefined} className={`flex w-full items-center gap-3 px-3 text-left transition ${active ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
+        {selection && menu && <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full border border-[var(--accent-strong)] text-[var(--accent-strong)]">{checked(menu)&&<Check size={15}/>}</span>}
         <Avatar photo={menu?.kind === "pm" ? chats?.find(x => x.id === menu.id)?.with.photo : groups.find(x => x.id === menu?.id)?.photo} name={name} size={50} group={isGroup} community={kind === "community"} announcement={kind === "announcement"} />
         <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
-          <div className="flex items-baseline justify-between gap-2"><span className="truncate text-[15px]">{name}</span>{right}</div>
-          <div className="truncate text-[13px] text-[var(--muted)]">{sub}</div>
+          <div className="flex items-baseline justify-between gap-2"><span className="truncate text-[15px] font-semibold">{name}</span>{right}</div>
+          <div className="mt-0.5 truncate text-sm text-[var(--muted)]">{sub}</div>
         </div>
       </button>
-      {menu && <RowMenuButton onOpen={(e) => setMenuAt(menuFrom(menu, e))} />}
+      {!selection && menu && <RowMenuButton onOpen={(e) => setMenuAt(menuFrom(menu, e))} />}
     </li>
   );
 
 
   return (
-    <div className="flex h-full min-h-0">
-      <section className={`glass-bar flex w-full min-w-0 flex-col border-r border-[var(--border)] md:w-[360px] md:shrink-0 ${open ? "hidden md:flex" : "flex"}`}>
-        <div className="flex items-start justify-between gap-2 px-4 pt-4 pb-2">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Chats</h1>
+    <div className="pp-inbox flex h-full min-h-0">
+      <section className={`pp-list flex w-full min-w-0 flex-col border-r border-[var(--border)] md:w-[360px] md:shrink-0 ${open ? "hidden md:flex" : "flex"}`}>
+        <div className="flex items-center justify-between gap-2 px-4 py-3">
+          {selection ? <>
+            <button aria-label="Cancel selection" disabled={clearing} className="grid size-11 place-items-center" onClick={()=>setSelection(null)}><X size={20}/></button>
+            <span className="text-sm font-medium">{selection.length} / 50 selected</span>
+            <button className="min-h-11 text-sm font-semibold text-[var(--danger)] disabled:opacity-50" disabled={!selection.length || clearing} onClick={clearSelected}>Clear selected</button>
+          </> : <>
 
-          </div>
-          <div className="flex gap-1">
-            {me?.role !== "reseller" && <Button size="sm" onClick={() => setCreating(true)} aria-label="New chat">New chat</Button>}
-            <Button size="sm" variant="outline" onClick={() => setShowBlocked(true)} title="Blocked contacts" aria-label="Blocked contacts"><Ban size={14} />{blocked.length > 0 && ` ${blocked.length}`}</Button>
-          </div>
+          <h1 className="mr-auto text-2xl font-semibold tracking-tight">Chats</h1>
+          {!t && <button aria-label="Select chats" title="Select chats" className="grid size-11 place-items-center rounded-full hover:bg-[var(--hover)]" onClick={()=>setSelection([])}><ListChecks size={22}/></button>}
+          {me?.role!=="reseller" && <button onClick={() => setCreating(true)} title="New chat" aria-label="New chat" className="pp-action grid size-11 place-items-center rounded-2xl"><Plus size={22} /></button>}</>}
         </div>
-        <div className="px-3 pb-2">
-          <ChatPhoto />
-          {me?.username && <p className="mb-2 px-1 text-[12px] text-[var(--muted)]">Your username <span className="select-all font-semibold text-[var(--text)]">@{me.username}</span></p>}
-          <label className="flex items-center gap-2.5 min-h-11 rounded-2xl border border-transparent bg-[var(--panel-2)] px-3 py-2 focus-within:border-[var(--accent)]">
+
+        {!selection && <div className="flex items-center gap-2 px-3 pb-2">
+          <label className="flex min-w-0 flex-1 items-center gap-2.5 min-h-11 rounded-2xl border border-transparent bg-[var(--panel-2)] px-3 py-2 focus-within:border-[var(--accent)]">
             {searching ? <Loader2 size={16} className="animate-spin text-[var(--muted)]" /> : <Search size={16} className="text-[var(--muted)]" />}
-            <input value={q} onChange={(e) => changeSearch(e.target.value)} placeholder="Search @username or messages" aria-label="Search chats" autoCapitalize="none" spellCheck={false}
+            <input value={q} onChange={(e) => changeSearch(e.target.value)} placeholder="Search chats or people" aria-label="Search chats" autoCapitalize="none" spellCheck={false}
               className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
             {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-[var(--muted)]"><X size={15} /></button>}
           </label>
-        </div>
+          {!t && <button aria-label="Filter chats" onClick={()=>setFilters(true)} className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--accent-soft)] px-3 text-sm font-semibold text-[var(--accent-strong)]"><SlidersHorizontal size={17}/> Filters</button>}
+        </div>}
+        <Modal open={filters} onClose={()=>setFilters(false)} title="Filter chats">
+          <div className="grid grid-cols-2 gap-2">
+            {options.map(([name,Icon])=>name==="Support"&&!customer?null:<button key={name} aria-pressed={category===name} onClick={()=>{setCategory(name);setFilters(false)}} className="flex min-h-14 items-center gap-2 rounded-2xl border border-[var(--border)] px-3 text-sm hover:bg-[var(--hover)] aria-pressed:bg-[var(--active)]"><Icon size={18}/>{name}{name==="Unread" && <span>{folderUnread(tab)}</span>}{category===name&&<Check size={16}/>}</button>)}
+          </div>
+          <button className="mt-3 flex min-h-11 items-center gap-2 text-sm" onClick={()=>{setFilters(false);setShowBlocked(true)}}><Ban size={17}/>Blocked contacts ({blocked.length})</button>
+        </Modal>
+        {!t && !selection && category!=="All chats" && <button aria-label="Reset filter" className="mx-3 mb-2 flex min-h-10 items-center gap-2 self-start rounded-full bg-[var(--accent-soft)] px-4 text-sm font-semibold text-[var(--accent-strong)]" onClick={()=>setCategory("All chats")}>{category}<X size={16}/></button>}
         {t && !unavailable && <SearchChips value={type} onChange={setType} />}
-        {!t && <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />}
+        {!selection && !t && <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />}
         {t && !unavailable ? (
           <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} onOpen={openHit} error={searchError} empty="To find someone, enter the @username shown on their Chats screen." /></ul>
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
           {!chats && <ChatRowsSkeleton />}
-          {!t && tab === ALL && communities.map((c) => row(`cm:${c.id}`, c.name,
+          {!selection && !t && (category==="All chats" || category==="Communities") && tab === ALL && communities.map((c) => row(`cm:${c.id}`, c.name,
             <span className="flex items-center gap-1"><Megaphone size={12} className="shrink-0" /> <span className="truncate">Community · {c.groups.length - 1} group{c.groups.length === 2 ? "" : "s"} · {c.memberCount} members</span></span>,
             <span className="shrink-0 text-[11.5px] text-[var(--muted)]">Community</span>, () => setCommunityId(c.id), communityId === c.id, true, "community"))}
-          {chats && !items.length && !newPeople.length && (
+          {chats && !items.length && !newPeople.length && !(!t && tab===ALL && communities.length && (category==="All chats" || category==="Communities")) && (
+            category!=="All chats" && !t ? <Empty icon={Users} title="No matching chats" text="Reset the filter to see all chats." /> :
             tab !== ALL && !t
               ? <Empty icon={Users} title="No chats in this folder" text="Right-click a chat in All (or use its ⋮) and pick Add to folder." />
               : <Empty icon={Users} title={t ? (searching ? "Searching…" : "Nobody found") : "No chats yet"}
@@ -440,9 +482,9 @@ export default function People() {
                 return typing ? <span className="flex-1 truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="flex-1 truncate">{i.sub}</span>;
               })()}
               <RowMarks ix={ix} chat={i.ref} unread={i.unread} />
-              {i.unread > 0 && <span className="min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{i.unread}</span>}
+              {i.unread > 0 && <span className="pp-unread min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{i.unread}</span>}
             </span>,
-            <span className={`shrink-0 text-[11.5px] ${i.unread || isMarkedUnread(ix, i.ref) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{listTime(i.at)}</span>,
+            <span className={`shrink-0 text-[11.5px] ${i.unread || isMarkedUnread(ix, i.ref) ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]"}`}>{i.at ? listTime(i.at) : ""}</span>,
             i.onClick, i.active, i.group, i.announcement ? "announcement" : undefined, i.menu))}
           {newPeople.length > 0 && (
             <>
@@ -461,7 +503,7 @@ export default function People() {
         {group ? <GroupView key={group.id} group={group} meId={me?.id} onBack={() => setOpen(null)} reload={reload} communities={communities} groups={groups} starred={starred} onOpenGroup={(id) => setOpen({ kind: "group", id })} />
           : open?.kind === "group" && !chats ? <ThreadSkeleton /> /* a group opened before the list arrived: its shape, not the "Chats" placeholder */
           : open?.kind !== "pm" ? (
-          <div className="flex flex-1 items-center justify-center"><Empty icon={MessagesSquare} title="Chats" text="Search someone on the left and say hello — or make a group." /></div>
+          <div className="pp-home flex flex-1 items-center justify-center text-center text-[var(--muted)]">{customer?<ChatWelcome start={()=>setCreating(true)}/>:<Empty icon={MessagesSquare} title="Chats" text="Search someone on the left and say hello." />}</div>
         ) : (
           <PersonalChatView key={open.person.id} person={open.person} chatId={open.chatId} chats={chats} blocked={blocked} starred={starred} reload={reload}
             onBack={() => setOpen(null)} onChatId={(personId, id) => setOpen((o) => (o?.kind === "pm" && o.person.id === personId ? { ...o, chatId: id } : o))} />
@@ -470,6 +512,9 @@ export default function People() {
       {menuAt && <ChatMenu at={menuAt} ix={ix} folder={tab} onClose={() => setMenuAt(null)} />}
       <Modal open={creating} onClose={() => setCreating(false)} title="New chat">
         <div className="grid gap-3">
+          {me?.username && <p className="text-sm">Your username · @{me.username}</p>}
+          <ChatPhoto/>
+          {customer && <Button variant="outline" onClick={()=>router.push("/c/chat")}>Chat with support</Button>}
           <Button onClick={() => { setCreating(false); setNewGroup(true); }}><Users size={18} />New group</Button>
           <Button variant="outline" onClick={() => { setCreating(false); setNewCommunity(true); }}><Megaphone size={18} />New community</Button>
           <p className="text-sm text-[var(--muted)]">For a private chat, search for the person’s @username.</p>

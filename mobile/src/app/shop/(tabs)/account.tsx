@@ -72,6 +72,8 @@ export default function Account() {
         </View>
       </View>
       <Card title="Activity">
+        <AccountLink icon="clipboard-outline" title="My requests" onPress={()=>router.push("/shop/requests")} />
+        <AccountLink icon="chatbubbles-outline" title="Chat with support" onPress={()=>router.push("/shop/support")} />
         <AccountLink icon="checkbox-outline" title="My To-Do" subtitle="Tasks and notes" onPress={() => router.push("/todo")} />
         <AccountLink icon="alarm-outline" title="Reminders from us" subtitle={`${upcoming} upcoming`} onPress={() => router.push("/reminders")} />
         <AccountLink icon="swap-horizontal-outline" title="P2P market" onPress={() => router.push("/p2p")} />

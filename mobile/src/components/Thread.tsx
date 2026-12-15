@@ -268,7 +268,7 @@ function SwipeReply({ children, onReply, onPosition }: {
   );
 }
 
-export function MessageList({ messages: all, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress }: {
+export function MessageList({ messages: all, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress, onSwipeReply }: {
   messages: Message[];
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
@@ -279,6 +279,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
   openAction?: string;
   /** reply / forward / star / pin / select (personal chats and groups) */
   tools?: MessageTools;
+  onSwipeReply?: (m: Message) => void;
   /** a call row was tapped: call back (personal chats) or join a group call still going on */
   onCallPress?: (m: Message) => void;
 }) {
@@ -490,7 +491,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
           return (
             <Fragment key={m.id}>
               {divider}
-              <SwipeReply onPosition={y => ys.current.set(m.id, y)} onReply={usable && !m.deleted && !sel.length ? () => tools?.onReply(m) : undefined}>
+              <SwipeReply onPosition={y => ys.current.set(m.id, y)} onReply={!m.deleted && !m.disappeared && !m.local && !sel.length && (tools || onSwipeReply) ? () => (tools?.onReply ?? onSwipeReply)?.(m) : undefined}>
               <Pressable disabled={!usable} onLongPress={() => toggle(m.id)} onPress={sel.length ? () => toggle(m.id) : undefined} delayLongPress={350}
                 style={{ flexDirection: "row", alignItems: "center", marginHorizontal: -10, paddingHorizontal: 10,
                   backgroundColor: selected ? c.accent + "33" : flash === m.id ? c.accent + "1f" : "transparent" }}>
@@ -550,7 +551,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
         return (
           <Fragment key={m.id}>
             {divider}
-            <SwipeReply onPosition={y => ys.current.set(m.id, y)} onReply={usable && !m.deleted && !sel.length ? () => tools?.onReply(m) : undefined}>
+            <SwipeReply onPosition={y => ys.current.set(m.id, y)} onReply={!m.deleted && !m.disappeared && !m.local && !sel.length && (tools || onSwipeReply) ? () => (tools?.onReply ?? onSwipeReply)?.(m) : undefined}>
             <Pressable disabled={!usable} onLongPress={() => toggle(m.id)} onPress={sel.length ? () => toggle(m.id) : undefined} delayLongPress={350}
               style={{ flexDirection: "row", alignItems: "center", marginTop: first ? 8 : 2, marginHorizontal: -10, paddingHorizontal: 10,
                 backgroundColor: selected ? c.accent + "33" : flash === m.id ? c.accent + "1f" : "transparent" }}>

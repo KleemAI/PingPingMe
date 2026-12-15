@@ -39,7 +39,7 @@ export function incomingMessages(state: AppState, chats: PersonalChat[], groups:
     }
   } else {
     for (const m of state.messages) {
-      if (m.direction === "out" && !m.disappeared) add("support:"+(m.requestId ?? ""),m.authorName,state.scope === "customer" ? "/shop/chat" : "/portal/chat",m);
+      if (m.direction === "out" && !m.disappeared) add("support:"+(m.requestId ?? ""),m.authorName,state.scope === "customer" ? "/shop/support" : "/portal/chat",m);
     }
   }
   return latest;

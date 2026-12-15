@@ -1,6 +1,9 @@
 "use client";
 
-import { Clock, Mail, Phone } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useChatOptions, useChatPrefs, useClearUnreadMark } from "@/components/ChatFolders";
+import { useClickAway } from "@/components/ui";
+import { Clock, Mail, Phone, MoreVertical } from "lucide-react";
 import { useStore } from "@/lib/client/store";
 import type { CustomerState } from "@/lib/types";
 import { Composer, DisappearingPicker, MessageList, disappearLabel } from "@/components/Thread";
@@ -13,6 +16,16 @@ export default function CustomerChat() {
   const { state, act } = useStore();
   const cs = state as CustomerState;
   const b = cs.business;
+  const name=b.name==="Your Company"?"pingpingme support":b.name;
+  const [menu,setMenu]=useState(false);
+  const menuRef=useClickAway<HTMLDivElement>(menu,()=>setMenu(false));
+  const support={kind:"conv",id:"support"} as const;
+  const options=useChatOptions({...support,name,unread:0,canClear:true});
+  useClearUnreadMark(useChatPrefs(),support);
+  const latest=cs.messages.at(-1)?.createdAt ?? 0;
+  useEffect(()=>{
+    try {localStorage.setItem("support-seen-"+cs.me.id,String(latest))} catch {}
+  },[latest,cs.me.id]);
   const scheduled = useScheduled("chat", "");
   // my messages still on their way show at once with a clock ("in" = from me, the customer)
   const outbox = useOutbox("chat");
@@ -20,9 +33,9 @@ export default function CustomerChat() {
   return (
     <div className="flex h-full flex-col">
       <header className="flex shrink-0 items-center gap-3 glass-bar border-b border-[var(--border)] px-4 py-2.5">
-        <Avatar name={b.name} size={38} />
+        <Avatar name={name} size={38} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[15px] font-semibold">{b.name}</h1>
+          <h1 className="truncate text-[15px] font-semibold">{name}</h1>
           <p className="flex flex-wrap gap-x-3 text-[12px] text-[var(--muted)]">
             {b.hours && <span className="flex items-center gap-1"><Clock size={12} /> {b.hours}</span>}
             {b.phone && <a href={`tel:${b.phone.replace(/\s/g, "")}`} className="flex items-center gap-1 hover:underline"><Phone size={12} /> {b.phone}</a>}
@@ -30,6 +43,11 @@ export default function CustomerChat() {
           </p>
         </div>
         <DisappearingPicker value={cs.disappearSeconds} onChange={(v) => act("chat.disappearing", { seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />
+        <div className="relative" ref={menuRef}>
+          <button aria-label="Chat options" aria-expanded={menu} onClick={()=>setMenu(!menu)} className="pp-icon grid"><MoreVertical size={19}/></button>
+          {menu && <div className="absolute right-0 top-full z-30 min-w-52 rounded-xl border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-lg">{options.items(()=>setMenu(false))}</div>}
+        </div>
+        {options.picker}
       </header>
       {/* "in" = from the customer to us → their own messages on the right */}
       <MessageList messages={shown} side={(m) => (m.direction === "in" ? "right" : "left")} />

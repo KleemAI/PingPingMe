@@ -73,9 +73,13 @@ export class CustomerService {
    * While the team has them blocked it is stored hidden from the team for good: no reopen, no unread, no push,
    * and only the customer's own devices refresh. The customer sees it as sent and is never told.
    */
-  private async post(tx: Tx, text: string, attachments: Awaited<ReturnType<FilesService["attachments"]>>, viewOnce = false) {
+  private async post(tx: Tx, text: string, attachments: Awaited<ReturnType<FilesService["attachments"]>>, viewOnce = false, replyTo?: string) {
     const { contact } = await ensureContact(tx.em, tx.user.id);
     const conv = await ensureConversation(tx.em, contact.id);
+    if (replyTo) {
+      const original = await tx.em.findOne(MessageEntity, { where: { id: replyTo, conversationId: conv.id, audience: "customer" } });
+      if (!original || original.hiddenFromTeam || original.deletedAt || (original.expiresAt && original.expiresAt <= Date.now())) throw notFound("The message you're replying to");
+    }
     const hidden = !!contact.blockedAt;
     const now = Date.now();
     if (!hidden) {
@@ -87,7 +91,7 @@ export class CustomerService {
     const id = newId("m");
     await tx.em.insert(MessageEntity, {
       id, audience: "customer", conversationId: conv.id, direction: "in", authorId: tx.user.id, authorName: contact.name, text, attachments, createdAt: now,
-      expiresAt: expiryFor(conv, now), viewOnce, hiddenFromTeam: hidden,
+      expiresAt: expiryFor(conv, now), viewOnce, replyTo: replyTo ?? null, hiddenFromTeam: hidden,
     });
     if (hidden) tx.onlyUsers(tx.user.id);
     // the agent who owns the chat — or the whole team while nobody does
@@ -100,7 +104,7 @@ export class CustomerService {
     const text = optStr(p.text, MAX_MESSAGE) ?? "";
     const attachments = await this.files.attachments(tx, p.attachments);
     if (!text && !attachments.length) throw badRequest("Type a message or attach a file");
-    return (await this.post(tx, text, attachments, viewOnceFlag(p.viewOnce, attachments))).id;
+    return (await this.post(tx, text, attachments, viewOnceFlag(p.viewOnce, attachments), optStr(p.replyTo, 40) ?? undefined)).id;
   }
 
   /**

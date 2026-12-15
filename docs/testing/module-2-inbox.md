@@ -1,5 +1,19 @@
 # Module 2 inbox retest
 
+### Rebuild the Expo preview
+
+Install the root and mobile dependencies, then run `npm run mobile:web` from the repository root before starting Next.js. Repeat after mobile changes. The generated `public/m` directory is ignored by Git. Check [the standalone preview](http://127.0.0.1:3000/m) and [the embedded preview](http://127.0.0.1:3000/mobile-preview).
+
+### Customer web and mobile checks
+
+Open [customer Chats](http://127.0.0.1:3000/c/people) as Rahul. Compare the header, search, filters and unread badges with the same account on the phone. Create a Testing folder on web, add a chat from its menu, and check the folder on the phone. Switch to All and confirm the chat remains there. Use the selection icon, choose two chats and cancel Clear selected. Switch the web browser to a team account for the remaining checks.
+
+1. Sign in as Rahul on the phone and Nisha on the web. Verify the phone opens Chats with Calls, Products, Market and More. Find My requests through Products and More.
+2. Open Filters, try Unread, Personal, Groups, Support and Communities, then reset. Use the plus button to find a person, create a group or community, or change a profile photo.
+3. Select a personal chat and the support chat. Choose Clear selected and cancel. Check both histories are still visible. Long-press support to pin it or add it to a folder.
+4. Send a disposable message to support. Reply from the team web app, then swipe to quote that response on the phone. Confirm that only the public reply appears and internal team notes stay private.
+5. Check voice and video controls for personal chats and linked groups in Calls. Check that announcements have no call buttons. Use only consenting test accounts for live calls.
+
 Use only demo accounts, test contacts, test groups and disposable messages. Open [web Chats](http://127.0.0.1:3000/inbox/customer) and the development app on the USB phone. Keep USB connected. Use separate accounts for visibility, notifications and permissions. Use the same account for folder sync.
 
 ## Inbox and access

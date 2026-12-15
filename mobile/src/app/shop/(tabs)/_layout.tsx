@@ -1,3 +1,4 @@
+import { useTeamChatSeen } from "@/lib/seen";
 import { router, Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import type { ColorValue } from "react-native";
@@ -11,7 +12,9 @@ import { usePersonalChats } from "@/lib/people";
 export default function ShopTabs() {
   const { c } = useTheme();
   const tabs = useGlassTabs(c.accent);
-  const { cs } = useCustomer();
+  const { cs, now } = useCustomer();
+  const { seen } = useTeamChatSeen();
+  const supportUnread = seen ? cs.messages.filter(m=>m.direction==="out" && m.createdAt>seen && !m.disappeared && (!m.expiresAt || m.expiresAt>now)).length : 0;
   const open = cs.requests.filter((r) => !["completed", "cancelled"].includes(r.status)).length;
   const { unread: pmUnread } = usePersonalChats();
   const icon = (name: keyof typeof Ionicons.glyphMap) => function TabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
@@ -22,12 +25,13 @@ export default function ShopTabs() {
       headerRight: () => <HeaderActions />,
       ...tabs,
     }}>
-      <Tabs.Screen name="chat" options={{ title: "Chats", tabBarLabel: "Chats", tabBarIcon: icon("chatbubbles"), tabBarBadge: pmUnread || undefined }} />
-      <Tabs.Screen name="index" options={{ title: "Products & services", tabBarLabel: "Products", tabBarIcon: icon("bag-handle") }} />
-      <Tabs.Screen name="requests" options={{ title: "My requests", tabBarLabel: "Requests", tabBarIcon: icon("clipboard"), tabBarBadge: open || undefined }} />
-      <Tabs.Screen name="p2p" options={{ title: "P2P market", tabBarLabel: "P2P", tabBarIcon: icon("storefront") }}
+      <Tabs.Screen name="chat" options={{ title: "Chats", tabBarLabel: "Chats", tabBarIcon: icon("chatbubbles"), tabBarBadge: (pmUnread + supportUnread) || undefined }} />
+      <Tabs.Screen name="calls" options={{ title: "Calls", tabBarIcon: icon("call") }} />
+      <Tabs.Screen name="index" options={{ title: "Products & services", tabBarLabel: "Products", tabBarIcon: icon("bag-handle"), tabBarBadge: open || undefined }} />
+      <Tabs.Screen name="requests" options={{ title: "My requests", tabBarButton: () => null, tabBarItemStyle: { display:"none" } }} />
+      <Tabs.Screen name="p2p" options={{ title: "Market", tabBarLabel: "Market", tabBarIcon: icon("storefront") }}
         listeners={{ tabPress: (e) => { e.preventDefault(); router.push("/p2p"); } }} />
-      <Tabs.Screen name="account" options={{ title: "Account", tabBarIcon: icon("person-circle") }} />
+      <Tabs.Screen name="account" options={{ title: "More", tabBarIcon: icon("menu") }} />
     </Tabs>
   );
 }

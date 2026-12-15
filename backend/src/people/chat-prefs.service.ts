@@ -54,6 +54,8 @@ export class ChatPrefsService {
       return !!c && (c.userA === me.id || c.userB === me.id);
     }
     if (kind === "group") return canChat(me) && (await tx.em.count(GroupMemberEntity, { where: { groupId: id, userId: me.id } })) > 0;
+    // Customer support aggregates the customer’s channels. Only a per-user preference is writable.
+    if (me.role === "customer") return id === "support";
     return isTeam(me) && (await tx.em.count(ConversationEntity, { where: { id } })) > 0;
   }
 
