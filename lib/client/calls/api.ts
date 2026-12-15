@@ -1,3 +1,4 @@
+import type { Meeting, Details } from "@/mobile/src/shared/meetings";
 import type { CallJoin, CallMedia, CallTarget, CallView } from "@/lib/types";
 
 /** A refused call request: `message` is the server's own words ("Call is full", "Unblock to call"…), ready for a toast. */
@@ -33,6 +34,15 @@ const id = (callId: string) => `/${encodeURIComponent(callId)}`;
 export const callsApi = {
   /** Start a call; the caller joins the room at once and hears ringback until someone answers. */
   start: (target: CallTarget, media: CallMedia) => send<CallStart>("", "POST", { target, media }),
+  meetings: () => send<{meetings:Meeting[]}>("/meetings","GET"),
+  createMeeting: (data:{title?:string; media?:string; starts?:number; callId?:string}) => send<Meeting>("/meetings","POST",data),
+  details: (code:string) => send<Details>("/meetings/"+encodeURIComponent(code),"GET"),
+  remind: (code:string) => send<{subscribed:boolean}>("/meetings/"+encodeURIComponent(code)+"/remind","POST"),
+    revoke: (code:string) => send<unknown>("/meetings/"+encodeURIComponent(code)+"/revoke","POST"),
+  joinMeeting: (code:string) => send<CallWithJoin>("/meetings/"+encodeURIComponent(code)+"/join","POST"),
+  moderate: (callId:string,userId:string,action:"mute"|"remove") => send<unknown>(id(callId)+"/moderate","POST",{userId,action}),
+  invitees: (callId: string, query: string) => send<{ people: { id: string; name: string; username?: string }[] }>(id(callId) + "/invitees?q=" + encodeURIComponent(query), "GET"),
+  invite: (callId: string, userId: string) => send<{ invited: true }>(id(callId) + "/invite", "POST", { userId }),
   accept: (callId: string) => send<CallWithJoin>(`${id(callId)}/accept`, "POST"),
   decline: (callId: string) => send<{ call: CallView }>(`${id(callId)}/decline`, "POST"),
   /** Join a group call (or get a fresh token to rejoin a call you're in). */

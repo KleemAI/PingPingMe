@@ -42,6 +42,7 @@ export class CustomerService {
       em.findOne(SettingsEntity, { where: { id: 1 } }),
       this.uow.version(),
     ]);
+    const support = convs.find(c=>c.channel==="web");
     const convIds = convs.map((c) => c.id);
     const messages = convIds.length
       ? await em.find(MessageEntity, { where: { conversationId: In(convIds), audience: "customer" }, order: { createdAt: "ASC", seq: "ASC" } })
@@ -51,8 +52,9 @@ export class CustomerService {
       scope: "customer",
       me: user,
       profile: toOwnContact(need(contact, "Contact")),
-      conversationId: convs.find((c) => c.channel === "web")?.id,
-      disappearSeconds: convs.find((c) => c.channel === "web")?.disappearSeconds || undefined,
+      conversationId: support?.id,
+      supportFilter: support ? {status: oneOf(support.status, ["open","waiting_customer","waiting_reseller","resolved"] as const, "status"), assigned: !!support.assigneeId} : undefined,
+      disappearSeconds: support?.disappearSeconds || undefined,
       // the team's delivery status (queued / failed + error) stays with the team
       messages: messagesFor(messages, user).map((m) => (m.direction === "out" ? { ...m, status: undefined, error: undefined } : m)),
       products: products.map((p): CustomerProduct => {

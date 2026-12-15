@@ -12,7 +12,7 @@ import { TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity } from "./t
 import { SessionEntity } from "./session.entity";
 import { BlockEntity, CommunityEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, GroupMessageViewEntity, PersonalChatEntity, PersonalMessageEntity, StarredMessageEntity, HiddenMessageEntity } from "./people.entity";
 import { PushTokenEntity } from "./push.entity";
-import { CallEntity, CallParticipantEntity } from "./call.entity";
+import { CallMeetingEntity, CallEntity, CallParticipantEntity } from "./call.entity";
 import { ScheduledMessageEntity } from "./scheduled.entity";
 import { ChatFolderEntity, ChatPrefEntity } from "./chat-prefs.entity";
 import { OfficeDocEntity } from "./office-doc.entity";
@@ -43,5 +43,5 @@ export const ENTITIES = [
   QuoteEntity, QuoteRevisionEntity, OrderEntity, OrderHistoryEntity, CaseEntity, CaseEvidenceEntity, CaseHistoryEntity,
   ActivityEntity, SavedReplyEntity, ReminderEntity, SettingsEntity, FileEntity, ProcessedEventEntity, CounterEntity, ProductEntity,
   P2PAdEntity, P2POrderEntity, P2PMessageEntity, P2PProfileEntity, BroadcastEntity, TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity, SessionEntity, PersonalChatEntity, PersonalMessageEntity, PushTokenEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, GroupMessageViewEntity, CommunityEntity, BlockEntity, StarredMessageEntity, HiddenMessageEntity,
-  CallEntity, CallParticipantEntity, ScheduledMessageEntity, ChatFolderEntity, ChatPrefEntity, OfficeDocEntity,
+  CallMeetingEntity, CallEntity, CallParticipantEntity, ScheduledMessageEntity, ChatFolderEntity, ChatPrefEntity, OfficeDocEntity,
 ];

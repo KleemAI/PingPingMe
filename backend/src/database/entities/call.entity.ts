@@ -57,3 +57,16 @@ export class CallParticipantEntity {
   @Column({ name: "left_at", ...TS_NULL }) leftAt: number | null;
 }
 
+
+@Entity("call_meetings")
+export class CallMeetingEntity {
+  @PrimaryColumn({type:"varchar",length:48}) code: string;
+  @Index() @Column({type:"varchar",length:40}) owner: string;
+  @Column({type:"varchar",length:40,nullable:true,name:"call_id"}) callId: string|null;
+  @Column({type:"varchar",length:70}) title: string;
+  @Column({type:"varchar",length:5}) media: string;
+  @Column({...TS}) starts: number;
+  @Index() @Column({...TS}) expires: number;
+  @Column({default:false}) reminded: boolean;
+  @Column({type:"jsonb",default:()=>"'[]'::jsonb"}) subscribers: string[];
+}

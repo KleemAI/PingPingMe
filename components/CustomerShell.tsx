@@ -6,7 +6,7 @@ import Link from "next/link";
 import TeamRail from "./layout/TeamRail";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, BadgeCheck, Briefcase, ClipboardList, LogOut, Menu, MessageCircle, MessagesSquare, ScanLine, ShieldAlert, ShoppingBag, X } from "lucide-react";
+import { ArrowLeftRight, BadgeCheck, Briefcase, ClipboardList, LogOut, Menu, Phone, MessageCircle, MessagesSquare, ScanLine, ShieldAlert, ShoppingBag, X } from "lucide-react";
 import { logout, useStore } from "@/lib/client/store";
 import { DevicesButton } from "./LinkedDevices";
 import { usePersonalChats } from "./People";
@@ -34,6 +34,7 @@ export default function CustomerShell({ children }: { children: React.ReactNode 
   const openRequests = cs.requests.filter((r) => !["completed", "cancelled"].includes(r.status)).length;
   const nav = [
     { href: "/c/people", label: "Chats", icon: MessagesSquare, badge: pmUnread },
+    { href: "/c/calls", label: "Calls", icon: Phone, badge: 0 },
     { section:"Shop", href: "/c/products", label: "Products & services", icon: ShoppingBag, badge: 0 },
     { section:"Shop", href: "/c/chat", label: "Chat with us", icon: MessageCircle, badge: 0 },
     { section:"Shop", href: "/c/requests", label: "My requests", icon: ClipboardList, badge: openRequests },

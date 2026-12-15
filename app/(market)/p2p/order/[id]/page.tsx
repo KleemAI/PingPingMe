@@ -317,7 +317,7 @@ export default function OrderPage() {
           </div>
           {o.status === "cancelled"
             ? <p className="border-t border-[var(--border)] px-4 py-3 text-center text-[13px] text-[var(--muted)]">This order was cancelled.</p>
-            : <Composer modes={[{ id: "p2p", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
+            : <Composer draftId={outKey} modes={[{ id: "p2p", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
                 onSend={async (_m, text, att) => {
                   // the bubble shows at once and says itself if it didn't go, so the box clears right away
                   sendNow(outKey, { text, attachments: att }, o.messages.map((m) => m.id), () => p2p.send(o.id, text, att.map((x) => x.id)));

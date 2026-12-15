@@ -1,3 +1,4 @@
+import type { Meeting, Details } from "@/shared/meetings";
 import type { CallJoin, CallMedia, CallTarget, CallView } from "../types";
 
 /** The store's signed fetch (useStore().api). */
@@ -34,6 +35,15 @@ export function callsApi(api: Fetch) {
   return {
     /** Start a call; the caller joins the room at once and hears ringback until someone answers. */
     start: (target: CallTarget, media: CallMedia) => send<CallStart>(api, "", "POST", { target, media }),
+    meetings: () => send<{meetings:Meeting[]}>(api, "/meetings","GET"),
+    createMeeting: (data:{title?:string; media?:string; starts?:number; callId?:string}) => send<Meeting>(api, "/meetings","POST",data),
+    details: (code:string) => send<Details>(api, "/meetings/"+encodeURIComponent(code),"GET"),
+    remind: (code:string) => send<{subscribed:boolean}>(api, "/meetings/"+encodeURIComponent(code)+"/remind","POST"),
+    revoke: (code:string) => send<unknown>(api, "/meetings/"+encodeURIComponent(code)+"/revoke","POST"),
+    joinMeeting: (code:string) => send<CallWithJoin>(api, "/meetings/"+encodeURIComponent(code)+"/join","POST"),
+    moderate: (callId:string,userId:string,action:"mute"|"remove") => send<unknown>(api, id(callId)+"/moderate","POST",{userId,action}),
+    invitees: (callId: string, query: string) => send<{ people: { id: string; name: string; username?: string }[] }>(api, id(callId) + "/invitees?q=" + encodeURIComponent(query), "GET"),
+    invite: (callId: string, userId: string) => send<{ invited: true }>(api, id(callId) + "/invite", "POST", { userId }),
     accept: (callId: string) => send<CallWithJoin>(api, `${id(callId)}/accept`, "POST"),
     decline: (callId: string) => send<{ call: CallView }>(api, `${id(callId)}/decline`, "POST"),
     /** Join a group call (or get a fresh token to rejoin a call you're in). */

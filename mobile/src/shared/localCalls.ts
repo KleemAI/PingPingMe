@@ -1,3 +1,7 @@
+// Keep encrypted Opus frames flowing through pauses. This avoids restarting
+// playback from sparse silence packets at the beginning of each phrase.
+export const callAudioPublishing = { dtx: false } as const;
+
 // The development stack binds both signaling listeners to loopback only.
 const localSignal = "wss://127.0.0.1:7443";
 export function webSignal(url: string, origin: string, development: boolean) {
@@ -16,4 +20,9 @@ const usbOptions = {
 
 export function usbConnectOptions(url: string, development: boolean) {
   return development && url === localSignal ? usbOptions : undefined;
+}
+
+export function webConnectOptions(url: string, origin: string, development: boolean) {
+  if (webSignal(url, origin, development) === url) return undefined;
+  return { websocketTimeout: 30000, peerConnectionTimeout: 45000, rtcConfig: { iceServers: [] } };
 }

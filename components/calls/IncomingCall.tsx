@@ -17,7 +17,13 @@ const RING_URL = "/sounds/new-order.wav";
  * overlay shows anyway. With the tab in the background, a system notification too (only if already allowed).
  */
 export function IncomingCall() {
-  const { incoming, accept, decline } = useCalls();
+  const { incoming, accept: acceptCall, decline } = useCalls();
+  const [answering, setAnswering] = useState(false);
+  async function accept(voiceOnly = false) {
+    if (answering) return;
+    setAnswering(true);
+    try { await acceptCall(voiceOnly); } finally { setAnswering(false); }
+  }
   const [canMedia, setCanMedia] = useState(true);
   const showing = !!incoming;
   const id = incoming?.id;
@@ -26,12 +32,12 @@ export function IncomingCall() {
 
   // ring while it's up; any change (answered, declined, ended) takes it down and stops the sound
   useEffect(() => {
-    if (!showing) return;
+    if (!showing || answering) return;
     const a = new Audio(RING_URL);
     a.loop = true;
     a.play().catch(() => {}); // autoplay blocked before the first click: the overlay still shows
-    return () => { a.pause(); a.src = ""; };
-  }, [showing]);
+    return () => { a.muted = true; a.pause(); a.removeAttribute("src"); a.load(); };
+  }, [showing, answering]);
 
   // tab title + a system notification (never asks for permission here)
   useEffect(() => {

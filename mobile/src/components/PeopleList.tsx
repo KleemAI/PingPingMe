@@ -1,3 +1,6 @@
+import { attachmentLabel } from "@/shared/chatList";
+import { customerFilters, moreFilters } from "@/shared/customerFilters";
+import { failedChatKeys } from "@/lib/outbox";
 import { useChatSelection } from "./useChatSelection";
 import { ChatPhoto } from "./ChatPhoto";
 import { useState } from "react";
@@ -12,17 +15,17 @@ import { membersLabel, usePersonalChats } from "@/lib/people";
 import { fuzzyScore } from "@/lib/fuzzy";
 import { matchesChatUsername } from "@/lib/username";
 import type { Person } from "@/lib/types";
-import { Sheet as CreateSheet, Avatar, Chips, Empty, SearchBar, T } from "./ui";
+import { Badge, Button, Sheet as CreateSheet, Avatar, Chips, Empty, SearchBar, T } from "./ui";
 import { HitRowView, SEARCH_FILTERS, SearchEmpty, hitRows, useGlobalSearch, type SearchType } from "./GlobalSearch";
 import { msgText, useE2E } from "@/lib/e2e";
 import { callLogText } from "@/lib/calls/format";
 import { ALL, arrange, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
-import { ChatActions, FolderTabs, RowMarks, SelectedTick, useChatPrefs, useFolderTab, type MenuChat } from "./ChatFolders";
+import { ChatActions, FolderTabs, DraftMark, RowMarks, SelectedTick, useChatPrefs, useFolderTab, type MenuChat } from "./ChatFolders";
 import { confirm } from "./Confirm";
 import { ListSkeleton } from "./Skeleton";
 import { typingText, useTypingAll } from "@/lib/typing";
 
-type Row = { key: string; name: string; sub: string; right?: string; unread?: number; accent?: boolean; group?: boolean; community?: boolean; announcement?: boolean; at?: number; onPress: () => void; ref?: ChatRef; menu?: MenuChat };
+type Row = { draftId?: string; key: string; name: string; sub: string; right?: string; unread?: number; accent?: boolean; group?: boolean; community?: boolean; announcement?: boolean; at?: number; onPress: () => void; ref?: ChatRef; menu?: MenuChat };
 /** A chat pinned at the top (the customer's chat with our team). */
 export type Pinned = { name: string; sub: string; time?: number; unread?: number; onPress: () => void };
 
@@ -40,9 +43,11 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   const customer = state?.scope === "customer";
   const {selection,setSelection,checked,toggleRow,clearing,clearSelected} = useChatSelection((r:Row)=>r.ref!,reload);
   const [filters,setFilters] = useState(false);
+  const [more,setMore] = useState(false);
   const choices = [
     ["All chats","chatbubbles-outline"],["Unread","mail-unread-outline"],
     ["Personal","person-outline"],["Groups","people-outline"],
+    ["Customers","chatbox-outline"],["Business","business-outline"],
     ["Support","headset-outline"],["Communities","megaphone-outline"]
   ] as const;
   const [filter,setFilter] = useState<string>("All chats");
@@ -77,24 +82,24 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   const chatRows: Row[] = [
       ...(chats ?? []).filter((ch) => !t || ch.with.name.toLowerCase().includes(t) || matchesChatUsername(t, ch.with.username)).map((ch): Row => {
         const last = ch.messages.at(-1);
-        return { key: ch.id, name: ch.with.name, unread: ch.unread, right: listTime(ch.lastMessageAt), at: ch.lastMessageAt, onPress: () => openPerson(ch.with, ch.id),
+        return { draftId:"pm:"+ch.with.id, key: ch.id, name: ch.with.name, unread: ch.unread, right: listTime(ch.lastMessageAt), at: ch.lastMessageAt, onPress: () => openPerson(ch.with, ch.id),
           ref: { kind: "pm", id: ch.id },
           menu: { kind: "pm", id: ch.id, name: ch.with.name, unread: ch.unread, canClear: true, block: blockOf(ch.with, !!ch.blocked || blocked.some((b) => b.id === ch.with.id)) },
           // a call: "Missed voice call", "Voice call · 4:12" (no "You:" in front)
-          sub: last?.call ? callLogText(last.call, last.authorId === me?.id, false) : last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : "📎 Attachment"}` : "" };
+          sub: last?.call ? callLogText(last.call, last.authorId === me?.id, false) : last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : attachmentLabel(last.attachments)}` : "" };
       }),
       ...groups.filter((g) => !t || fuzzyScore(t, g.name) >= 0.55).map((g): Row => {
         const last = g.messages.at(-1);
-        return { key: g.id, name: g.name, group: true, announcement: !!g.announcement, unread: g.unread, right: listTime(g.lastMessageAt), at: g.lastMessageAt,
+        return { draftId:"group:"+g.id, key: g.id, name: g.name, group: true, announcement: !!g.announcement, unread: g.unread, right: listTime(g.lastMessageAt), at: g.lastMessageAt,
           ref: { kind: "group", id: g.id }, menu: { kind: "group", id: g.id, name: g.name, unread: g.unread, canClear: true },
           onPress: () => router.push({ pathname: "/people/group/[id]", params: { id: g.id } }),
           sub: !last ? membersLabel(g) : last.call ? callLogText(last.call, last.authorId === me?.id, true) : last.system ? last.text
-            : `${last.authorId === me?.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : "📎 Attachment"}` };
+            : `${last.authorId === me?.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : attachmentLabel(last.attachments)}` };
       }),
   ];
   if (customer && pinned && (!t || pinned.name.toLowerCase().includes(t))) {
     const ref = {kind:"conv",id:"support"} as const;
-    chatRows.push({key:"support", name:pinned.name, sub:pinned.sub, at:pinned.time ?? 0,
+    chatRows.push({draftId:"support",key:"support", name:pinned.name, sub:pinned.sub, at:pinned.time ?? 0,
       right:pinned.time ? listTime(pinned.time) : undefined, unread:pinned.unread, onPress:pinned.onPress,
       ref, menu:{...ref,name:pinned.name,unread:pinned.unread ?? 0,canClear:true}});
   }
@@ -111,12 +116,13 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
 
   ];
 
+  const matches = customerFilters(customer ? state : null,chats,groups,failedChatKeys());
   const rows = allRows.filter(r=>{
     if (selection && !r.ref) return false;
     if (t || filter==="All chats") return true;
     if (filter==="Unread") return !!r.unread || !!(r.ref && isMarkedUnread(ix,r.ref));
     if (filter==="Communities") return r.community || r.announcement;
-    return r.ref?.kind === (filter==="Personal" ? "pm" : filter==="Groups" ? "group" : "conv");
+    return !!r.ref && matches(r.ref,filter);
   });
   const action = {width:46,height:46,borderRadius:14,alignItems:"center",justifyContent:"center",borderWidth:StyleSheet.hairlineWidth,borderColor:c.border} as const;
   return (
@@ -124,7 +130,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
       {customer && pinned && <Tabs.Screen options={{headerTitleStyle:{fontSize:24,fontWeight:"600"},headerRight:()=>(
         <View style={{flexDirection:"row",alignItems:"center",gap:6,paddingRight:12}}>
           {!selection && !t && <Pressable accessibilityRole="button" accessibilityLabel="Select chats" onPress={()=>setSelection([])} style={[action,{borderWidth:0}]}><Ionicons name="list-outline" size={24} color={c.text}/></Pressable>}
-          {!selection && <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={()=>{changeSearch("");setCreating(true)}} style={[action,{backgroundColor:c.accentSoft,borderWidth:0}]}><Ionicons name="add" size={26} color={c.accentStrong}/></Pressable>}
+
         </View>
       )}}/>}
       <View style={{ flexDirection:"row",alignItems:"center",marginHorizontal:14,marginTop:8,gap:8 }}>
@@ -138,17 +144,32 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           <SearchBar value={q} onChange={changeSearch} placeholder="Search chats or people" autoFocus={autoFocus} autoCorrect={false} clearable style={{flex:1,marginHorizontal:0,marginTop:0,minHeight:46}} />
           {customer && !t && <>
             {!pinned && <Pressable accessibilityRole="button" accessibilityLabel="Select chats" style={action} onPress={()=>setSelection([])}><Ionicons name="checkbox-outline" size={22} color={c.text}/></Pressable>}
-            <Pressable accessibilityRole="button" accessibilityLabel="Filter chats" style={[action,{backgroundColor:c.accentSoft,width:96,flexDirection:"row",gap:6}]} onPress={()=>setFilters(true)}><Ionicons name="options-outline" size={18} color={c.accentStrong}/><T weight="600" size={14} color={c.accentStrong}>Filters</T></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Filter chats" style={[action,{backgroundColor:c.accentSoft,width:44}]} onPress={()=>setFilters(true)}><Ionicons name="options-outline" size={22} color={c.accentStrong}/></Pressable>
           </>}
         </>}
       </View>
       <CreateSheet open={filters} title="Filter chats" onClose={()=>setFilters(false)}>
+        <Button title="New chat" icon="create-outline" onPress={()=>{setFilters(false);setCreating(true)}} />
         <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
-          {choices.map(([name,icon])=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:filter===name}} onPress={()=>{setFilter(name);setFilters(false)}}
+          {choices.slice(0,6).map(([name,icon])=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:filter===name}} onPress={()=>{setFilter(name);setFilters(false)}}
             style={{flexBasis:"46%",flexGrow:1,minHeight:58,paddingHorizontal:10,alignItems:"center",flexDirection:"row",gap:6,borderWidth:1,borderRadius:16,borderColor:filter===name?c.accent:c.border,backgroundColor:filter===name?c.accentSoft:c.card}}>
             <Ionicons name={icon} size={19} color={c.accentStrong}/><T weight="600" style={{flex:1}} size={14}>{name}</T>
-            {name==="Unread" && <T muted size={13}>{folderUnread(tab)}</T>}
+            {name==="Unread" && <Badge n={folderUnread(tab)}/>}
             {name===filter && <Ionicons name="checkmark" size={16} color={c.accentStrong}/>}
+          </Pressable>)}
+        </View>
+        <Pressable accessibilityRole="button" accessibilityState={{expanded:more}} onPress={()=>setMore(!more)} style={{borderTopWidth:1,borderColor:c.border,minHeight:48,flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+          <T weight="600">More filters</T><Ionicons name={more?"chevron-up":"chevron-down"} size={18} color={c.muted}/>
+        </Pressable>
+        {more && moreFilters.map(name=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:filter===name}} onPress={()=>{setFilter(name);setFilters(false)}}
+          style={{minHeight:46,flexDirection:"row",alignItems:"center",gap:8,paddingHorizontal:12}}>
+          <T style={{flex:1}} color={filter===name?c.accentStrong:c.text}>{name}</T>
+          <T muted>{allRows.filter(r=>r.ref && matches(r.ref,name)).length}</T>
+          {filter===name && <Ionicons name="checkmark" size={16} color={c.accentStrong}/>}
+        </Pressable>)}
+        <View style={{flexDirection:"row",gap:8}}>
+          {choices.slice(6).map(([name,icon])=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:filter===name}} onPress={()=>{setFilter(name);setFilters(false)}} style={{flex:1,minHeight:48,flexDirection:"row",alignItems:"center",gap:6}}>
+            <Ionicons name={icon} size={18} color={c.accentStrong}/><T size={14}>{name}</T>
           </Pressable>)}
         </View>
       </CreateSheet>
@@ -199,20 +220,21 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           renderItem={({ item: r }) => (
             <View>
               <Pressable accessibilityRole={selection?"checkbox":"button"} accessibilityState={selection?{checked:checked(r)}:undefined} onPress={selection?()=>toggleRow(r):r.onPress} onLongPress={!selection && r.menu ? () => setMenu(r.menu!) : undefined} delayLongPress={350}
-                style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 14, backgroundColor: pressed || checked(r) || (menu && menu.id === r.ref?.id) ? c.accentSoft : c.card })}>
+                style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 16, minHeight:76, backgroundColor: pressed || checked(r) || (menu && menu.id === r.ref?.id) ? c.accentSoft : c.card })}>
                 <View style={{ paddingVertical: 10 }}>
                   <Avatar photo={r.ref?.kind === "pm" ? chats?.find(x => x.id === r.ref?.id)?.with.photo : groups.find(x => x.id === r.ref?.id)?.photo} name={r.name} size={50} square={r.community} icon={r.community || r.announcement ? "megaphone" : r.group ? "people" : undefined} />
                   {(checked(r) || (menu && r.ref && menu.id === r.ref.id)) && <SelectedTick />}
                 </View>
-                <View style={{ flex: 1, paddingVertical: 12, paddingRight: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, gap: 3 }}>
+                <View style={{ flex: 1, paddingVertical: 12, paddingRight: 16, gap: 5 }}>
                   <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-                    <T size={16} numberOfLines={1} weight={r.accent ? "700" : "600"} style={{ flex: 1 }}>{r.name}</T>
+                    <T size={16} numberOfLines={1} weight={r.accent || r.unread ? "700" : "600"} style={{ flex: 1 }}>{r.name}</T>
                     {!!r.right && <T size={12} color={r.right === "Message" || r.unread || (r.ref && isMarkedUnread(ix, r.ref)) ? c.accent : c.muted} weight={r.unread || r.right === "Message" ? "600" : "400"}>{r.right}</T>}
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    {r.draftId && <DraftMark id={r.draftId}/>}
                     {typingOf(r)
                       ? <T size={14} weight="600" color={c.accentStrong} numberOfLines={1} style={{ flex: 1 }}>{typingOf(r)}</T>
-                      : <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{r.sub}</T>}
+                      : <T size={14} color={r.unread?c.text:c.muted} numberOfLines={1} style={{ flex: 1 }}>{r.sub}</T>}
                     {r.ref && <RowMarks ix={ix} chat={r.ref} unread={r.unread ?? 0} />}
                     {!!r.unread && <View style={{ backgroundColor: c.primary, borderRadius: 10, minWidth: 20, height: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }}><T size={11} color={c.onPrimary} weight="700">{r.unread}</T></View>}
                   </View>
@@ -223,10 +245,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
         />
       )}
       </>)}
-      {!(customer && pinned) && !selection && !t && me?.role!=="reseller" && <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={()=>setCreating(true)}
-        style={{position:"absolute",bottom:18,right:18,width:56,height:56,borderRadius:28,backgroundColor:c.primary,alignItems:"center",justifyContent:"center",elevation:3}}>
-        <Ionicons name="add" size={30} color={c.onPrimary}/>
-      </Pressable>}
+
       <ChatActions chat={menu} ix={ix} folder={tab} onClose={() => setMenu(null)} />
     </View>
   );

@@ -119,7 +119,7 @@ export default function GroupChatScreen() {
         <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
           onCallPress={!group.announcement && liveCall ? () => joinGroup(liveCall.id) : undefined} />
         {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
-        <Composer
+        <Composer draftId={outKey}
           allowViewOnce
           replyTo={replyTo}
           onCancelReply={() => setReplyTo(null)}

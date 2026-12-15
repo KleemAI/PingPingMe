@@ -1,6 +1,6 @@
 import type { AppState, GroupChat, PersonalChat } from "../lib/types";
 
-export type MessageAlert = { key: string; id: string; at: number; name: string; path: string; preview: string; photo?: string; webPath?: string };
+export type MessageAlert = { quiet?: boolean; key: string; id: string; at: number; name: string; path: string; preview: string; photo?: string; webPath?: string };
 type Entry = {id: string; createdAt: number; authorId?: string; deleted?: boolean; system?: boolean; call?: unknown;
   text?: string; attachments?: {mime:string}[]; e2e?: unknown; viewOnce?: boolean; authorName?: string; audience?: string};
 
@@ -14,11 +14,14 @@ function preview(m: Entry) {
 }
 
 export function incomingMessages(state: AppState, chats: PersonalChat[], groups: GroupChat[]) {
+  const prefs = new Map(("chatPrefs" in state ? state.chatPrefs?.chats : undefined)?.map(p=>[p.kind+":"+p.id,p]));
   const latest = new Map<string, MessageAlert>();
   function add(key: string, name: string, path: string, m: Entry, photo?: string, webPath?: string) {
     if (m.authorId === state.me.id || m.deleted || m.system || m.call || m.audience === "internal") return;
     const sender = key.startsWith("group:") && m.authorName ? m.authorName + ": " : "";
-    latest.set(key, {key, name, path, id:m.id, at:m.createdAt, photo, webPath, preview:sender + preview(m)});
+    const pref = prefs.get(key.startsWith("support:") ? "conv:support" : key);
+    const quiet = pref?.archived || (pref?.mutedUntil ?? 0) > m.createdAt;
+    latest.set(key, {...(quiet ? {quiet:true} : {}), key, name, path, id:m.id, at:m.createdAt, photo, webPath, preview:sender + preview(m)});
   }
   for (const pc of chats) {
     if (pc.blocked) continue;
@@ -56,7 +59,7 @@ export function alertTracker() {
       const last = seen.get(key);
       if (last && (item.id === last.id || item.at < last.at)) continue;
       seen.set(key,{id:item.id,at:item.at});
-      if (initialized && item.path !== currentPath && (!next || item.at >= next.at)) next = item;
+      if (!item.quiet && initialized && item.path !== currentPath && (!next || item.at >= next.at)) next = item;
     }
     initialized = true;
     return next;

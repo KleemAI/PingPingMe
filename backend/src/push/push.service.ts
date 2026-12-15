@@ -92,12 +92,23 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
    * `actor`: who caused it and so isn't told (default: the signed-in user; null = nobody, e.g. something that ran out
    * on its own inside someone else's request).
    */
+  private async recipients(ids: string[], push: Push) {
+    const {type, id} = push.data;
+    if (!["pm","group","conv","support"].includes(type) || push.silent || !ids.length) return ids;
+    const quiet: {user_id:string}[] = await this.uow.manager.query(
+      'SELECT user_id FROM chat_prefs WHERE user_id = ANY($1::text[]) AND kind = $2 AND chat_id = $3 AND (archived OR muted_until > CURRENT_TIMESTAMP)',
+      [ids, type === "support" ? "conv" : type, type === "support" ? "support" : id]);
+    const skip = new Set(quiet.map(r=>r.user_id));
+    return ids.filter(id=>!skip.has(id));
+  }
+
   notify(tx: Tx, userIds: (string | null | undefined)[], push: Push, actor: string | null = tx.user.id) {
     const ids = [...new Set(userIds.filter((x): x is string => !!x && x !== actor))];
     if (!ids.length) return;
     tx.afterCommit(async () => {
-      if (!push.silent) for (const id of ids) this.alerts.emit(id, "notice", { title: push.title, body: push.body, data: push.data });
-      void this.send(ids, push).catch((e) => this.log.warn(`push failed: ${e?.message ?? e}`));
+      const recipients = await this.recipients(ids, push);
+      if (!push.silent) for (const id of recipients) this.alerts.emit(id, "notice", { title: push.title, body: push.body, data: push.data });
+      void this.send(recipients, push).catch((e) => this.log.warn(`push failed: ${e?.message ?? e}`));
     });
   }
 
@@ -151,7 +162,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       const page: { user_id: string }[] = await this.uow.manager.query(
         `SELECT user_id FROM group_members WHERE group_id = $1 AND user_id > $2 ORDER BY user_id LIMIT ${TOKEN_PAGE}`, [groupId, after]);
       if (!page.length) return;
-      const ids = page.map((r) => r.user_id).filter((id) => id !== senderId);
+      const ids = await this.recipients(page.map((r) => r.user_id).filter((id) => id !== senderId), push);
       const rows: { token: string }[] = ids.length
         ? await this.uow.manager.query(`SELECT token FROM push_tokens WHERE user_id = ANY($1::text[])`, [ids]) : [];
       await this.deliver(rows.map((r) => r.token), push);

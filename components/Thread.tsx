@@ -1,7 +1,8 @@
 "use client";
 
+import { saveDraft, readDraft } from "@/mobile/src/shared/chatList";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Share2, Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
+import { Images, FolderOpen, Camera, Music, Share2, Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
 import { dayDivider, time } from "@/lib/format";
 import { AttachmentChip, useClickAway } from "./ui";
@@ -561,7 +562,14 @@ const MODE_STYLE = {
 };
 
 /** Composer that makes the recipient explicit BEFORE sending (brief: communication clarity). */
-export function Composer({ modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledClick, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
+export function Composer(props: Parameters<typeof ChatComposer>[0]) {
+  const { state } = useStore();
+  const key = state?.me.id && props.draftId ? JSON.stringify([state.me.id, props.draftId]) : "";
+  return <ChatComposer key={key} {...props} draftId={key} />;
+}
+
+function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledClick, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
+  draftId: string | null;
   modes: ComposerMode[];
   onSend: (modeId: string, text: string, attachments: Attachment[], opts?: { viewOnce?: boolean }) => Promise<unknown>;
   /** "Schedule send": shows a clock button next to Send (right-click Send works too); the server sends it at `sendAt` */
@@ -585,13 +593,16 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   typing?: TypingChat | null;
 }) {
   const { upload, toast } = useStore();
-  const [modeId, setModeId] = useState(modes[0].id);
-  const [text, setText] = useState("");
+  const draftKey = draftId ?? "";
+  const [saved] = useState(() => readDraft(draftKey, modes));
+  const [modeId, setModeId] = useState(saved?.modeId ?? modes[0]?.id);
+  const [text, setText] = useState(saved?.text ?? "");
   useTypingSender(typing, text, !editing && !disabled);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
   const [viewOnce, setViewOnce] = useState(false);
+  const sources = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const [emoji, setEmoji] = useState(false); // emoji / sticker panel
@@ -607,6 +618,9 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   // edit: the message's text goes in the box (an internal note stays a note)
   // whatever was being written waits aside and comes back when the edit ends
   const draft = useRef<{ text: string; files: Attachment[]; viewOnce: boolean; modeId: string } | null>(null);
+  useEffect(() => {
+    if (!editing && !draft.current && !disabled) saveDraft(draftKey, text, modeId);
+  }, [draftKey, text, modeId, editing, disabled]);
   useEffect(() => {
     if (editing) {
       if (!draft.current) draft.current = { text, files, viewOnce, modeId };
@@ -626,12 +640,28 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   const open = (showSaved || slash !== null) && replies.length > 0;
 
   const [uploading, setUploading] = useState(false);
-  const addFile = async (f: File) => {
+  const storeFile = async (f: File) => {
     setUploading(true);
     try {
       const a = encrypt ? await uploadEncrypted(f).catch((e) => { toast(e instanceof Error ? e.message : "Upload failed", "error"); throw e; }) : await upload(f);
-      setFiles((x) => [...x, a]);
+      return a;
     } catch {} finally { setUploading(false); }
+  };
+  const addFile = async (file: File) => {
+    const uploaded = await storeFile(file);
+    if (uploaded) setFiles(previous => [...previous, uploaded]);
+  };
+  const sendVoice = async (file: File) => {
+    if (disabled || busy || uploading || editing || mode.kind === "internal") return false;
+    const uploaded = await storeFile(file);
+    if (!uploaded) return false;
+    try {
+      await onSend(mode.id, "", [uploaded]);
+      return true;
+    } catch {
+      toast("Voice note could not be sent", "error");
+      return false;
+    }
   };
   const canSend = editing ? !!text.trim() && text.trim() !== editing.text.trim() : !!text.trim() || files.length > 0;
   // view once: only photos / videos, never on internal notes
@@ -645,6 +675,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
       // after an edit the screen ends editing, which brings the draft back (see above).
       // A send that finishes while an edit was started meanwhile: the saved draft is what just went out — drop it, keep the edit.
       if (!wasEditing) {
+        saveDraft(draftKey, "", modeId);
         if (draft.current) draft.current = null;
         else { setText(""); setFiles([]); setViewOnce(false); }
       }
@@ -779,7 +810,31 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
         <div className={`pp-write flex min-w-0 flex-1 items-end gap-1 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-1.5 ring-1 backdrop-blur-md ${st.ring}`}>
           <button type="button" onClick={() => setEmoji((x) => !x)} title="Emoji & stickers" aria-label="Emoji and stickers" aria-expanded={emoji}
             className={`p-2 ${emoji ? "text-[var(--accent-strong)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`}><Smile size={19} /></button>
-          <button onClick={() => fileRef.current?.click()} hidden={!!editing} title="Attach a photo, video or document" aria-label="Attach file" className="p-2 text-[var(--muted)] hover:text-[var(--text)]">{uploading ? <Loader2 size={19} className="animate-spin" /> : <Paperclip size={19} />}</button>
+          <button type="button" disabled={busy || uploading} aria-haspopup="dialog" onClick={() => sources.current?.showModal()} hidden={!!editing} title="Attach a photo, video or document" aria-label="Attach file" className="p-2 text-[var(--muted)] hover:text-[var(--text)]">{uploading ? <Loader2 size={19} className="animate-spin" /> : <Paperclip size={19} />}</button>
+          <dialog ref={sources} aria-label="Attach from" onClick={e=>{if(e.target===e.currentTarget)sources.current?.close()}}
+            className="m-auto w-[min(92vw,360px)] rounded-3xl bg-[var(--panel)] text-[var(--text)] shadow-2xl backdrop:bg-black/50">
+            <div className="p-4">
+              <div className="mb-2 flex items-center justify-between pl-3">
+                <strong>Attach from</strong>
+                <button type="button" aria-label="Close" className="rounded-full p-3 hover:bg-[var(--hover)]" onClick={()=>sources.current?.close()}><X size={18}/></button>
+              </div>
+              {([[Images,"Photos and videos","image/*,video/*"],[Camera,"Take a photo","image/*"],[FolderOpen,"Browse files",""],[Music,"Audio","audio/*"]] as const).map(([Icon,label,accept])=>(
+                <button key={label} type="button" className={`flex w-full items-center gap-3 rounded-xl p-3 text-sm font-medium hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] ${Icon === Camera ? "[@media(pointer:fine)]:hidden" : ""}`}
+                  onClick={()=>{
+                    const input = fileRef.current;
+                    if (!input) return;
+                    input.accept = accept;
+                    input.multiple = Icon !== Camera;
+                    if (Icon === Camera) input.setAttribute("capture","environment");
+                    else input.removeAttribute("capture");
+                    sources.current?.close();
+                    input.click();
+                  }}>
+                  <Icon size={21} className="text-[var(--accent)]"/>{label}
+                </button>
+              ))}
+            </div>
+          </dialog>
           <input ref={fileRef} type="file" hidden multiple accept="image/*,video/*,audio/*,application/pdf,.doc,.docx,.xlsx,.csv,.txt" onChange={async (e) => {
             const list = Array.from(e.target.files ?? []);
             e.target.value = "";
@@ -814,7 +869,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
             <CalendarClock size={19} />
           </button>
         )}
-        {mode.kind !== "internal" && !editing && <VoiceRecorder hideIdle={canSend || busy} onRecorded={addFile} disabled={uploading} />}
+        {mode.kind !== "internal" && !editing && <VoiceRecorder hideIdle={canSend || busy} key={mode.id} onRecorded={sendVoice} disabled={uploading} />}
         {(mode.kind === "internal" || editing || canSend || busy) && <button aria-label="Send" onClick={send} disabled={!canSend || busy || uploading} title={onSchedule && !editing ? "Send (right-click to schedule)" : "Send"}
           onContextMenu={onSchedule && !editing ? (e) => { e.preventDefault(); openSchedule(); } : undefined}
           className={`flex size-11 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${st.btn}`}>

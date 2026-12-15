@@ -101,6 +101,8 @@ export class ActionsService {
     };
     // your chat list: pinned chats, folders, mark as unread, clear history (only for you)
     const chatList: Record<string, Handler> = {
+      "chat.mute": (t, p) => chatPrefs.mute(t, p),
+      "chat.archive": (t, p) => chatPrefs.archive(t, p),
       "chat.pin": (t, p) => chatPrefs.pin(t, p),
       "chat.unread": (t, p) => chatPrefs.markUnread(t, p),
       "chat.clearSelected": (t, p) => chatPrefs.clearSelected(t, p),

@@ -161,7 +161,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
                 </div>
               )}
               <MessageList messages={resShown} side={(m) => (m.direction === "out" ? "right" : "left")} wallpaper={false} />
-              <Composer
+              <Composer draftId={resKey}
                 allowViewOnce
                 disabled={closed ? "Request is closed" : undefined}
                 savedReplies={db.savedReplies}
@@ -185,7 +185,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
             <>
               <MessageList messages={custShown} side={(m) => (m.direction === "out" ? "right" : "left")}
                 onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} />
-              <Composer
+              <Composer draftId={custKey}
                 savedReplies={db.savedReplies}
                 modes={[
                   { id: "customer", kind: "customer", label: `Reply to ${ct.name.split(" ")[0]}`, hint: "Sent to the customer — reseller never sees this" },

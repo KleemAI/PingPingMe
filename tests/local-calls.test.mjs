@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { webSignal, usbConnectOptions } from "../mobile/src/shared/localCalls.ts";
+import { shouldRingBack } from "../mobile/src/shared/callTones.ts";
+
+test("ringback stops on answer or remote join and stays silent after a dropped track", () => {
+  assert.equal(shouldRingBack(true, true, "ringing", null, null), true);
+  assert.equal(shouldRingBack(false, true, "ringing", null, null), false);
+  assert.equal(shouldRingBack(true, false, "ringing", null, null), false);
+  assert.equal(shouldRingBack(true, true, "ringing", 123, null), false);
+  assert.equal(shouldRingBack(true, true, "ringing", null, 123), false);
+  assert.equal(shouldRingBack(true, true, "ended", null, null), false);
+});
+import { webConnectOptions, webSignal, usbConnectOptions } from "../mobile/src/shared/localCalls.ts";
 
 const local = "wss://127.0.0.1:7443";
 const web = "http://127.0.0.1:3000";
@@ -20,4 +30,11 @@ test("USB uses local TCP without contacting external STUN servers", () => {
   const options = usbConnectOptions(local, true);
   assert.equal(options.rtcConfig.tcpCandidatePolicy, "enabled");
   assert.deepEqual(options.rtcConfig.iceServers, []);
+});
+
+test("only local web calls exclude unreachable public ICE servers", () => {
+  assert.deepEqual(webConnectOptions(local, web, true).rtcConfig.iceServers, []);
+  assert.equal(webConnectOptions(local, web, false), undefined);
+  assert.equal(webConnectOptions(local, "https://example.com", true), undefined);
+  assert.equal(webConnectOptions("wss://calls.example.com", web, true), undefined);
 });

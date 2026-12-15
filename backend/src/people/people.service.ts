@@ -24,7 +24,7 @@ export const windowOver = (createdAt: number) => Date.now() - createdAt > EDIT_W
 const MAX_STARRED = 2000;
 export const canChat = (u: { role: string }) => ROLES.includes(u.role);
 
-const personalPeerRoles = (u: { role: string }): string[] => {
+export const personalPeerRoles = (u: { role: string }): string[] => {
   if (u.role === "customer") return [...ROLES, "reseller"];
   if (u.role === "reseller") return ["customer"];
   return canChat(u) ? ROLES : [];

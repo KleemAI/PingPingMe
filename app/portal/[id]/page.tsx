@@ -88,7 +88,7 @@ export default function PortalRequest({ params }: { params: Promise<{ id: string
             {mine && <DisappearingPicker value={r.resellerDisappearSeconds} onChange={(v) => act("portal.disappearing", { requestId: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
           </div>
           <MessageList viewer="reseller" messages={shown} side={(m) => (m.direction === "in" ? "right" : "left")} wallpaper={false} />
-          <Composer allowViewOnce disabled={!mine ? "This request is no longer assigned to you" : undefined}
+          <Composer draftId={outKey} allowViewOnce disabled={!mine ? "This request is no longer assigned to you" : undefined}
             modes={[{ id: "team", kind: "reseller", label: "Message our team", hint: "Your coordinator will reply here" }]}
             onSend={async (_m, text, att, opts) => {
               // the bubble shows at once and says itself if it didn't go, so the box clears right away

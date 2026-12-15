@@ -19,6 +19,8 @@ android {
 }
 
 dependencies {
+  implementation project(":livekit_react-native")
+  implementation project(":livekit_react-native-webrtc")
   implementation 'androidx.core:core-ktx:1.13.1'
   // CallMessagingService takes over expo-notifications' own FCM service (which is open for this: priority -1)
   // the app ships expo-notifications itself (as a source project, or prebuilt from its local-maven-repo): compile against it only

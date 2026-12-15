@@ -1,13 +1,21 @@
-import { usbConnectOptions } from "@/shared/localCalls";
-import { playLoop } from "@/lib/playLoop";
-import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { callsApi } from "@/lib/calls/api";
+import { Meetings } from "./Meetings";
+import { InvitePeople } from "./InvitePeople";
+import { CallNotify } from "../../../modules/call-notify";
+import { useStore } from "@/lib/store";
+import { myDevice } from "@/lib/e2e";
+import { secureCall, reactions, reactionTopic } from "@/shared/secureCall";
+import { useCalls } from "./CallProvider";
+import { callAudioPublishing, usbConnectOptions } from "@/shared/localCalls";
+import { startCallTone } from "@/lib/callTone";
+import { shouldRingBack } from "@/shared/callTones";
+import { memo, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Modal, Platform, Pressable, ScrollView, Switch, Text, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAudioPlayer } from "expo-audio";
 import type { TrackReferenceOrPlaceholder } from "@livekit/react-native";
 import { requireLiveKit } from "@/lib/calls/globals.native";
-import { ConnectionState, DisconnectReason, Track, type AudioCaptureOptions, type LocalVideoTrack, type Participant } from "livekit-client";
+import { Room, RoomEvent, ConnectionState, DisconnectReason, Track, type AudioCaptureOptions, type LocalVideoTrack, type Participant } from "livekit-client";
 import { callDuration } from "@/lib/calls/format";
 import { setCallScreenOpen } from "@/lib/calls/events";
 import type { CallView } from "@/lib/types";
@@ -43,7 +51,7 @@ const BG = "#0E1621";
  * The microphone with the phone's echo cancelling, noise suppression and auto gain on (one object, so LiveKitRoom's
  * effects don't see a "new" option every render). These are WebRTC's defaults too; spelled out so nothing turns them off.
  */
-export const MIC: AudioCaptureOptions = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+export const MIC: AudioCaptureOptions = { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 };
 
 /**
  * Puts the phone in call audio mode before the room connects. On Android: MODE_IN_COMMUNICATION, voice-call audio
@@ -71,6 +79,8 @@ export async function startCallAudio(loud: boolean) {
  */
 export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, onRejoin, onRoomClosed }: Props) {
   const { AudioSession, LiveKitRoom } = requireLiveKit();
+  const { api, token: session } = useStore();
+  const [secured, setSecured] = useState<{room:Room; code:string; token:string}>();
   const [audioReady, setAudioReady] = useState(false);
   const gone = useRef(false);
   const retries = useRef(0);
@@ -80,7 +90,7 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
   // call audio mode (echo cancelling, earpiece / speaker routing) for as long as this screen is up
   useEffect(() => {
     let live = true;
-    startCallAudio(current.media === "video").catch(() => {}).finally(() => { if (live) setAudioReady(true); });
+    startCallAudio(current.media === "video").catch(() => { if (live) Alert.alert("Audio unavailable","Check your audio device and rejoin the call."); }).finally(() => { if (live) setAudioReady(true); });
     return () => {
       live = false;
       gone.current = true;
@@ -112,14 +122,37 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
     if (!gone.current) onHangUp();
   };
 
-  if (!audioReady) return <View style={{ flex: 1, backgroundColor: BG }} />;
+  useEffect(() => {
+    if (!audioReady || !meId) return;
+    let disposed = false;
+    let room: Room | undefined;
+    const stop = secureCall(callId, myDevice(meId, api, session ?? ""), (path, init) => api("/api/v1" + path, init),
+      async (key, code) => {
+        const { RNKeyProvider, RNE2EEManager } = requireLiveKit();
+        const provider = new RNKeyProvider({ sharedKey:true });
+        await provider.setSharedKey(key);
+        if (disposed) return;
+        room = new Room({ adaptiveStream: true, dynacast: true, publishDefaults: callAudioPublishing, audioCaptureDefaults: MIC,
+          encryption: { e2eeManager: new RNE2EEManager(provider, true) } });
+        await room.setE2EEEnabled(true);
+        if (!disposed) setSecured({ room, code, token: current.join.token });
+      }, () => {
+        if (!disposed) { Alert.alert("Secure connection failed", "Please try calling again."); onHangUp(); }
+      });
+    return () => { disposed = true; stop(); void room?.disconnect(); };
+  }, [audioReady, meId, callId, current.join.token]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!audioReady || !secured || secured.token !== current.join.token) return <View style={{ flex: 1, backgroundColor: BG, alignItems:"center",justifyContent:"center" }}>
+    <Text style={{color:"white"}}>Securing call…</Text>
+    <Pressable onPress={onHangUp}><Text style={{color:"#ff90a2",padding:24}}>End call</Text></Pressable>
+  </View>;
   return (
     // a new token (rejoin) remounts the room so it connects again with it (the old room disconnects as it unmounts,
     // before the new one connects, so the other person is never heard twice)
     <LiveKitRoom key={current.join.token} serverUrl={current.join.url} connectOptions={usbConnectOptions(current.join.url, __DEV__)} token={current.join.token} connect
-      audio={MIC} video={current.media === "video"} options={{ adaptiveStream: true, dynacast: true, audioCaptureDefaults: MIC }}
+      audio={MIC} video={current.media === "video"} room={secured.room}
       onDisconnected={(reason?: DisconnectReason) => { dropped(current.join.token, reason); }}>
-      <InCall call={current.call} media={current.media} meId={meId} canEndForAll={canEndForAll} onHangUp={() => { gone.current = true; onHangUp(); }}
+      <InCall code={secured.code} call={current.call} media={current.media} meId={meId} canEndForAll={canEndForAll} onHangUp={() => { gone.current = true; onHangUp(); }}
         onEndForAll={() => { gone.current = true; onEndForAll(); }} />
     </LiveKitRoom>
   );
@@ -127,35 +160,49 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
 
 const userOf = (p: Participant) => p.identity.split(":")[0];
 
-function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
-  call: CallView; media: CurrentCall["media"]; meId?: string; canEndForAll: boolean; onHangUp: () => void; onEndForAll: () => void;
+function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
+  code:string; call: CallView; media: CurrentCall["media"]; meId?: string; canEndForAll: boolean; onHangUp: () => void; onEndForAll: () => void;
 }) {
   const { AudioSession, VideoTrack, isTrackReference, useConnectionState, useLocalParticipant, useRemoteParticipants, useSpeakingParticipants, useTracks } = requireLiveKit();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const conn = useConnectionState();
-  const remotes = useRemoteParticipants();
+  const calls = callsApi(useStore().api);
+  const { minimized, setMinimized } = useCalls();
+  const room = requireLiveKit().useRoomContext();
+  const [reaction, setReaction] = useState("");
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const show = (text:string) => { clearTimeout(timer); setReaction(text); timer=setTimeout(()=>setReaction(""),3000); };
+    const receive = (data:Uint8Array, from?:Participant, _kind?:unknown, topic?:string) => {
+      if (from && topic===reactionTopic && data.length===1 && reactions[data[0]]) show((from.name||"Participant")+" "+reactions[data[0]]);
+    };
+    const joined = (p:Participant) => show((p.name || "Participant")+" joined");
+    room.on(RoomEvent.DataReceived,receive).on(RoomEvent.ParticipantConnected,joined);
+    return ()=>{clearTimeout(timer);room.off(RoomEvent.DataReceived,receive).off(RoomEvent.ParticipantConnected,joined);};
+  },[room]);
+  const remotes = [...useRemoteParticipants()].sort((a,b)=>Number(b.isSpeaking)-Number(a.isSpeaking));
   const speakingList = useSpeakingParticipants();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  const shares = useTracks([Track.Source.ScreenShare], { onlySubscribed: true });
   const cams = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }], { onlySubscribed: false });
   const [speaker, setSpeaker] = useState(media === "video");
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [page, setPage] = useState(0);
   const [now, setNow] = useState(Date.now);
   const [firstJoin, setFirstJoin] = useState<number | null>(null);
-  const ringback = useAudioPlayer(require("../../../assets/sounds/ringback.wav"));
 
-  const video = call.media === "video";
+
   const group = call.kind === "group";
   const mine = call.createdBy.id === meId;
   const connected = conn === ConnectionState.Connected;
   const alone = remotes.length === 0;
   // I started it and nobody else is in yet: "Ringing…" with ringback
-  const ringing = mine && alone && call.state === "ringing";
+  const ringing = shouldRingBack(mine, alone, call.state, call.answeredAt, firstJoin);
   const speaking = useMemo(() => new Set(speakingList.map((p) => p.identity)), [speakingList]);
   const nameOf = (p: Participant) => (p.isLocal ? "You" : p.name || call.participants.find((x) => x.userId === userOf(p))?.name || "Someone");
 
-  if (!alone && firstJoin === null) setFirstJoin(now);
+  if (connected && !alone && firstJoin === null) setFirstJoin(now);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -165,9 +212,8 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
   // focus. It only plays a sound: it never calls setAudioModeAsync, so the call's audio mode stays as set above.
   useEffect(() => {
     if (!(ringing && connected)) return;
-    try { playLoop(ringback); } catch {}
-    return () => { try { ringback.pause(); } catch {} };
-  }, [ringing, connected, ringback]);
+    return startCallTone(require("../../../assets/sounds/ringback.wav"), false);
+  }, [ringing, connected]);
 
 
   /** Android: the headset (Bluetooth first) when one is connected, null otherwise. */
@@ -210,9 +256,10 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
   const title = group ? call.groupName ?? "Group call" : call.peer?.name ?? call.participants.find((p) => p.userId !== meId)?.name ?? "Call";
 
   const live = (t: TrackReferenceOrPlaceholder) => isTrackReference(t) && !t.publication.isMuted && !!t.publication.track;
-  const remoteCams = cams.filter((t) => !t.participant.isLocal);
+  const remoteCams = cams.filter((t) => !t.participant.isLocal).sort((a,b)=>Number(b.participant.isSpeaking)-Number(a.participant.isSpeaking));
   const localCam = cams.find((t) => t.participant.isLocal);
-  const anyVideo = video && cams.some(live);
+  const shared = shares.find(t=>!t.participant.isLocal && live(t));
+  const anyVideo = !!shared || cams.some(live);
 
   const tile = (t: TrackReferenceOrPlaceholder, style: object, small?: boolean) => {
     const p = t.participant;
@@ -220,7 +267,7 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
     return (
       <View key={`${p.identity}-${t.source}`} style={[{ overflow: "hidden", backgroundColor: "#202E3C", borderWidth: 2, borderColor: talking ? "#22c55e" : "transparent" }, style]}>
         {live(t) && isTrackReference(t)
-          ? <VideoTrack trackRef={t} style={{ flex: 1 }} objectFit="cover" mirror={p.isLocal && facing === "user"} zOrder={small ? 1 : 0} />
+          ? <VideoTrack trackRef={t} style={{ flex: 1 }} objectFit={t.source===Track.Source.ScreenShare?"contain":"cover"} mirror={p.isLocal && facing === "user"} zOrder={small ? 1 : 0} />
           : <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><Avatar name={nameOf(p)} size={small ? 44 : 72} /></View>}
         {!small && (
           <View style={{ position: "absolute", left: 8, bottom: 6, flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -233,7 +280,7 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
   };
 
   let body: React.ReactNode;
-  if (anyVideo && remoteCams.length <= 1) {
+  if (shared) { body=tile(shared,{flex:1,marginTop:insets.top+64}); } else if (anyVideo && remoteCams.length <= 1) {
     // 1:1 video: the other person full screen, me small in the corner
     body = (
       <View style={{ flex: 1 }}>
@@ -273,15 +320,15 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
       const talking = !!other && speaking.has(other.identity);
       return (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <View style={{ padding: 6, borderRadius: 80, borderWidth: 3, borderColor: talking ? "#22c55e" : "transparent" }}>
-            <Avatar name={title} size={130} />
+          <View style={{ padding: 6, borderRadius: 200, borderWidth: 3, borderColor: talking ? "#22c55e" : "transparent" }}>
+            <Avatar name={title} icon="person" size={Math.max(76,Math.min(228,width*0.5,height*0.29))} />
           </View>
         </View>
       );
     }
     const people = [...remotes, localParticipant];
     return (
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: insets.top + 150, paddingHorizontal: 18, flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 18 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 18, paddingHorizontal: 18, flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 18 }}>
         {people.map((p) => (
           <View key={p.identity} style={{ width: 88, alignItems: "center", gap: 6 }}>
             <View style={{ padding: 3, borderRadius: 40, borderWidth: 2.5, borderColor: speaking.has(p.identity) ? "#22c55e" : "transparent" }}>
@@ -297,40 +344,180 @@ function InCall({ call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
     );
   }
 
-  const btn = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, onPress: () => void, on = false) => (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: on ? "#F1F5F9" : "rgba(255,255,255,0.16)", opacity: pressed ? 0.7 : 1 })}>
-      <Ionicons name={icon} size={26} color={on ? BG : "#fff"} />
+  const [shareOpen, setShareOpen] = useState(false);
+  const [includeAudio, setIncludeAudio] = useState(false);
+  const supportsAudio = !!CallNotify?.startPlaybackMix && Number(Platform.Version) >= 29;
+  const [more,setMore] = useState(false);
+  const [peopleOpen,setPeopleOpen] = useState(false);
+  const sharing = localParticipant.isScreenShareEnabled;
+  const short = height < 620;
+  const singleRow = width >= 600 || short;
+  const iconOnly = short && width < 600;
+  const size = singleRow || anyVideo ? 44 : 54;
+  const perform = (action:Promise<unknown>) => {
+    void action.catch(()=>Alert.alert("Call control unavailable","Check permissions and the connection, then try again."));
+  };
+  const control = (icon: React.ComponentProps<typeof Ionicons>["name"], label:string, press:()=>void, active=false, end=false) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press}
+      style={({pressed})=>({width:singleRow?"16.66%":"33.33%",alignItems:"center",gap:4,opacity:pressed?0.65:1})}>
+      <View style={{width:size,height:size,borderRadius:size/2,justifyContent:"center",alignItems:"center",backgroundColor:end?"#ed2349":active?"#cde7ff":"#26353f"}}>
+        <Ionicons name={icon} size={short?21:25} color={active?"#101719":"#fff"} style={end?{transform:[{rotate:"135deg"}]}:undefined}/>
+      </View>
+      {!iconOnly && <Text style={{fontSize:13,fontWeight:"500",textAlign:"center",color:active?"#a8d8ff":"#f7fafc"}}>{label}</Text>}
     </Pressable>
   );
 
+  const [mixing,setMixing] = useState(false);
+  useEffect(()=>{
+    if(!sharing) CallNotify?.stopPlaybackMix?.();
+  },[sharing]);
+  useEffect(()=>()=>{CallNotify?.stopPlaybackMix?.()},[]);
+  const beginShare = async (sound:boolean) => {
+    setMixing(false);
+    await localParticipant.setScreenShareEnabled(true,{audio:false});
+    if(!sound) return;
+    const id=localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track?.mediaStreamTrack.id;
+    if (id && await CallNotify?.startPlaybackMix?.(id)) {
+      if (localParticipant.isScreenShareEnabled) setMixing(true);
+      else CallNotify?.stopPlaybackMix?.();
+    }
+    else Alert.alert("Screen only","This device could not share playback audio.");
+  };
+  const share = () => {
+    if(Platform.OS!=="android") return Alert.alert("Screen sharing","Start sharing from Android or the web app.");
+    if (sharing) {
+      CallNotify?.stopPlaybackMix?.();
+      setMixing(false);
+      return perform(localParticipant.setScreenShareEnabled(false));
+    }
+    setIncludeAudio(false);
+    setShareOpen(true);
+  };
+  const headerButton = (icon:React.ComponentProps<typeof Ionicons>["name"],label:string,press:()=>void) => (
+    <Pressable onPress={press} accessibilityRole="button" accessibilityLabel={label}
+      style={{width:46,height:46,borderRadius:23,backgroundColor:"#202b30",alignItems:"center",justifyContent:"center"}}>
+      <Ionicons name={icon} size={23} color="#fff"/>
+    </Pressable>
+  );
+  const [floating,setFloating] = useState(false);
+  useEffect(()=>{
+    if (!floating) return;
+    const check = setInterval(()=>{if(!CallNotify?.isFloatingVideo?.()) setFloating(false)},400);
+    return ()=>clearInterval(check);
+  },[floating]);
+  if (floating) {
+    const preview = shared ?? remoteCams.find(live) ?? localCam;
+    return <View style={{flex:1,backgroundColor:BG,justifyContent:"center"}}>
+      {preview && live(preview) ? tile(preview,{flex:1},true) : <Text style={{color:"white",textAlign:"center"}}>{title}</Text>}
+    </View>;
+  }
+  if (minimized) {
+    const preview = shared ?? remoteCams.find(live) ?? localCam;
+    return <Pressable accessibilityLabel="Return to call" onPress={()=>setMinimized(false)} style={{flex:1,backgroundColor:"#182931",justifyContent:"center"}}>
+      {preview && live(preview) && tile(preview,{flex:1},true)}
+      <Text numberOfLines={1} style={{color:"white",padding:10,textAlign:"center"}}>{title} · {status}</Text>
+    </Pressable>;
+  }
   return (
-    <View style={{ flex: 1, backgroundColor: BG }}>
-      {body}
-      {/* name + status on top of everything */}
-      <View pointerEvents="none" style={{ position: "absolute", top: insets.top + 14, left: 16, right: 16, alignItems: "center" }}>
-        <Text style={{ color: "#fff", fontSize: 21, fontWeight: "700", textShadowColor: "#000", textShadowRadius: 4 }} numberOfLines={1}>{title}</Text>
-        <Text style={{ color: "rgba(255,255,255,0.8)", fontSize: 14, marginTop: 2, textShadowColor: "#000", textShadowRadius: 4 }}>
-          {status}{group && !alone ? ` · ${remotes.length + 1} in call` : ""}
-        </Text>
-      </View>
-      <View style={{ position: "absolute", left: 10, right: 10, bottom: insets.bottom + 16, padding: 12, alignItems: "center", gap: 12, borderRadius: 32, backgroundColor: "rgba(23,33,43,0.96)" }}>
-        <View style={{ flexDirection: "row", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
-          {btn(isMicrophoneEnabled ? "mic" : "mic-off", isMicrophoneEnabled ? "Mute" : "Unmute", () => { localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled).catch(() => {}); }, !isMicrophoneEnabled)}
-          {video && btn(isCameraEnabled ? "videocam" : "videocam-off", isCameraEnabled ? "Turn camera off" : "Turn camera on", () => { localParticipant.setCameraEnabled(!isCameraEnabled).catch(() => {}); }, !isCameraEnabled)}
-          {video && isCameraEnabled && btn("camera-reverse", "Flip camera", flip)}
-          {btn(speaker ? "volume-high" : "ear", speaker ? "Use earpiece" : "Use speaker", () => route(!speaker), speaker)}
-          <Pressable onPress={onHangUp} accessibilityRole="button" accessibilityLabel={group ? "Leave call" : "End call"}
-            style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: "#e5484d", opacity: pressed ? 0.7 : 1 })}>
-            <Ionicons name="call" size={26} color="#fff" style={{ transform: [{ rotate: "135deg" }] }} />
-          </Pressable>
+    <View style={{flex:1,backgroundColor:"#0c141e"}}>
+      {!!reaction && <Text style={{position:"absolute",top:insets.top+90,zIndex:9,alignSelf:"center",color:"white",backgroundColor:"#000b",padding:12,borderRadius:20,fontSize:18}}>{reaction}</Text>}
+      {!anyVideo && <CallPattern/>}
+      <View style={{flex:1,marginTop:anyVideo?0:insets.top+70}}>{body}</View>
+      <View style={{position:"absolute",top:insets.top+12,left:14,right:14,flexDirection:"row",alignItems:"center",gap:8}}>
+        {headerButton("contract-outline","Minimize call",()=>setMinimized(true))}
+        <View style={{flex:1,alignItems:"center"}}>
+          <Text numberOfLines={1} style={{fontSize:20,fontWeight:"600",color:"#fff",textShadowColor:"#000",textShadowRadius:5}}>{title}</Text>
+          <Text style={{fontSize:14,color:"#c9d4df",marginTop:3,textShadowColor:"#000",textShadowRadius:5}}>🔒 {status}{sharing?(mixing?" · Screen + audio":" · Sharing screen"):""}</Text>
         </View>
-        {group && canEndForAll && (
-          <Pressable onPress={onEndForAll} hitSlop={8} accessibilityRole="button" style={({ pressed }) => ({ paddingVertical: 4, paddingHorizontal: 12, opacity: pressed ? 0.6 : 1 })}>
-            <Text style={{ color: "#ff9a9e", fontSize: 14, fontWeight: "600" }}>End call for everyone</Text>
-          </Pressable>
-        )}
+        {headerButton("person-add-outline","Participants and add people",()=>setPeopleOpen(true))}
       </View>
+      <View style={{marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:28,borderColor:"#2b3a45",borderWidth:1,backgroundColor:"#142029",paddingVertical:short?8:14,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
+        {control("volume-high","Speaker",()=>route(!speaker),speaker)}
+        {control(isCameraEnabled?"videocam-off":"videocam",isCameraEnabled?"Stop video":"Video",()=>perform(localParticipant.setCameraEnabled(!isCameraEnabled)),isCameraEnabled)}
+        {control(isMicrophoneEnabled?"mic-off":"mic",isMicrophoneEnabled?"Mute":"Unmute",()=>perform(localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)),!isMicrophoneEnabled)}
+        {control("ellipsis-horizontal","More",()=>setMore(true))}
+        {control(sharing?"stop-circle":"share-outline",sharing?"Stop share":"Share",share,sharing)}
+        {control("call",group?"Leave":"End",onHangUp,false,true)}
+      </View>
+      <Modal visible={shareOpen} transparent animationType="fade" onRequestClose={()=>setShareOpen(false)}>
+        <Pressable accessibilityLabel="Cancel screen sharing" style={{flex:1,backgroundColor:"#0009"}} onPress={()=>setShareOpen(false)}/>
+        <ScrollView style={{flexGrow:0,maxHeight:"92%",backgroundColor:"#142029",borderTopLeftRadius:28,borderTopRightRadius:28}}
+          contentContainerStyle={{paddingHorizontal:20,paddingBottom:insets.bottom+16,gap:12}}>
+          <View style={{alignSelf:"center",width:40,height:4,borderRadius:2,backgroundColor:"#526471",marginTop:10}}/>
+          <View style={{alignItems:"center",gap:10,paddingHorizontal:10,paddingTop:6}}>
+            <View style={{backgroundColor:"#203d58",width:60,height:60,borderRadius:20,alignItems:"center",justifyContent:"center"}}>
+              <Ionicons name="desktop-outline" size={30} color="#96ceff"/>
+            </View>
+            <Text accessibilityRole="header" style={{fontSize:22,fontWeight:"700",color:"white",textAlign:"center"}}>Share your screen?</Text>
+            <Text style={{color:"#bfceda",textAlign:"center",fontSize:15}}>Everyone on this call can see what you share, including visible notifications.</Text>
+          </View>
+          {supportsAudio && <View style={{marginTop:6,flexDirection:"row",alignItems:"center",gap:12,padding:16,borderRadius:18,backgroundColor:"#20303d"}}>
+            <Ionicons name={includeAudio?"volume-high-outline":"volume-mute-outline"} size={23} color="#9ed3ff"/>
+            <View style={{flex:1,gap:4}}>
+              <Text style={{color:"white",fontSize:16,fontWeight:"600"}}>Share device audio</Text>
+              <Text style={{color:"#bfceda",fontSize:13}}>{includeAudio?"Only supported apps. Muting your mic also mutes shared audio.":"Only your screen is shared. Your mic stays as it is."}</Text>
+            </View>
+            <Switch accessibilityLabel="Share device audio" value={includeAudio} onValueChange={setIncludeAudio}
+              trackColor={{false:"#536776",true:"#84c4ff"}} thumbColor={includeAudio?"#103657":"#f3f7ff"}/>
+          </View>}
+          <View style={{flexDirection:"row",gap:12,marginTop:4}}>
+            <Pressable accessibilityRole="button" onPress={()=>setShareOpen(false)} style={{flex:1,paddingVertical:14,borderRadius:16,backgroundColor:"#283943"}}>
+              <Text style={{textAlign:"center",fontWeight:"600",color:"white"}}>Cancel</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={()=>{setShareOpen(false);perform(beginShare(includeAudio && supportsAudio))}} style={{flex:2,paddingVertical:14,borderRadius:16,backgroundColor:"#8ccaff"}}>
+              <Text style={{textAlign:"center",fontWeight:"700",color:"#08223d"}}>{includeAudio && supportsAudio?"Share with audio":"Share screen only"}</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </Modal>
+      <Modal visible={more||peopleOpen} transparent animationType="fade" onRequestClose={()=>{setMore(false);setPeopleOpen(false)}}>
+        <Pressable accessibilityLabel="Close menu" style={{flex:1,backgroundColor:"#0007"}} onPress={()=>{setMore(false);setPeopleOpen(false)}}/>
+        <View style={{backgroundColor:"#172329",padding:22,paddingBottom:insets.bottom+20,borderTopLeftRadius:26,borderTopRightRadius:26,maxHeight:"65%"}}>
+          <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+            <Text style={{fontWeight:"600",fontSize:19,color:"#fff"}}>{peopleOpen?"In this call":"Call options"}</Text>
+            {headerButton("close","Close",()=>{setPeopleOpen(false);setMore(false)})}
+          </View>
+          {peopleOpen ? <ScrollView keyboardShouldPersistTaps="handled">{[localParticipant,...remotes].map(p=><View key={p.identity} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:10}}>
+            <Avatar name={nameOf(p)} size={38}/><Text style={{color:"#fff",flex:1}}>{nameOf(p)}</Text><Ionicons name={p.isMicrophoneEnabled?"mic":"mic-off"} color="#cedbe1" size={18}/>
+            {!p.isLocal && <ListenButton person={p}/>}
+            {canEndForAll && !p.isLocal && userOf(p)!==call.createdBy.id && <Pressable accessibilityLabel={"Manage "+nameOf(p)} onPress={()=>Alert.alert(nameOf(p),"Manage participant",[{text:"Mute mic",onPress:()=>perform(calls.moderate(call.id,userOf(p),"mute"))},{text:"Remove from call",style:"destructive",onPress:()=>perform(calls.moderate(call.id,userOf(p),"remove"))},{text:"Cancel",style:"cancel"}])}><Ionicons name="ellipsis-horizontal" size={24} color="white"/></Pressable>}
+          </View>)}{call.state === "active" && <InvitePeople call={call}/>}</ScrollView> : <ScrollView>
+            <Text style={{color:"#afe0ff",paddingVertical:10}}>Compare this code · {code}</Text>
+            <View style={{flexDirection:"row",justifyContent:"space-between"}}>{reactions.map((emoji,i)=><Pressable key={emoji} accessibilityLabel={"React "+emoji} onPress={()=>{setMore(false);perform(localParticipant.publishData(Uint8Array.of(i),{reliable:true,topic:reactionTopic}));setReaction("You "+emoji);setTimeout(()=>setReaction(""),3000)}}><Text style={{fontSize:22,paddingVertical:12}}>{emoji}</Text></Pressable>)}</View>
+            {mine && call.state==="active" && <Meetings callId={call.id}/>}
+            <Pressable onPress={()=>{setMore(false);setPeopleOpen(true)}}><Text style={{color:"#fff",paddingVertical:16}}>Participants ({remotes.length+1})</Text></Pressable>
+            {anyVideo && CallNotify?.enterFloatingVideo && <Pressable onPress={()=>{
+              setMore(false);
+              setTimeout(()=>void CallNotify?.enterFloatingVideo?.().then(ok=>{
+                if(ok) setFloating(true);
+                else Alert.alert("Picture-in-picture unavailable","Check the app’s picture-in-picture permission.");
+              }),250);
+            }}><Text style={{color:"#fff",paddingVertical:16}}>Picture-in-picture</Text></Pressable>}
+            {isCameraEnabled && <Pressable onPress={()=>{setMore(false);void flip()}}><Text style={{color:"#fff",paddingVertical:16}}>Switch camera</Text></Pressable>}
+            {group && canEndForAll && <Pressable onPress={()=>{setMore(false);onEndForAll()}}><Text style={{color:"#ff8995",paddingVertical:16}}>End call for everyone</Text></Pressable>}
+          </ScrollView>}
+        </View>
+      </Modal>
     </View>
   );
+}
+
+const shapes = ["planet-outline","chatbubble-outline","musical-notes-outline","sparkles-outline","camera-outline","paper-plane-outline","happy-outline","heart-outline","headset-outline","moon-outline"] as const;
+const CallPattern = memo(function CallPattern() {
+  const {width,height}=useWindowDimensions();
+  const cols=Math.ceil(width/60)+1;
+  return <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={{position:"absolute",inset:0,overflow:"hidden"}}>
+    {Array.from({length:cols*Math.ceil(height/60)},(_,i)=><Ionicons key={i} name={shapes[(i*3+Math.floor(i/cols))%shapes.length]} size={22+(i*7)%18} color="#19232e" style={{position:"absolute",left:(i%cols)*60-14+(Math.floor(i/cols)%2)*24,top:Math.floor(i/cols)*60,transform:[{rotate:((i*31)%80-40)+"deg"}]}}/>)}
+  </View>;
+});
+
+function ListenButton({person}:{person:Participant}) {
+  const [silent,setSilent] = useState(false);
+  return <Pressable onPress={()=>{
+    const pub = person.getTrackPublication(Track.Source.Microphone);
+    if(pub && "setSubscribed" in pub) {
+      (pub as import("livekit-client").RemoteTrackPublication).setSubscribed(silent);
+      setSilent(!silent);
+    }
+  }}><Text style={{color:"#9acbff",paddingVertical:12}}>{silent?"Listen":"Mute for me"}</Text></Pressable>;
 }

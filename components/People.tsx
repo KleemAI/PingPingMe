@@ -1,8 +1,10 @@
 "use client";
 
+import { attachmentLabel } from "@/mobile/src/shared/chatList";
 import { useChatSelection } from "./useChatSelection";
 import ChatWelcome from "./layout/ChatWelcome";
-import { ListChecks, Plus, SlidersHorizontal, Headphones, UserRound, Inbox, Mail } from "lucide-react";
+import { customerFilters, moreFilters } from "@/mobile/src/shared/customerFilters";
+import { Building2, ChevronDown, SquarePen, ListChecks, SlidersHorizontal, Headphones, UserRound, Inbox, Mail } from "lucide-react";
 import { ChatPhoto } from "@/components/ChatPhoto";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Ban, Check, Crown, Download, FolderOpen, Heart, Images, Info, Loader2, Lock, LogOut, Megaphone, MessagesSquare, MoreVertical, Pencil, Search, Settings, Trash2, UserMinus, UserPlus, Users, X } from "lucide-react";
@@ -22,13 +24,13 @@ import { E2E_GROUP_LIMIT, LOCKED_TEXT, convertForForward, filesOf, openMessage, 
 import type { E2EFile, MyDevice } from "@/lib/e2eCore";
 import { postingPrompt } from "../mobile/src/shared/posting";
 import { ask } from "@/components/Confirm";
-import { sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
+import { failedChatKeys, sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 import { CallHeaderButtons, GroupCallBanner } from "./calls/CallButtons";
 import { useCalls } from "./calls/CallProvider";
 import { callLogText } from "@/lib/client/calls/format";
 import type { CallLog, ScheduledMessage } from "@/lib/types";
 import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
-import { ChatMenu, FolderPicker, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
+import { ChatMenu, FolderPicker, FolderTabs, DraftMark, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { ALL, arrange, isMarkedUnread, MAX_FOLDERS, unreadChats, type ChatRef } from "@/lib/chatList";
 import { BubblesSkeleton, ChatRowsSkeleton, ThreadSkeleton } from "./Skeleton";
 import { typingText, useTyping, useTypingAll } from "@/lib/client/typing";
@@ -310,7 +312,8 @@ export default function People() {
     } catch {}
   },[customer?.me.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [category,setCategory]=useState("All chats");
-  const options = [["All chats",Inbox],["Unread",Mail],["Personal",UserRound],["Groups",Users],["Support",Headphones],["Communities",Megaphone]] as const;
+  const [more,setMore]=useState(false);
+  const options = [["All chats",Inbox],["Unread",Mail],["Personal",UserRound],["Groups",Users],["Customers",MessagesSquare],["Business",Building2],["Support",Headphones],["Communities",Megaphone]] as const;
   const {selection,setSelection,clearing,checked,toggleRow,clearSelected}=useChatSelection((r:ChatRef)=>r,reload);
   const [showBlocked, setShowBlocked] = useState(false);
   const [q, setQ] = useState("");
@@ -368,27 +371,27 @@ export default function People() {
   useClearUnreadMark(ix, chat ? { kind: "pm", id: chat.id } : group ? { kind: "group", id: group.id } : null);
 
   const t = q.trim().toLowerCase();
-  type Item = { key: string; name: string; at: number; unread: number; sub: string; group: boolean; announcement?: boolean; onClick: () => void; active: boolean; ref: ChatRef; menu: MenuChat };
+  type Item = { draftId?: string; key: string; name: string; at: number; unread: number; sub: string; group: boolean; announcement?: boolean; onClick: () => void; active: boolean; ref: ChatRef; menu: MenuChat };
   const allItems: Item[] = [
     ...(chats ?? []).filter((c) => !t || c.with.name.toLowerCase().includes(t) || matchesChatUsername(t, c.with.username)).map((c) => {
       const last = c.messages.at(-1);
       return {
-        key: c.id, name: c.with.name, at: c.lastMessageAt, unread: c.unread, group: false, active: chat?.id === c.id, ref: { kind: "pm" as const, id: c.id },
+        draftId:"pm:"+c.with.id, key: c.id, name: c.with.name, at: c.lastMessageAt, unread: c.unread, group: false, active: chat?.id === c.id, ref: { kind: "pm" as const, id: c.id },
         menu: { kind: "pm" as const, id: c.id, name: c.with.name, unread: c.unread, canClear: true, block: (() => {
           const isOff = !!c.blocked || blocked.some((p) => p.id === c.with.id);
           return { blocked: isOff, run: () => (isOff ? unblock(c.with) : block(c.with)) };
         })() },
-        sub: callPreview(last, me?.id, false) ?? (last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : "📎 Attachment"}` : ""),
+        sub: callPreview(last, me?.id, false) ?? (last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : attachmentLabel(last.attachments)}` : ""),
         onClick: () => setOpen({ kind: "pm", chatId: c.id, person: c.with }),
       };
     }),
     ...groups.filter((g) => !t || fuzzyScore(t, g.name) >= 0.55).map((g) => {
       const last = g.messages.at(-1);
       return {
-        key: g.id, name: g.name, at: g.lastMessageAt, unread: g.unread, group: true, announcement: !!g.announcement, active: group?.id === g.id,
+        draftId:"group:"+g.id, key: g.id, name: g.name, at: g.lastMessageAt, unread: g.unread, group: true, announcement: !!g.announcement, active: group?.id === g.id,
         ref: { kind: "group" as const, id: g.id }, menu: { kind: "group" as const, id: g.id, name: g.name, unread: g.unread, canClear: true },
         sub: !last ? `${num(memberCountOf(g))} members` : callPreview(last, me?.id, true) ?? (last.system ? last.text
-          : `${last.authorId === me?.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : "📎 Attachment"}`),
+          : `${last.authorId === me?.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : attachmentLabel(last.attachments)}`),
         onClick: () => setOpen({ kind: "group", id: g.id }),
       };
     }),
@@ -400,14 +403,16 @@ export default function People() {
     const last=customer.messages.at(-1);
     const unread=supportSeen===null?0:customer.messages.filter(m=>m.direction==="out" && m.createdAt>supportSeen && !m.disappeared).length;
     const ref={kind:"conv",id:"support"} as const;
-    if(!t || name.toLowerCase().includes(t)) allItems.push({key:"support",name,ref,menu:{...ref,name,unread,canClear:true},group:false,active:false,unread,at:last?.createdAt??0,
-      sub:!last?"Ask about products or orders":last.deleted?"Message deleted":last.viewOnce?"View-once media":plain(last.text)||"Attachment",onClick:()=>router.push("/c/chat")});
+    if(!t || name.toLowerCase().includes(t)) allItems.push({draftId:"support",key:"support",name,ref,menu:{...ref,name,unread,canClear:true},group:false,active:false,unread,at:last?.createdAt??0,
+      sub:!last?"Ask about products or orders":last.deleted?"Message deleted":last.viewOnce?"View-once media":plain(last.text)||attachmentLabel(last.attachments),onClick:()=>router.push("/c/chat")});
   }
-  const items = t ? allItems.sort((a, b) => b.at - a.at) : arrange(allItems, ix, tab, (i) => i.ref, (i) => i.at).filter(i=>{
+  const matches=customerFilters(customer,chats,groups,failedChatKeys());
+  const visible=arrange(allItems,ix,tab,i=>i.ref,i=>i.at);
+  const items = t ? allItems.sort((a,b)=>b.at-a.at) : visible.filter(i=>{
     if(category==="All chats") return true;
     if(category==="Unread") return i.unread || isMarkedUnread(ix,i.ref);
     if(category==="Communities") return i.announcement;
-    return i.ref.kind===(category==="Personal"?"pm":category==="Groups"?"group":"conv");
+    return matches(i.ref,category);
   });
   const folderUnread = (f: string) => unreadChats(allItems, ix, f, (i) => i.ref, (i) => i.unread);
   const newPeople = (found ?? []).filter((p) => !(chats ?? []).some((c) => c.with.id === p.id));
@@ -439,7 +444,7 @@ export default function People() {
 
           <h1 className="mr-auto text-2xl font-semibold tracking-tight">Chats</h1>
           {!t && <button aria-label="Select chats" title="Select chats" className="grid size-11 place-items-center rounded-full hover:bg-[var(--hover)]" onClick={()=>setSelection([])}><ListChecks size={22}/></button>}
-          {me?.role!=="reseller" && <button onClick={() => setCreating(true)} title="New chat" aria-label="New chat" className="pp-action grid size-11 place-items-center rounded-2xl"><Plus size={22} /></button>}</>}
+          </>}
         </div>
 
         {!selection && <div className="flex items-center gap-2 px-3 pb-2">
@@ -449,12 +454,19 @@ export default function People() {
               className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" />
             {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-[var(--muted)]"><X size={15} /></button>}
           </label>
-          {!t && <button aria-label="Filter chats" onClick={()=>setFilters(true)} className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--accent-soft)] px-3 text-sm font-semibold text-[var(--accent-strong)]"><SlidersHorizontal size={17}/> Filters</button>}
+          {!t && <button title="Filters" aria-label="Filter chats" onClick={()=>setFilters(true)} className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--accent-soft)] px-3 text-sm font-semibold text-[var(--accent-strong)]"><SlidersHorizontal size={20}/></button>}
         </div>}
         <Modal open={filters} onClose={()=>setFilters(false)} title="Filter chats">
+            {me?.role!=="reseller" && <button className="mb-3 flex min-h-11 w-full items-center justify-center rounded-xl bg-[var(--accent-soft)] font-medium text-[var(--accent-strong)]" onClick={()=>{setFilters(false);setCreating(true)}}><SquarePen size={18} className="mr-2"/>New chat</button>}
           <div className="grid grid-cols-2 gap-2">
-            {options.map(([name,Icon])=>name==="Support"&&!customer?null:<button key={name} aria-pressed={category===name} onClick={()=>{setCategory(name);setFilters(false)}} className="flex min-h-14 items-center gap-2 rounded-2xl border border-[var(--border)] px-3 text-sm hover:bg-[var(--hover)] aria-pressed:bg-[var(--active)]"><Icon size={18}/>{name}{name==="Unread" && <span>{folderUnread(tab)}</span>}{category===name&&<Check size={16}/>}</button>)}
+            {options.map(([name,Icon])=>!customer&&["Customers","Business","Support"].includes(name)?null:<button key={name} aria-pressed={category===name} onClick={()=>{setCategory(name);setFilters(false)}} className="flex min-h-14 items-center gap-2 rounded-2xl border border-[var(--border)] px-3 text-sm hover:bg-[var(--hover)] aria-pressed:bg-[var(--active)] aria-pressed:border-[var(--accent)]"><Icon size={18}/>{name}{name==="Unread" && <span className="ml-auto rounded-full bg-[var(--accent)] px-2 text-xs leading-5 text-[var(--on-primary)]">{folderUnread(tab)}</span>}{category===name&&<Check size={16}/>}</button>)}
           </div>
+          {customer && <>
+            <button aria-expanded={more} className="mt-3 flex min-h-12 w-full items-center justify-between border-t border-[var(--border)] text-sm font-semibold" onClick={()=>setMore(!more)}>More filters<ChevronDown size={18} className={more?"rotate-180":""}/></button>
+            {more && moreFilters.map(name=><button key={name} aria-pressed={category===name} className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-sm hover:bg-[var(--hover)] aria-pressed:bg-[var(--active)]" onClick={()=>{setCategory(name);setFilters(false)}}>
+              {name}<span className="ml-auto text-[var(--muted)]">{visible.filter(i=>matches(i.ref,name)).length}</span>{category===name&&<Check size={16}/>}
+            </button>)}
+          </>}
           <button className="mt-3 flex min-h-11 items-center gap-2 text-sm" onClick={()=>{setFilters(false);setShowBlocked(true)}}><Ban size={17}/>Blocked contacts ({blocked.length})</button>
         </Modal>
         {!t && !selection && category!=="All chats" && <button aria-label="Reset filter" className="mx-3 mb-2 flex min-h-10 items-center gap-2 self-start rounded-full bg-[var(--accent-soft)] px-4 text-sm font-semibold text-[var(--accent-strong)]" onClick={()=>setCategory("All chats")}>{category}<X size={16}/></button>}
@@ -476,7 +488,8 @@ export default function People() {
                   text={t ? "Enter at least 2 characters of a username." : "Search by username above, or make a group."} />
           )}
           {items.map((i) => row(i.key, i.name,
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1.5">
+              {i.draftId && <DraftMark id={i.draftId}/>}
               {(() => {
                 const typing = typingText(typingAll[`${i.ref.kind}:${i.ref.id}`] ?? [], i.group);
                 return typing ? <span className="flex-1 truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="flex-1 truncate">{i.sub}</span>;
@@ -747,7 +760,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
                 void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media);
               } : undefined} />}
             {!isBlocked && <ScheduledBar items={pmScheduled.items} textOf={pmSchedTools.textOf} onSave={pmSchedTools.onSave} />}
-            <Composer
+            <Composer draftId={pmKey}
               allowViewOnce
               replyTo={replyTo}
               onCancelReply={() => setReplyTo(null)}
@@ -858,7 +871,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
       <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
         onCallClick={!group.announcement && liveCall ? () => { void calls.joinGroup(liveCall.id); } : undefined} />
       {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={schedTools.textOf} onSave={schedTools.onSave} />}
-      <Composer
+      <Composer draftId={outKey}
         allowViewOnce
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}

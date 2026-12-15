@@ -105,7 +105,7 @@ export default function Chat() {
         <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")}
           onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} tools={tools} />
         {!blocked && <ScheduledBar items={scheduled.items} textOf={(s) => s.text} onSave={plainSave(act)} />}
-        <Composer
+        <Composer draftId={outKey}
           disabled={blocked ? `${ct.name} is blocked. Tap to unblock.` : undefined}
           onDisabledPress={blocked ? unblock : undefined}
           savedReplies={db.savedReplies}

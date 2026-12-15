@@ -22,6 +22,8 @@ export class ChatFolderEntity {
  */
 @Entity("chat_prefs")
 export class ChatPrefEntity {
+  @Column({ name: "muted_until", ...TS_NULL }) mutedUntil: number | null;
+  @Column({ type: "boolean", default: false }) archived: boolean;
   @PrimaryColumn({ name: "user_id", type: "varchar", length: 40 }) userId: string;
   @PrimaryColumn({ type: "varchar", length: 10 }) kind: string;
   @PrimaryColumn({ name: "chat_id", type: "varchar", length: 40 }) chatId: string;

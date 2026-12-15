@@ -16,18 +16,21 @@ try {
     assert.equal(auth.status(), 200);
     await page.goto("/inbox/customer");
     const create = page.getByRole("button", { name: "New chat", exact: true });
-    await create.waitFor();
+    const filters = page.getByRole("button", {name:"Filter chats",exact:true});
+    await filters.waitFor();
+    assert.equal(await create.count(),0);
     for (const mode of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: mode });
       await page.waitForFunction(expected => document.documentElement.classList.contains("dark") === expected, mode === "dark");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.screenshot({ path: ".next/review/inbox-" + width + "-" + mode + ".png" });
     }
+    await filters.click();
     await create.click();
     await page.getByRole("button", { name: "New group", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await page.goto("/inbox/customer");
-    await page.getByLabel("Filter chats").selectOption("all");
+    await filters.waitFor();
     await page.locator("section ul li button").first().click();
     await page.locator("textarea").first().waitFor();
     await page.getByRole("button", { name: "Record a voice note" }).waitFor();

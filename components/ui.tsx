@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceClip } from "./VoiceClip";
 import { useEffect, useRef, useState } from "react";
 import { Megaphone, X, Paperclip, Users, Lock, Loader2 } from "lucide-react";
 import { shapeOf, useFileUrl } from "@/lib/client/e2e";
@@ -204,7 +205,7 @@ function FileChip({ a, url }: { a: Attachment; url: string }) {
     return <a href={url} target="_blank" rel="noreferrer" className="mt-1 block"><img src={url} alt={a.name} loading="lazy" className="max-h-64 max-w-full rounded-md object-cover" /></a>;
   }
   if (a.mime.startsWith("audio/")) {
-    return <audio controls preload="metadata" src={url} aria-label={`Voice message ${a.name}`} className="mt-1 h-10 w-64 max-w-full" />;
+    return <VoiceClip src={url} label={`Voice message ${a.name}`} />;
   }
   if (a.mime.startsWith("video/")) {
     return (

@@ -1,8 +1,8 @@
-import { playLoop } from "@/lib/playLoop";
+import { startCallTone } from "@/lib/callTone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, AppState, Easing, Modal, Platform, Pressable, Text, Vibration, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { setAudioModeAsync, useAudioPlayer } from "expo-audio";
+import { setAudioModeAsync } from "expo-audio";
 import { useTheme } from "@/lib/theme";
 import { callsAvailable } from "@/lib/calls/globals";
 import { inCallRoom } from "@/lib/calls/events";
@@ -23,7 +23,6 @@ export function IncomingCall() {
   const { incoming, accept, decline } = useCalls();
   const { c } = useTheme();
   const g = useGlass();
-  const player = useAudioPlayer(require("../../../assets/sounds/new_order.wav"));
   const [pulse] = useState(() => new Animated.Value(0));
   // rings only on screen: in the background the phone-style call notification rings instead (modules/call-notify)
   const [active, setActive] = useState(AppState.currentState === "active");
@@ -51,13 +50,14 @@ export function IncomingCall() {
 
   // ring + vibrate while it's up; any change (answered, declined, ended) takes it down and stops both
   useEffect(() => {
-    if (!showing) return;
+    if (!showing || answering) return;
+    let stopTone: (() => void) | undefined;
     // never while a call's room is up (a second call is normally declined as busy before it gets here):
     // setAudioModeAsync puts Android in MODE_NORMAL on the loudspeaker, which turns the call's echo cancelling off.
     // Accepting takes this down (pause also gives up expo-audio's audio focus) before the call screen starts its audio.
     if (!inCallRoom()) {
       setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
-      try { playLoop(player); } catch {}
+      stopTone = startCallTone(require("../../../assets/sounds/new_order.wav"));
     }
     if (Platform.OS !== "web") Vibration.vibrate([0, 1000, 800], true);
     const anim = Animated.loop(Animated.sequence([
@@ -67,10 +67,10 @@ export function IncomingCall() {
     anim.start();
     return () => {
       anim.stop();
-      try { player.pause(); } catch {}
+      stopTone?.();
       if (Platform.OS !== "web") Vibration.cancel();
     };
-  }, [showing, player, pulse]);
+  }, [showing, answering, pulse]);
 
   useEffect(() => {
     if (!id) return;

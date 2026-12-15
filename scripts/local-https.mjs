@@ -73,7 +73,7 @@ if (!existsSync(join(dir, "secrets.json"))) {
 }
 const secrets = JSON.parse(read("secrets.json"));
 write("livekit.yaml", [
-  "port: 47881", "bind_addresses: [127.0.0.1]", "rtc:", "  tcp_port: 47882", "  udp_port: 47883",
+  "port: 47881", "bind_addresses: [127.0.0.1]", "rtc:", "  tcp_port: 47882", "  force_tcp: true", // USB reverse carries TCP only. Avoid the failed UDP negotiation.
   "  use_external_ip: false", "  enable_loopback_candidate: true",
   "  ips:", "    includes: [127.0.0.1/32]", "keys:", "  " + secrets.id + ": " + secrets.secret,
 ].join("\n"));

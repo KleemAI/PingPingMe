@@ -30,8 +30,8 @@ export async function roomToken(user: User, sessionId: string, room: string, ttl
   const at = new AccessToken(env.livekitApiKey, env.livekitApiSecret, {
     identity, name: user.name, ttl, attributes: { userId: user.id, role: user.role },
   });
-  // camera too on voice calls: switching a voice call to video doesn't need a new token. No screen share in v1.
-  at.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true, canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA] });
+  // Camera and optional screen video can be enabled by the participant during a voice call.
+  at.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true, canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO] });
   return { token: await at.toJwt(), identity };
 }
 
@@ -70,6 +70,15 @@ export class LiveKitRooms {
   }
 
   /** Best effort: puts these people's devices out of the room (taken out of the group while its call was going on). */
+  async mute(room: string, userId: string) {
+    for (const p of await this.api.listParticipants(room)) {
+      if (p.identity.split(":")[0] !== userId) continue;
+      for (const t of p.tracks) if (t.source === TrackSource.MICROPHONE) {
+        await this.api.mutePublishedTrack(room, p.identity, t.sid, true);
+      }
+    }
+  }
+
   async kick(room: string, userIds: string[]) {
     try {
       const list = await this.api.listParticipants(room);

@@ -63,7 +63,7 @@ export function CallScreen() {
 
   return (
     <>
-      <div className={minimized ? "hidden" : "fixed inset-0 z-[150] bg-[#0E1621] text-white"} aria-hidden={minimized}>
+      <div className={minimized ? "fixed bottom-20 right-4 z-[149] h-36 w-56 overflow-hidden rounded-2xl shadow-lg pointer-events-none [&_button]:hidden [&_div.absolute:not(:has(video))]:hidden" : "fixed inset-0 z-[150] bg-[#0E1621] text-white"} aria-hidden={minimized}>
         <CallRoom key={call.id} current={current} meId={meId} title={title} canEndForAll={canEndForAll} hidden={minimized}
           onHangUp={() => { void calls.leave(); }}
           onEndForAll={() => { void calls.end(); }}

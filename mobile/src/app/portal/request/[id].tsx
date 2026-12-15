@@ -54,7 +54,7 @@ export default function PortalRequest() {
           {mine && <DisappearingButton row value={r.resellerDisappearSeconds}
             onChange={(v) => act("portal.disappearing", { requestId: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
           <MessageList viewer="reseller" wallpaper={false} messages={shown} side={(m) => (m.direction === "in" ? "right" : "left")} />
-          <Composer allowViewOnce disabled={!mine ? "No longer assigned to you" : undefined} modes={[{ id: "team", kind: "reseller", label: "Message our team", hint: "your coordinator replies here" }]}
+          <Composer draftId={outKey} allowViewOnce disabled={!mine ? "No longer assigned to you" : undefined} modes={[{ id: "team", kind: "reseller", label: "Message our team", hint: "your coordinator replies here" }]}
             onSend={async (_m, text, att, opts) => {
               // not awaited: the box clears now, the bubble shows how it went
               const viewOnce = opts?.viewOnce;

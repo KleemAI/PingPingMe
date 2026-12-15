@@ -1,4 +1,5 @@
 "use client";
+import { useCalls } from "./calls/CallProvider";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -88,7 +89,7 @@ export function NewOrderAlert() {
   }), []);
 
   // Ring while any order is waiting; stop when the queue is empty.
-  const ringing = queue.length > 0;
+  const ringing = useCalls().phase === "idle" && queue.length > 0;
   useEffect(() => {
     if (!ringing) return;
     const a = new Audio("/sounds/new-order.wav");

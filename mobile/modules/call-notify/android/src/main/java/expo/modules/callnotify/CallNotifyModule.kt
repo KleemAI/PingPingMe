@@ -1,5 +1,8 @@
 package expo.modules.callnotify
 
+import android.app.PictureInPictureParams
+import android.util.Rational
+import expo.modules.kotlin.functions.Queues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -18,7 +21,19 @@ class CallNotifyModule : Module() {
     OnCreate {
       CallActivityListener.onAction = { sendEvent("onCallAction", mapOf<String, Any>()) }
     }
+    AsyncFunction("enterFloatingVideo") {
+      if (Build.VERSION.SDK_INT < 26) false else runCatching {
+        val params = PictureInPictureParams.Builder().setAspectRatio(Rational(4, 3)).build()
+        appContext.currentActivity?.enterPictureInPictureMode(params) == true
+      }.getOrDefault(false)
+    }.runOnQueue(Queues.MAIN)
+    Function("isFloatingVideo") {
+      Build.VERSION.SDK_INT >= 26 && appContext.currentActivity?.isInPictureInPictureMode == true
+    }
+    AsyncFunction("startPlaybackMix") { id: String -> (appContext.reactContext as? com.facebook.react.bridge.ReactContext)?.let { PlaybackMix.start(it, id) } ?: false }
+    Function("stopPlaybackMix") { PlaybackMix.stop() }
     OnDestroy {
+      PlaybackMix.stop()
       CallActivityListener.onAction = null
     }
 

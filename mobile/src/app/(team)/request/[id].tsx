@@ -82,7 +82,7 @@ export default function RequestWorkspace() {
           {res && <DisappearingButton row value={r.resellerDisappearSeconds}
             onChange={(v) => act("request.disappearing", { id: r.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
           <MessageList messages={resShown} side={(m) => (m.direction === "out" ? "right" : "left")} wallpaper={false} />
-          <Composer allowViewOnce disabled={closed ? "Request is closed" : undefined} savedReplies={db.savedReplies}
+          <Composer draftId={resKey} allowViewOnce disabled={closed ? "Request is closed" : undefined} savedReplies={db.savedReplies}
             modes={[...(res ? [{ id: "reseller", kind: "reseller" as const, label: `Message ${res.name}`, hint: "reseller only" }] : []), { id: "internal", kind: "internal", label: "Internal note", hint: "team only" }]}
             onSend={async (mode, text, att, opts) => {
               // not awaited: the box clears now, the bubble shows how it went
@@ -100,7 +100,7 @@ export default function RequestWorkspace() {
       {tab === "customer" && (conv ? (
         <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight + 56}>
           <MessageList messages={custShown} side={(m) => (m.direction === "out" ? "right" : "left")} onRetry={(m) => act("conv.retry", { messageId: m.id, text: m.text.replace("[fail]", "").trim() }, "Retrying…")} />
-          <Composer savedReplies={db.savedReplies}
+          <Composer draftId={custKey} savedReplies={db.savedReplies}
             modes={[{ id: "customer", kind: "customer", label: `Reply to ${ct.name.split(" ")[0]}`, hint: "reseller never sees this" }, { id: "internal", kind: "internal", label: "Internal note", hint: "team only" }]}
             onSend={async (mode, text, att) => {
               const audience = mode === "internal" ? "internal" : "customer";

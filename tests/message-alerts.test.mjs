@@ -48,3 +48,14 @@ test("customer and group alerts skip blocks, notes, system messages and deleted 
   for(const flags of [{system:true},{deleted:true},{call:{}}]) assert.equal(incomingMessages(state,[],[{id:"g",messages:[{...m,...flags}]}]).size,0);
   assert.equal(track(incomingMessages(state,[],[{id:"g",name:"Group",messages:[m]}]),"/inbox").path,"/people/group/g");
 });
+
+test("muting or archiving silences alerts without replay on restore",()=>{
+  for (const pref of [{mutedUntil:10},{archived:true}]) {
+    const track=alertTracker();
+    track(new Map(),"/inbox");
+    const alerts=(at,options)=>incomingMessages({...state,chatPrefs:{chats:[{kind:"pm",id:"p",...options}]}},[{...chat,id:"p",messages:[message(String(at),at)]}],[]);
+    assert.equal(track(alerts(3,pref),"/inbox"),undefined);
+    assert.equal(track(alerts(3,{}),"/inbox"),undefined);
+    assert.equal(track(alerts(11,{mutedUntil:10}),"/inbox")?.id,"11");
+  }
+});

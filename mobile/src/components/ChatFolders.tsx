@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { draftLabel, watchDrafts } from "@/shared/chatList";
+import { useSyncExternalStore, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import type { ChatPrefs } from "@/lib/types";
-import { ALL, FOLDER_NAME_MAX, MAX_FOLDERS, MAX_PINNED_CHATS, indexPrefs, isMarkedUnread, isPinned, liveTab, readAction, type ChatRef, type PrefIndex } from "@/lib/chatList";
+import { chatTabs, isArchived, isMuted, muteChoices, ALL, FOLDER_NAME_MAX, MAX_FOLDERS, MAX_PINNED_CHATS, indexPrefs, isMarkedUnread, isPinned, liveTab, readAction, type ChatRef, type PrefIndex } from "@/lib/chatList";
 import { Button, Sheet, T } from "./ui";
 import { confirm } from "./Confirm";
 
@@ -37,26 +38,26 @@ export function useClearUnreadMark(chat: ChatRef | null) {
 export function FolderTabs({ ix, value, onChange, unread }: { ix: PrefIndex; value: string; onChange: (v: string) => void; unread: (folder: string) => number }) {
   const { c } = useTheme();
   const [manage, setManage] = useState(false);
-  const tabs = [{ id: ALL, name: "All" }, ...ix.folders];
+  const tabs = chatTabs(ix);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 6 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6 }}>
         {tabs.map((f) => {
           const on = value === f.id, n = unread(f.id);
           return (
             <Pressable key={f.id} onPress={() => onChange(f.id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-              style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 9, borderBottomWidth: 3, borderColor: on ? c.accent : "transparent" }}>
-              <T size={14.5} weight={on ? "700" : "500"} color={on ? c.accentStrong : c.muted} numberOfLines={1}>{f.name}</T>
-              {n > 0 && <View style={{ backgroundColor: on ? c.accent : c.border, borderRadius: 9, minWidth: 18, height: 18, paddingHorizontal: 5, alignItems: "center", justifyContent: "center" }}>
-                <T size={10.5} weight="700" color={on ? "#fff" : c.text}>{n}</T>
+              style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, minHeight: 38, borderRadius: 20, backgroundColor: on ? c.accentSoft : c.card2 }}>
+              <T size={14} weight={on ? "700" : "500"} color={on ? c.accentStrong : c.muted} numberOfLines={1}>{f.name}</T>
+              {n > 0 && <View style={{ backgroundColor: on ? c.primary : c.border, borderRadius: 9, minWidth: 18, height: 18, paddingHorizontal: 5, alignItems: "center", justifyContent: "center" }}>
+                <T size={10.5} weight="700" color={on ? c.onPrimary : c.text}>{n}</T>
               </View>}
             </Pressable>
           );
         })}
       </ScrollView>
-      <Pressable onPress={() => setManage(true)} hitSlop={8} accessibilityLabel="Chat folders" style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 14, paddingVertical: 8 }}>
+      <Pressable onPress={() => setManage(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel={ix.folders.length ? "Chat folders" : "New folder"} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 14, paddingVertical: 8 }}>
         <Ionicons name={ix.folders.length ? "options-outline" : "folder-open-outline"} size={19} color={ix.folders.length ? c.muted : c.accent} />
-        {!ix.folders.length && <T size={13} weight="600" color={c.accent}>New folder</T>}
+        {!ix.folders.length && <Ionicons name="add-circle" size={13} color={c.accent} style={{position:"absolute",right:8,bottom:4,backgroundColor:c.card,borderRadius:7}} />}
       </Pressable>
       <FolderManager ix={ix} open={manage} onClose={() => setManage(false)} />
     </View>
@@ -68,6 +69,7 @@ export function RowMarks({ ix, chat, unread }: { ix: PrefIndex; chat: ChatRef; u
   const { c } = useTheme();
   return (
     <>
+      {isMuted(ix,chat) && <Ionicons name="notifications-off-outline" size={15} color={c.muted} accessibilityLabel="Muted" />}
       {isPinned(ix, chat) && <Ionicons name="pin" size={14} color={c.muted} accessibilityLabel="Pinned" />}
       {!unread && isMarkedUnread(ix, chat) && <View accessibilityLabel="Marked unread" style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: c.accent }} />}
     </>
@@ -88,6 +90,28 @@ export function SelectedTick() {
 export type MenuChat = ChatRef & { name: string; unread: number; canClear?: boolean; block?: { blocked: boolean; run: () => void } };
 
 /** Long-press menu: Pin / Unpin, Add to folder… / Remove from folder, Mark as read / unread, Clear history, Block. */
+function QuietActions({chat,ix,close}:{chat:ChatRef;ix:PrefIndex;close?:()=>void}) {
+  const {act}=useStore();
+  const [choosing,setChoosing]=useState(false);
+  const muted=isMuted(ix,chat), archived=isArchived(ix,chat);
+  const ref={kind:chat.kind,id:chat.id};
+  function mute(duration:string) {
+    setChoosing(false);
+    close?.();
+    void act("chat.mute",{...ref,duration},duration==="off"?"Chat unmuted":"Chat muted").catch(()=>{});
+  }
+  return <>
+    <ChatMenuAction icon={muted?"notifications-outline":"notifications-off-outline"} title={muted?"Unmute chat":"Mute chat"} onPress={()=>muted?mute("off"):setChoosing(!choosing)}/>
+    {choosing && !muted && <View style={{paddingLeft:24}}>
+      {muteChoices.map(o=><ChatMenuAction icon="time-outline" key={o.duration} title={o.label} onPress={()=>mute(o.duration)}/>)}
+    </View>}
+    <ChatMenuAction icon={archived?"arrow-undo-outline":"archive-outline"} title={archived?"Unarchive chat":"Archive chat"} onPress={()=>{
+      close?.();
+      void act("chat.archive",{...ref,on:!archived},archived?"Chat unarchived":"Chat archived").catch(()=>{});
+    }}/>
+  </>;
+}
+
 export function ChatActions({ chat, ix, folder, onClose }: { chat: MenuChat | null; ix: PrefIndex; folder: string; onClose: () => void }) {
   const { c } = useTheme();
   const { act } = useStore();
@@ -124,6 +148,7 @@ export function ChatActions({ chat, ix, folder, onClose }: { chat: MenuChat | nu
     <Sheet open onClose={onClose} title={picking ? `Add ${chat.name} to folder` : chat.name}>
       {picking ? <FolderPicker ix={ix} chat={ref} onDone={onClose} /> : (
         <View style={{ marginHorizontal: -6 }}>
+          <QuietActions chat={ref} ix={ix} close={onClose}/>
           {items.map((i) => (
             <Pressable key={i.label} onPress={i.onPress} accessibilityRole="menuitem" style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 6, paddingVertical: 13, borderRadius: 12, backgroundColor: pressed ? c.card2 : "transparent" })}>
               <Ionicons name={i.icon} size={21} color={i.danger ? c.danger : c.text} />
@@ -169,6 +194,7 @@ export function ChatOptionButtons({ chat, onClose, onOpenChat, onViewChats, onVi
   };
   if (!onOpenChat) return (
     <>
+      <QuietActions chat={chat} ix={ix} close={onClose}/>
       <ChatMenuAction icon={pinned ? "pin" : "pin-outline"} title={pinTitle} busy={savingPin} onPress={togglePin} />
       <ChatMenuAction icon="folder-open-outline" title={folderTitle} onPress={() => setPicking(true)} />
       <ChatMenuAction icon="brush-outline" title="Clear chat" danger onPress={async () => {
@@ -182,6 +208,7 @@ export function ChatOptionButtons({ chat, onClose, onOpenChat, onViewChats, onVi
   const warning = tone("amber");
   return (
     <>
+      <QuietActions chat={chat} ix={ix} close={onClose}/>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
         <ChatInfoAction label="Message" icon="chatbubble-ellipses-outline" highlighted onPress={onOpenChat} />
         <ChatInfoAction label={pinned ? "Unpin" : "Pin"} accessibilityLabel={pinTitle}
@@ -338,4 +365,13 @@ function FolderManager({ ix, open, onClose }: { ix: PrefIndex; open: boolean; on
         : <T muted size={13}>You have {MAX_FOLDERS} folders — delete one to make another.</T>}
     </Sheet>
   );
+}
+
+export function DraftMark({id}: {id:string}) {
+  const {state, server} = useStore();
+  const key = JSON.stringify([server, state?.me.id, id]);
+  const label = useSyncExternalStore(watchDrafts, () => draftLabel(key), () => "");
+  const { c } = useTheme();
+  if (!label) return null;
+  return <T color={c.danger} size={12} weight="700">{label}</T>;
 }

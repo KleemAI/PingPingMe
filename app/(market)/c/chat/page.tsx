@@ -53,7 +53,7 @@ export default function CustomerChat() {
       <MessageList messages={shown} side={(m) => (m.direction === "in" ? "right" : "left")} />
       <ScheduledBar items={scheduled.items} textOf={(s) => s.text}
         onSave={(s, { repeat, ...c }) => act("scheduled.edit", { id: s.id, ...c, ...repeatEditPayload(repeat) }, editToast({ ...c, repeat }, s))} />
-      <Composer
+      <Composer draftId={"support"}
         modes={[{ id: "customer", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
         allowViewOnce
         onSend={async (_m, text, attachments, opts) => {

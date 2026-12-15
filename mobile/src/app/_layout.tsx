@@ -13,6 +13,7 @@ import { ConfirmHost } from "@/components/Confirm";
 import { BusyBar } from "@/components/BusyBar";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
 import { CallProvider } from "@/components/calls/CallProvider";
+import { ActiveCall } from "@/components/calls/ActiveCall";
 import { IncomingCall } from "@/components/calls/IncomingCall";
 import { FullScreenCallGate } from "@/components/calls/FullScreenCallPermission";
 
@@ -60,6 +61,7 @@ function Root() {
         <Stack.Screen name="shop" options={{ headerShown: false }} />
         <Stack.Screen name="reminders" options={{ title: "Reminders" }} />
         <Stack.Screen name="todo" options={{ title: "To-Do" }} />
+        <Stack.Screen name="meeting" options={{ title: "Join meeting" }} />
         <Stack.Screen name="call-test" options={{ title: "Call test" }} />
         <Stack.Screen name="call/[id]" options={{ headerShown: false, presentation: "fullScreenModal", gestureEnabled: false, animation: "fade" }} />
         <Stack.Screen name="devices" options={{ title: "Linked devices" }} />
@@ -83,6 +85,7 @@ function Root() {
       {state && token && <MessageAlerts key={state.me.id} />}
       <NewOrderAlert />
       <IncomingCall />
+      <ActiveCall />
       <ConfirmHost />
       <BusyBar />
     </View>

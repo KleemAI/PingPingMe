@@ -31,7 +31,7 @@ type Ctx = {
   startCall: (target: CallTarget, media: CallMedia) => Promise<void>;
   accept: (asVoice?: boolean) => Promise<void>;
   decline: () => Promise<void>;
-  joinGroup: (callId: string) => Promise<void>;
+  joinGroup: (callId: string, linkMedia?: CallMedia) => Promise<void>;
   /** Group: leave (the call goes on). Personal: same as end. */
   leave: () => Promise<void>;
   /** Personal: hang up for both. Group: end for everyone (creator / group admin). */
@@ -161,7 +161,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const ring = useCallback((call: CallView) => {
     const mine = myPart(call, meRef.current);
-    if (call.state === "ended" || call.createdBy.id === meRef.current || mine?.state !== "ringing") return;
+    if (call.state === "ended" || (call.createdBy.id === meRef.current && !call.ringStartedAt) || mine?.state !== "ringing") return;
     if (declined.current.has(call.id)) return;
     // another tab is in a call: that tab answers "busy"
     if (Object.keys(otherTabsRef.current).length) return;
@@ -190,7 +190,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const cur = currentRef.current;
     if (cur?.call.id === call.id) {
       if (call.state === "ended") setEnded(call);
-      putCurrent(call.state === "ended" ? null : { ...cur, call });
+      putCurrent(call.state === "ended" || myPart(call, meRef.current)?.state === "left" ? null : { ...cur, call });
     }
   }, [upsertGroup, putIncoming, putCurrent]);
 
@@ -375,17 +375,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     callsApi.decline(inc.id).catch(() => {});
   }, [putIncoming]);
 
-  const joinGroup = useCallback((callId: string) => guard(async () => {
+  const joinGroup = useCallback((callId: string, linkMedia?: CallMedia) => guard(async () => {
     if (!enabled) return;
     const cur = currentRef.current;
     if (cur?.call.id === callId) { setMinimized(false); return; }
     if (cur) { toast("You're already in a call", "error"); return; }
     if (Object.keys(otherTabsRef.current).length) { toast("You're in a call in another tab", "error"); return; }
     const known = groupCalls.find((g) => g.id === callId) ?? (incomingRef.current?.id === callId ? incomingRef.current : null);
-    const m = await media(known?.media ?? "audio");
+    const m = await media(linkMedia ?? known?.media ?? "audio");
     if (!m) return;
     try {
-      const r = await callsApi.join(callId);
+      const r = await (linkMedia ? callsApi.joinMeeting(callId) : callsApi.join(callId));
       if (incomingRef.current?.id === callId) putIncoming(null);
       open(r.call, r.join, r.call.media === "video" ? m : "audio");
     } catch (e) { fail(e); refreshActive(); }
@@ -446,6 +446,30 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const cur = currentRef.current;
     return cur ? settleCall(cur.call.id) : true;
   }, [settleCall]);
+
+  useEffect(() => {
+    if (!enabled || !meId) return;
+    let live = true;
+    const check = async () => {
+      const list = await callsApi.meetings().catch(()=>null);
+      if (!live || !list) return;
+      for (const meeting of list.meetings) {
+        const left = meeting.starts - Date.now();
+        if (left < -30000 || left > 300000 || currentRef.current) continue;
+        const key = "ping-meeting-" + meId + "-" + meeting.code;
+        if (sessionStorage.getItem(key)) continue;
+        sessionStorage.setItem(key,"1");
+        toast(meeting.title+" · "+new Date(meeting.starts).toLocaleTimeString());
+        if (document.hidden && typeof Notification!=="undefined" && Notification.permission==="granted") {
+          const alert=new Notification("Upcoming pingpingme call",{body:"Your meeting starts soon."});
+          alert.onclick=()=>{window.focus();window.location.assign(meeting.url)};
+        }
+      }
+    };
+    void check();
+    const timer=setInterval(()=>void check(),60000);
+    return ()=>{live=false;clearInterval(timer)};
+  },[enabled,meId,toast]);
 
   const phase: CallPhase = current
     ? (current.call.state === "ringing" && current.call.createdBy.id === meId ? "outgoing" : "in_call")

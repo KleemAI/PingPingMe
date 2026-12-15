@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import type { User } from "../common/contract";
 import { AllowCustomer, CurrentSession, CurrentUser } from "../auth/decorators";
@@ -26,8 +26,50 @@ export class CallsController {
   @Get("active")
   active(@CurrentUser() u: User) { return this.calls.active(u); }
 
+  @Get("meetings")
+  meetings(@CurrentUser() u:User) { return this.calls.meetings(u); }
+
+  @Post("meetings") @HttpCode(200)
+  createMeeting(@CurrentUser() u:User,@CurrentSession() sid:string,@Body() body:Record<string,unknown>) {
+    return this.calls.createMeeting(u,sid,body??{});
+  }
+
+  @Get("meetings/:code")
+  details(@CurrentUser() u:User,@Param("code") code:string) { return this.calls.meetingDetails(u,code); }
+
+  @Post("meetings/:code/remind") @HttpCode(200)
+  remind(@CurrentUser() u:User,@Param("code") code:string) { return this.calls.remind(u,code); }
+
+  @Post("meetings/:code/revoke") @HttpCode(200)
+  revoke(@CurrentUser() u:User,@Param("code") code:string) { return this.calls.revoke(u,code); }
+
+  @Post("meetings/:code/join") @HttpCode(200)
+  joinMeeting(@CurrentUser() u:User,@CurrentSession() sid:string,@Param("code") code:string,@Req() req:Request) {
+    return this.calls.joinMeeting(u,sid,code,req.hostname);
+  }
+
+  @Post(":id/moderate") @HttpCode(200)
+  moderate(@CurrentUser() u:User,@CurrentSession() sid:string,@Param("id") id:string,@Body() body:Record<string,unknown>) {
+    return this.calls.moderate(u,sid,id,body??{});
+  }
+
   @Get(":id")
   get(@CurrentUser() u: User, @Param("id") id: string) { return this.calls.get(u, id); }
+
+  @Post(":id/keys") @HttpCode(200)
+  keys(@CurrentUser() u: User, @CurrentSession() sid: string, @Param("id") id: string, @Body() b: Record<string, unknown>) {
+    return this.calls.keyExchange(u, sid, id, b);
+  }
+
+  @Get(":id/invitees")
+  invitees(@CurrentUser() u: User, @CurrentSession() sid: string, @Param("id") id: string, @Query("q") q?: string) {
+    return this.calls.invitees(u, sid, id, q);
+  }
+
+  @Post(":id/invite") @HttpCode(200)
+  invite(@CurrentUser() u: User, @CurrentSession() sid: string, @Param("id") id: string, @Body() b: { userId?: string }) {
+    return this.calls.invite(u, sid, id, b?.userId);
+  }
 
   @Post(":id/accept") @HttpCode(200)
   accept(@CurrentUser() u: User, @CurrentSession() sid: string, @Param("id") id: string, @Req() req: Request) {

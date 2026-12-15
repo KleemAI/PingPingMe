@@ -18,7 +18,7 @@ function useMediaOk() {
  * Video + voice icons for a chat header. `blockedText` = why calling isn't possible right now (e.g. you blocked them).
  * Hidden when calls are unavailable.
  */
-export function CallHeaderButtons({ target, blockedText }: { target: CallTarget; blockedText?: string }) {
+export function CallHeaderButtons({ target, blockedText, mediaOnly }: { mediaOnly?: CallMedia; target: CallTarget; blockedText?: string }) {
   const { available, startCall } = useCalls();
   const { toast } = useStore();
   const mediaOk = useMediaOk();
@@ -32,8 +32,8 @@ export function CallHeaderButtons({ target, blockedText }: { target: CallTarget;
   const tip = !mediaOk ? INSECURE_TEXT : undefined;
   return (
     <>
-      <button onClick={() => go("video")} title={tip ?? "Video call"} aria-label="Video call" className={cls}><Video size={20} /></button>
-      <button onClick={() => go("audio")} title={tip ?? "Voice call"} aria-label="Voice call" className={cls}><Phone size={18} /></button>
+      {mediaOnly !== "audio" && <button onClick={() => go("video")} title={tip ?? "Video call"} aria-label="Video call" className={mediaOnly?"grid size-11 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] hover:bg-[var(--hover)]":cls}><Video size={20} /></button>}
+      {mediaOnly !== "video" && <button onClick={() => go("audio")} title={tip ?? "Voice call"} aria-label="Voice call" className={mediaOnly?"grid size-11 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] hover:bg-[var(--hover)]":cls}><Phone size={18} /></button>}
     </>
   );
 }

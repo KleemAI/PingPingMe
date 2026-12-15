@@ -15,6 +15,8 @@ Customer / business  →  Our team  →  Reseller
    `postgresql://user:password@ep-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`
 3. In this folder copy `.env.example` to `.env` and paste it as `DATABASE_URL`.
 
+For databases with `DB_SYNC=false`, apply [add-chat-notifications.sql](sql/add-chat-notifications.sql) before deploying chat mute and archive.
+
 Tables are created automatically on first start (`DB_SYNC=true`) and the demo data is inserted (`SEED_DEMO=true`).
 
 For an existing database with `DB_SYNC=false`, apply [add-todo-notes.sql](sql/add-todo-notes.sql) before starting the API with Notes support. Run the script again on databases that already have Notes to add the formatted note column.

@@ -1,6 +1,8 @@
+import { saveDraft, readDraft } from "@/shared/chatList";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Animated, PanResponder, Share, ActivityIndicator, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
 import { dayDivider, time } from "@/lib/format";
@@ -615,7 +617,14 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
 export type ComposerMode = { id: string; label: string; hint: string; kind: "customer" | "reseller" | "internal" };
 
 /** Composer that shows WHO will receive the message before sending. */
-export function Composer({ modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledPress, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
+export function Composer(props: Parameters<typeof ChatComposer>[0]) {
+  const { state, server } = useStore();
+  const key = state?.me.id && props.draftId ? JSON.stringify([server, state.me.id, props.draftId]) : "";
+  return <ChatComposer key={key} {...props} draftId={key} />;
+}
+
+function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledPress, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
+  draftId: string | null;
   modes: ComposerMode[];
   onSend: (modeId: string, text: string, attachments: Attachment[], opts?: { viewOnce?: boolean }) => Promise<unknown>;
   /** "Schedule send": long-press Send (or the clock button) to pick a date and time; the server sends it then */
@@ -640,8 +649,11 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
 }) {
   const { c } = useTheme();
   const { upload, api, toast } = useStore();
-  const [modeId, setModeId] = useState(modes[0]?.id);
-  const [text, setText] = useState("");
+  const [sources, setSources] = useState(false);
+  const draftKey = draftId ?? "";
+  const [saved] = useState(() => readDraft(draftKey, modes));
+  const [modeId, setModeId] = useState(saved?.modeId ?? modes[0]?.id);
+  const [text, setText] = useState(saved?.text ?? "");
   useTypingSender(typing, text, !editing && !disabled);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -675,6 +687,9 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   // edit: the message's text goes in the box (an internal note stays a note)
   // whatever was being written waits aside and comes back when the edit ends
   const draft = useRef<{ text: string; files: Attachment[]; viewOnce: boolean; modeId?: string } | null>(null);
+  useEffect(() => {
+    if (!editing && !draft.current && !disabled) saveDraft(draftKey, text, modeId);
+  }, [draftKey, text, modeId, editing, disabled]);
   useEffect(() => {
     if (editing) {
       if (!draft.current) draft.current = { text, files, viewOnce, modeId };
@@ -712,17 +727,33 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
   const canSend = editing ? !!text.trim() && text.trim() !== editing.text.trim() : !!text.trim() || files.length > 0;
   // view once: only photos / videos, never on internal notes
   const viewOnceOk = !!allowViewOnce && !!mode && mode.kind !== "internal" && files.length > 0 && files.every(isMedia);
-  const addFile = async (f: PickedFile) => {
+  const storeFile = async (f: PickedFile) => {
     setBusy(true);
     setUploading(f.name);
     try {
       const up = encrypt ? await uploadEncrypted(f, api).catch((e) => { toast(e instanceof Error ? e.message : "Upload failed", "error"); throw e; }) : await upload(f);
-      setFiles((x) => [...x, up]);
+      return up;
     } catch {
       // Upload errors are displayed by the upload handler.
     } finally {
       setUploading(null);
       setBusy(false);
+    }
+  };
+  const addFile = async (file: PickedFile) => {
+    const uploaded = await storeFile(file);
+    if (uploaded) setFiles(previous => [...previous, uploaded]);
+  };
+  const sendVoice = async (file: PickedFile) => {
+    if (disabled || busy || uploading || editing || mode.kind === "internal") return false;
+    const uploaded = await storeFile(file);
+    if (!uploaded) return false;
+    try {
+      await onSend(mode.id, "", [uploaded]);
+      return true;
+    } catch {
+      toast("Voice note could not be sent", "error");
+      return false;
     }
   };
   const send = async () => {
@@ -735,6 +766,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
       // after an edit the screen ends editing, which brings the draft back (see above).
       // A send that finishes while an edit was started meanwhile: the saved draft is what just went out — drop it, keep the edit.
       if (!wasEditing) {
+        saveDraft(draftKey, "", modeId);
         if (draft.current) draft.current = null;
         else { setText(""); setFiles([]); setViewOnce(false); }
       }
@@ -783,16 +815,49 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
     setBusy(true);
     try { await onSend(mode.id, sticker, []); setEmoji(false); } catch {} finally { setBusy(false); }
   };
-  const attach = async () => {
+  const attach = async (source: "gallery" | "files" | "audio" | "camera") => {
     if (busy) return;
-    // photos, videos, PDFs and other documents
-    const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: true });
-    if (r.canceled) return;
-    for (const a of r.assets) await addFile({ uri: a.uri, name: a.name, mimeType: a.mimeType, file: (a as { file?: Blob }).file });
+    Keyboard.dismiss();
+    setSources(false);
+    try {
+      if (source === "files" || source === "audio") {
+        const result = await DocumentPicker.getDocumentAsync({
+          type: source === "audio" ? "audio/*" : "*/*", copyToCacheDirectory: true, multiple: true,
+        });
+        if (!result.canceled) for (const a of result.assets)
+          await addFile({uri:a.uri, name:a.name, mimeType:a.mimeType, file:a.file});
+        return;
+      }
+      if (source === "camera" && Platform.OS !== "web" && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        toast("Allow camera access to take a photo", "error");
+        setSources(true);
+        return;
+      }
+      const result = source === "camera"
+        ? await ImagePicker.launchCameraAsync({mediaTypes:["images"], quality:1})
+        : await ImagePicker.launchImageLibraryAsync({mediaTypes:["images","videos"], allowsMultipleSelection:true, quality:1});
+      if (result.canceled) return;
+      for (const a of result.assets) {
+        const name = a.fileName || a.uri.split("?")[0].split("/").pop();
+        await addFile({uri:a.uri, name:name && name.includes(".") && !name.startsWith("data:") ? name : a.type==="video"?"video.mp4":"photo.jpg", mimeType:a.mimeType, file:a.file});
+      }
+    } catch {
+      toast("Could not open the picker. Try another source.", "error");
+      setSources(true);
+    }
   };
 
   return (
     <View style={{ backgroundColor: c.header, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 8 }}>
+      <Sheet open={sources} title="Attach from" onClose={()=>setSources(false)}>
+        {([["gallery","images-outline","Photos and videos"],["camera","camera-outline","Take a photo"],["files","folder-open-outline","Browse files"],["audio","musical-notes-outline","Audio"]] as const).map(([id,icon,label])=>(
+          <Pressable key={id} accessibilityRole="button" onPress={()=>void attach(id)}
+            style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:12,padding:12,borderRadius:16,backgroundColor:pressed?c.card2:c.card})}>
+            <Ionicons name={icon} size={23} color={c.accentStrong}/><T style={{flex:1}} weight="500">{label}</T>
+            <Ionicons name="chevron-forward" size={16} color={c.muted}/>
+          </Pressable>
+        ))}
+      </Sheet>
       {open && (
         <View style={{ backgroundColor: c.card, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: c.border, marginBottom: 6, maxHeight: 220 }}>
           <ScrollView keyboardShouldPersistTaps="handled">
@@ -866,7 +931,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
           <Pressable onPress={toggleEmoji} hitSlop={6} style={{ padding: 9 }} accessibilityLabel={emoji ? "Show keyboard" : "Emoji and stickers"}>
             <Ionicons name={emoji ? "keypad-outline" : "happy-outline"} size={21} color={emoji ? c.accentStrong : c.muted} />
           </Pressable>
-          {!editing && <Pressable onPress={attach} accessibilityRole="button" accessibilityLabel="Add attachment" hitSlop={6} style={{ padding: 9, paddingLeft: 2 }}><Ionicons name="attach" size={21} color={c.muted} /></Pressable>}
+          {!editing && <Pressable disabled={busy} onPress={()=>{Keyboard.dismiss();setEmoji(false);setSources(true)}} onLongPress={()=>void attach("gallery")} accessibilityRole="button" accessibilityLabel="Add attachment" accessibilityHint="Choose photos, camera, files or audio. Hold for recent photos." hitSlop={6} style={{ padding: 9, paddingLeft: 2 }}><Ionicons name="attach" size={21} color={c.muted} /></Pressable>}
           <TextInput value={text} onChangeText={setText} multiline maxLength={MAX_MESSAGE} onSelectionChange={(e) => { sel.current = e.nativeEvent.selection; setSelection(sel.current.end > sel.current.start); }}
             ref={input} showSoftInputOnFocus
             onFocus={() => { setFocused(true); setEmoji(false); }} onBlur={() => { setFocused(false); setSelection(false); }} accessibilityLabel={mode.kind === "internal" ? "Internal note" : "Message"} placeholder={mode.kind === "internal" ? "Note" : "Message"}
@@ -874,7 +939,7 @@ export function Composer({ modes, onSend, onSchedule, savedReplies = [], disable
           {savedReplies.length > 0 && <Pressable accessibilityLabel="Saved replies" onPress={() => setShowSaved((s) => !s)} hitSlop={6} style={{ padding: 9 }}><Ionicons name="flash-outline" size={19} color={c.muted} /></Pressable>}
           {!!onSchedule && !editing && <Pressable onPress={openSchedule} hitSlop={6} style={{ padding: 9 }} accessibilityLabel="Schedule message"><Ionicons name="calendar-outline" size={20} color={c.muted} /></Pressable>}
         </View>
-        {mode.kind !== "internal" && !editing && <VoiceRecordButton onRecorded={addFile} disabled={busy} hideIdle={canSend || busy} />}
+        {mode.kind !== "internal" && !editing && <VoiceRecordButton key={mode.id} onRecorded={sendVoice} disabled={busy} hideIdle={canSend || busy} />}
         {(mode.kind === "internal" || editing || canSend || busy || Platform.OS === "web") && <Pressable onPress={send} disabled={busy || (!canSend && !(onSchedule && !editing))} delayLongPress={400} accessibilityLabel="Send" accessibilityHint={onSchedule && !editing ? "Long-press to schedule" : undefined}
           onLongPress={onSchedule && !editing ? openSchedule : undefined} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color, alignItems: "center", justifyContent: "center", opacity: !canSend ? 0.5 : 1 }}>
           {busy ? <ActivityIndicator color="#fff" /> : <Ionicons name={mode.kind === "internal" ? "document-text" : "send"} size={19} color="#fff" />}

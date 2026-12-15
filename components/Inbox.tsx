@@ -1,5 +1,6 @@
 "use client";
 
+import { attachmentLabel } from "@/mobile/src/shared/chatList";
 import { createdContact, reportInvitation } from "../mobile/src/shared/invitations";
 import { ChatPhoto } from "@/components/ChatPhoto";
 import { indexMessages } from "@/mobile/src/shared/inbox";
@@ -11,7 +12,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { validPhone, indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
 import { ForwardDialog, GroupView, NewGroup, PersonalChatView, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
-import { ChatMenu, FolderTabs, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
+import { ChatMenu, FolderTabs, DraftMark, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { arrange, hasUnread, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
 import { useE2E } from "@/lib/client/e2e";
 import { typingText, useTypingAll } from "@/lib/client/typing";
@@ -245,13 +246,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const tabs: { id: Filter; label: string; count?: number }[] = [
     { id: "open", label: "Open", count: count((c) => c.status !== "resolved") },
     { id: "mine", label: "Mine", count: count((c) => c.assigneeId === me.id && c.status !== "resolved") },
-    { id: "unassigned", label: "Unassigned", count: count((c) => !c.assigneeId && c.status !== "resolved") },
     { id: "unread", label: "Unread", count: unreadChats(allChats, ix, tab, refOf, unreadOf) },
-    { id: "unanswered", label: "Unanswered", count: count((c) => isUnanswered(db, c.id, now)) },
-    { id: "waiting_customer", label: "Waiting on customer" },
-    { id: "waiting_reseller", label: "Waiting on reseller" },
-    { id: "resolved", label: "Resolved" },
-    { id: "failed", label: "Failed sends", count: count((c) => failedIds.has(c.id)) },
     { id: "all", label: "All" },
     ...db.settings.labels.map((l) => ({ id: `label:${l.id}` as Filter, label: l.name })),
     ...(blockedCount || filter === "blocked" ? [{ id: "blocked" as Filter, label: "Blocked", count: blockedCount }] : []),
@@ -270,7 +265,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           {openNavigation && <button aria-label="Open navigation" onClick={openNavigation} className="pp-icon grid lg:hidden"><Menu size={20}/></button>}
           <h1 className="mr-auto text-2xl font-semibold tracking-tight">Chats</h1>
           {!term.text && <button aria-label="Select chats" title="Select chats" className="grid size-11 place-items-center rounded-full hover:bg-[var(--hover)]" onClick={()=>setSelection([])}><ListChecks size={22}/></button>}
-          <button onClick={() => setCreate(true)} title="New chat" aria-label="New chat" className="pp-action grid size-11 place-items-center rounded-2xl"><Plus size={22} /></button></>}
+          </>}
         </div>
         <Modal open={create} onClose={() => setCreate(false)} title="New chat">
           <div className="grid gap-3">
@@ -291,8 +286,9 @@ export default function Inbox({ kind }: { kind: ContactType }) {
             {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-[var(--muted)]"><X size={15} /></button>}
           </label>
           {!term.text && !selection && <button title="Filters" aria-label="Filter chats" aria-haspopup="dialog" onClick={() => setFilters(true)}
-            className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--accent-soft)] px-3 text-sm font-semibold text-[var(--accent-strong)]"><SlidersHorizontal size={17}/> Filters</button>}
+            className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--accent-soft)] px-3 text-sm font-semibold text-[var(--accent-strong)]"><SlidersHorizontal size={20}/></button>}
           <Modal open={filters} onClose={() => setFilters(false)} title="Filter chats">
+            <button className="mb-3 flex min-h-11 w-full items-center justify-center rounded-xl bg-[var(--accent-soft)] font-medium text-[var(--accent-strong)]" onClick={()=>{setFilters(false);setCreate(true)}}>New chat</button>
             <div className="grid grid-cols-2 gap-2">
               {quick.map(({id,label,icon:Icon}) => <button key={id} aria-pressed={current === id} onClick={() => choose(id)}
                 className={"flex min-h-14 items-center gap-2 rounded-2xl border px-3 text-left text-sm font-medium " + (current === id ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-[var(--border)] hover:bg-[var(--hover)]")}>
@@ -340,14 +336,15 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                 <li key={pc.id} className="group relative">
                   <button aria-pressed={selection ? checked(row) : undefined} onClick={() => selection ? toggleRow(row) : selectPm(pc.with.id)} onContextMenu={selection ? undefined : onMenu(row)} className={`flex w-full items-center gap-3 px-4 text-left transition-shadow ${pc.id === activePm?.id ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
                   {selection && <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full border border-[var(--accent-strong)] text-[var(--accent-strong)]">{checked(row) && <Check size={15}/>}</span>}
-                    <Avatar photo={pc.with.photo} name={pc.with.name} size={48} />
+                    <Avatar photo={pc.with.photo} name={pc.with.name} size={50} />
                     <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                       <div className="flex items-baseline justify-between gap-2">
                         <span title={pc.with.role === "team" ? "Personal · our team" : "Personal"} className="truncate text-base font-semibold">{pc.with.name}</span>
                         <span className={`shrink-0 text-xs ${pc.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent-strong)]" : "text-[var(--muted)]"}`}>{listTime(pc.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
-                        {typing ? <span className="truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="truncate">{callPreview(last, me.id, false) ?? (last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}` : "")}</span>}
+                        <DraftMark id={"pm:"+pc.with.id}/>
+                        {typing ? <span className="truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="truncate">{callPreview(last, me.id, false) ?? (last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : attachmentLabel(last.attachments)}` : "")}</span>}
                         <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={pc.unread} />
                         {pc.unread > 0 && <span className="pp-unread ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{pc.unread}</span>}
                       </div>
@@ -372,7 +369,8 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                         <span className={`shrink-0 text-xs ${g.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent-strong)]" : "text-[var(--muted)]"}`}>{listTime(g.lastMessageAt)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
-                        {typing ? <span className="truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="truncate">{!last ? `${memberCountOf(g).toLocaleString("en-US")} members` : callPreview(last, me.id, true) ?? (last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : "📎 Attachment"}`)}</span>}
+                        <DraftMark id={"group:"+g.id}/>
+                        {typing ? <span className="truncate font-medium text-[var(--accent)]">{typing}</span> : <span className="truncate">{!last ? `${memberCountOf(g).toLocaleString("en-US")} members` : callPreview(last, me.id, true) ?? (last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDevice) ? plain(msgText(last, myDevice)) : attachmentLabel(last.attachments)}`)}</span>}
                         <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={g.unread} />
                         {g.unread > 0 && <span className="pp-unread ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{g.unread}</span>}
                       </div>
@@ -393,7 +391,12 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               <li key={c.id} className="group relative">
                 <button aria-pressed={selection ? checked(row) : undefined} onClick={() => selection ? toggleRow(row) : select(c.id)} onContextMenu={selection ? undefined : onMenu(row)} className={`flex w-full items-center gap-3 px-4 text-left transition-shadow ${c.id === activeId ? "bg-[var(--active)]" : "hover:bg-[var(--hover)]"}`}>
                   {selection && <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full border border-[var(--accent-strong)] text-[var(--accent-strong)]">{checked(row) && <Check size={15}/>}</span>}
-                  <Avatar name={co?.name ?? ct.name} size={50} />
+                  <span className="relative shrink-0">
+                    <Avatar name={co?.name ?? ct.name} size={50} />
+                    <span className="absolute -right-1 -bottom-0.5 grid size-5 place-items-center rounded-full bg-[var(--panel-solid)] text-[var(--accent-strong)]" title={ct.type==="business"?"Business":"Customer"}>
+                      {ct.type==="business"?<Building2 size={14}/>:<UserIcon size={14}/>}
+                    </span>
+                  </span>
                   <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                     <div className="flex items-baseline justify-between gap-2">
                       <span title={[ct.name,ct.designation,c.channel,assignee?.name ?? "Unassigned",CONV_STATUS[c.status].label].filter(Boolean).join(" · ")} className="truncate text-base font-semibold">{co ? co.name : ct.name}</span>
@@ -401,18 +404,19 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                     </div>
 
                     <div className="mt-0.5 flex items-center gap-1 text-[13px] text-[var(--muted)]">
+                      <DraftMark id={"conv:"+c.id}/>
                       {failed ? <AlertCircle size={13} className="shrink-0 text-rose-500" /> : last?.direction === "out" && last.audience === "customer" && <Ticks m={last} />}
-                      <span className="truncate">{last?.deleted ? "🚫 This message was deleted" : last?.audience === "internal" ? `📝 ${plain(last.text)}` : last ? plain(last.text) || "Attachment" : (ct.type === "business" ? "Business" : "Customer") + " · " + c.channel}</span>
+                      <span className="truncate">{last?.deleted ? "🚫 This message was deleted" : last?.audience === "internal" ? `📝 ${plain(last.text)}` : last ? plain(last.text) || (last.viewOnce ? "View-once media" : attachmentLabel(last.attachments)) : (ct.type === "business" ? "Business" : "Customer") + " · " + c.channel}</span>
                       <span className="ml-auto" /><RowMarks ix={ix} chat={refOf(row)} unread={c.unread} />
                       {c.unread > 0 && <span className="pp-unread ml-auto min-w-[19px] shrink-0 rounded-full bg-[var(--accent)] px-1.5 text-center text-[11px] font-semibold leading-[19px] text-white">{c.unread}</span>}
                     </div>
                     {(ct.blockedAt || c.priority !== "normal" || c.status !== "open" || c.labels.length > 0) && <div className="mt-1 flex flex-wrap items-center gap-1">
                       {ct.blockedAt ? <BlockedPill /> : <>
-                        <StatusPill meta={CONV_STATUS[c.status]} />
+                        {c.status!=="open" && <StatusPill meta={CONV_STATUS[c.status]} />}
                         {c.priority !== "normal" && <StatusPill meta={PRIORITY[c.priority]} />}
                         {c.labels.map((id) => { const l = db.settings.labels.find((x) => x.id === id); return l ? <Tag key={id} size={12} style={{ color: l.color }} fill={l.color} /> : null; })}
                       </>}
-                      {!blockedRow && <span className="ml-auto truncate text-[11px] text-[var(--muted)]">{assignee ? assignee.name.split(" ")[0] : "Unassigned"}</span>}
+                      {!blockedRow && assignee && <span className="ml-auto truncate text-[11px] text-[var(--muted)]">{assignee ? assignee.name.split(" ")[0] : "Unassigned"}</span>}
                     </div>}
                   </div>
                 </button>
@@ -579,7 +583,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
         />
         {!blocked && <ScheduledBar items={scheduled.items} textOf={(s) => s.text}
           onSave={(s, { repeat, ...c }) => act("scheduled.edit", { id: s.id, ...c, ...repeatEditPayload(repeat) }, editToast({ ...c, repeat }, s))} />}
-        <Composer
+        <Composer draftId={outKey}
           savedReplies={db.savedReplies}
           modes={[
             { id: "customer", kind: "customer", label: `Reply to ${ct.name.split(" ")[0]}`, hint: `Sent to the customer via ${channel}` },

@@ -3,6 +3,10 @@ import { requireOptionalNativeModule } from "expo";
 export type CallAction = { action: "open" | "answer"; callId: string; media: "audio" | "video" };
 
 type CallNotifyNative = {
+  enterFloatingVideo?(): Promise<boolean>;
+  isFloatingVideo?(): boolean;
+  startPlaybackMix?(id: string): Promise<boolean>;
+  stopPlaybackMix?(): void;
   setSession(server: string | null, token: string | null): void;
   cancel(callId: string): void;
   /** Newer builds only. */

@@ -16,7 +16,7 @@ export const MAX_FOLDERS = 50;
 export const FOLDER_NAME_MAX = 24;
 export const MAX_FOLDER_CHATS = 200;
 
-const empty = (r: ChatPrefEntity) => !r.pinnedAt && !r.folders.length && !r.markedUnread && !r.clearedAt && !r.deletedAt;
+const empty = (r: ChatPrefEntity) => !r.archived && !r.mutedUntil && !r.pinnedAt && !r.folders.length && !r.markedUnread && !r.clearedAt && !r.deletedAt;
 
 /**
  * Your chat list, your way: pin chats to the top, sort them into folders, mark one unread, clear a chat's history for
@@ -38,8 +38,8 @@ export class ChatPrefsService {
     return {
       chatPrefs: {
         folders: folders.map((f) => ({ id: f.id, name: f.name })),
-        chats: rows.filter((r) => r.pinnedAt || r.folders.length || r.markedUnread || r.deletedAt || r.clearedAt).map((r) => ({
-          kind: r.kind as ChatKind, id: r.chatId, deletedAt: r.deletedAt ?? undefined, clearedAt: r.clearedAt ?? undefined, pinnedAt: r.pinnedAt ?? undefined,
+        chats: rows.filter((r) => r.archived || r.mutedUntil || r.pinnedAt || r.folders.length || r.markedUnread || r.deletedAt || r.clearedAt).map((r) => ({
+          archived: r.archived || undefined, mutedUntil: r.mutedUntil ?? undefined, kind: r.kind as ChatKind, id: r.chatId, deletedAt: r.deletedAt ?? undefined, clearedAt: r.clearedAt ?? undefined, pinnedAt: r.pinnedAt ?? undefined,
           folders: r.folders.length ? r.folders : undefined, unread: r.markedUnread || undefined,
         })),
       },
@@ -75,6 +75,22 @@ export class ChatPrefsService {
     else await tx.em.save(r);
   }
 
+  async mute(tx: Tx, p: Payload) {
+    const r = await this.row(tx, p);
+    const duration = oneOf(p.duration, ["off", "8h", "week", "always"] as const, "mute duration");
+    r.mutedUntil = duration === "off" ? null : duration === "always" ? 253402300799999
+      : Date.now() + (duration === "8h" ? 8 : 168) * 3600000;
+    await this.put(tx, r);
+  }
+
+  async archive(tx: Tx, p: Payload) {
+    const r = await this.row(tx, p);
+    if (typeof p.on !== "boolean") throw badRequest("Choose archive or unarchive");
+    r.archived = p.on;
+    if (p.on) r.pinnedAt = null;
+    await this.put(tx, r);
+  }
+
   /** chat.pin { kind, id, on } — pin to the top of your list (at most MAX_PINNED_CHATS) or unpin. */
   async pin(tx: Tx, p: Payload) {
     const r = await this.row(tx, p);
@@ -93,6 +109,7 @@ export class ChatPrefsService {
       }
     }
     if (live >= MAX_PINNED_CHATS) throw conflict(`You can pin up to ${MAX_PINNED_CHATS} chats — unpin one first`);
+    r.archived = false;
     r.pinnedAt = Date.now();
     await this.put(tx, r);
   }
@@ -123,6 +140,8 @@ export class ChatPrefsService {
       r.deletedAt = r.clearedAt;
       r.pinnedAt = null;
       r.folders = [];
+      r.archived = false;
+      r.mutedUntil = null;
     }
     r.markedUnread = false;
     await this.put(tx, r);
@@ -179,6 +198,6 @@ export class ChatPrefsService {
     tx.onlyUsers(tx.user.id);
     await tx.em.delete(ChatFolderEntity, { id: f.id });
     await tx.em.query(`UPDATE chat_prefs SET folders = array_remove(folders, $2) WHERE user_id = $1 AND $2 = ANY(folders)`, [tx.user.id, f.id]);
-    await tx.em.query(`DELETE FROM chat_prefs WHERE user_id = $1 AND pinned_at IS NULL AND cardinality(folders) = 0 AND NOT marked_unread AND cleared_at IS NULL`, [tx.user.id]);
+    await tx.em.query(`DELETE FROM chat_prefs WHERE user_id = $1 AND pinned_at IS NULL AND cardinality(folders) = 0 AND NOT marked_unread AND cleared_at IS NULL AND deleted_at IS NULL AND NOT archived AND muted_until IS NULL`, [tx.user.id]);
   }
 }

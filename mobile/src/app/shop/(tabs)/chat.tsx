@@ -1,3 +1,4 @@
+import { attachmentLabel } from "@/shared/chatList";
 import { router } from "expo-router";
 import { useCustomer } from "@/lib/store";
 import { plain } from "@/lib/chatFormat";
@@ -12,7 +13,7 @@ export default function CustomerChats() {
   const last = visible.at(-1);
   const unread = visible.filter((m) => m.direction === "out" && m.createdAt > seen).length;
   const sub = last
-    ? `${last.direction === "in" ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : last.text ? plain(last.text) : "📎 Attachment"}`
+    ? `${last.direction === "in" ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : last.text ? plain(last.text) : attachmentLabel(last.attachments)}`
     : "Ask us anything — products, prices, orders";
   return <PeopleList pinned={{ name: cs.business.name === "Your Company" ? "pingpingme support" : cs.business.name, sub, time: last?.createdAt, unread: seen ? unread : 0, onPress: () => router.push("/shop/support") }} />;
 }

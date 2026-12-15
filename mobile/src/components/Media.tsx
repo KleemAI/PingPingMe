@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Animated, Image, Platform, Pressable, View, type ImageSourcePropType } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Image, Platform, Pressable, View, type DimensionValue, type ImageSourcePropType } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import {
   RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState,
@@ -7,7 +7,7 @@ import {
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import type { Attachment } from "@/lib/types";
-import { T } from "./ui";
+import { T, Sheet } from "./ui";
 import { notice } from "./Confirm";
 import * as Sharing from "expo-sharing";
 import { File, Paths } from "expo-file-system";
@@ -24,9 +24,13 @@ export function useFileSource(a: Attachment) {
 }
 
 function VoicePlayer({ a, src: given, onLongPress, onPressInstead }: { a: Attachment; src?: { uri: string } } & MediaPress) {
-  const { c } = useTheme();
   const own = useFileSource(a);
-  const src = given ?? own;
+  return <VoiceClip src={given ?? own} onLongPress={onLongPress} onPressInstead={onPressInstead}/>;
+}
+
+function VoiceClip({ src, onLongPress, onPressInstead }: { src: { uri:string; headers?: Record<string,string> } } & MediaPress) {
+  const { c } = useTheme();
+  const [speed,setSpeed] = useState(1);
   const player = useAudioPlayer(src);
   const st = useAudioPlayerStatus(player);
   const toggle = () => {
@@ -34,15 +38,49 @@ function VoicePlayer({ a, src: given, onLongPress, onPressInstead }: { a: Attach
     if (st.duration && st.currentTime >= st.duration - 0.2) player.seekTo(0);
     player.play();
   };
+  const duration = Number.isFinite(st.duration) ? st.duration : 0;
+  const progress = duration > 0 ? Math.min(100, 100 * st.currentTime / duration) : 0;
+  const seekWidth = useRef(0);
+  function seek(position: number) {
+    if (onPressInstead) return onPressInstead();
+    if (duration > 0) void player.seekTo(Math.max(0, Math.min(position, duration)));
+  }
   return (
-    <Pressable onPress={onPressInstead ?? toggle} onLongPress={onLongPress} delayLongPress={350} accessibilityLabel={st.playing ? "Pause voice message" : "Play voice message"}
-      style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(0,0,0,0.06)", borderRadius: 18, paddingHorizontal: 10, paddingVertical: 6, marginTop: 4, minWidth: 170 }}>
-      <Ionicons name={st.playing ? "pause" : "play"} size={20} color={c.accentStrong} />
-      <View style={{ flex: 1, height: 3, backgroundColor: c.borderStrong, borderRadius: 2 }}>
-        <View style={{ width: `${st.duration ? Math.min(100, (st.currentTime / st.duration) * 100) : 0}%`, height: 3, backgroundColor: c.accentStrong, borderRadius: 2 }} />
-      </View>
-      <T size={11.5} muted>{clock(st.playing || st.currentTime ? st.currentTime : st.duration || 0)}</T>
-    </Pressable>
+    <View style={{flexDirection:"row",alignItems:"center",gap:8,minWidth:190,maxWidth:"100%",paddingVertical:4}}>
+      <Pressable accessibilityRole="button" onPress={onPressInstead ?? toggle} onLongPress={onLongPress} delayLongPress={350}
+        accessibilityLabel={st.playing ? "Pause voice message" : "Play voice message"}
+        style={{width:44,height:44,borderRadius:22,alignItems:"center",justifyContent:"center",backgroundColor:c.primary}}>
+        <Ionicons name={st.playing?"pause":"play"} size={20} color={c.onPrimary}/>
+      </Pressable>
+      <Pressable style={{flex:1,minHeight:44}} onLayout={e=>{seekWidth.current=e.nativeEvent.layout.width}}
+        accessibilityRole="adjustable" accessibilityLabel="Seek voice message"
+        accessibilityValue={{text:clock(st.currentTime)+" of "+clock(duration)}}
+        accessibilityActions={[{name:"increment"},{name:"decrement"}]}
+        onAccessibilityAction={e=>seek(st.currentTime+(e.nativeEvent.actionName==="increment"?5:-5))}
+        onLongPress={onLongPress} delayLongPress={350}
+        onPress={e=>seek(duration*e.nativeEvent.locationX/Math.max(1,seekWidth.current))}>
+        <View pointerEvents="none" style={{height:28,justifyContent:"center"}}>
+          <View style={{height:4,borderRadius:2,backgroundColor:c.borderStrong}}>
+            <View style={{width:(progress+"%") as DimensionValue,height:4,borderRadius:2,backgroundColor:c.accentStrong}}>
+              <View style={{position:"absolute",right:-5,top:-3,width:10,height:10,borderRadius:5,backgroundColor:c.accentStrong}}/>
+            </View>
+          </View>
+        </View>
+        <View pointerEvents="none" style={{flexDirection:"row",justifyContent:"space-between"}}>
+          <T size={12} muted>{clock(st.currentTime)}</T>
+          <T size={12} muted>{clock(duration)}</T>
+        </View>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={"Playback speed "+speed+"x"} onPress={onPressInstead ?? (() => {
+        const next = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
+        player.setPlaybackRate(next);
+        setSpeed(next);
+      })} style={{minWidth:44,minHeight:44,justifyContent:"center",alignItems:"center"}}>
+        <View style={{borderRadius:18,backgroundColor:c.accentSoft,paddingHorizontal:9,paddingVertical:5}}>
+          <T color={c.accentStrong} weight="700" size={13}>{speed}×</T>
+        </View>
+      </Pressable>
+    </View>
   );
 }
 
@@ -227,19 +265,46 @@ function PlainAttachment({ a, onLongPress, onPressInstead }: { a: Attachment } &
 
 export type PickedFile = { uri: string; name: string; mimeType?: string; file?: Blob };
 
-/** Mic button: tap to record, tap again to stop and attach (m4a, up to 5 minutes). Hidden in the web preview. */
-export function VoiceRecordButton({ onRecorded, disabled, hideIdle }: { hideIdle?: boolean; onRecorded: (f: PickedFile) => void; disabled?: boolean }) {
+/** Mic button: tap to record, tap again to review (m4a, up to 5 minutes). Hidden in the web preview. */
+export function VoiceRecordButton({ onRecorded, disabled, hideIdle }: { hideIdle?: boolean; onRecorded: (f: PickedFile) => Promise<boolean>; disabled?: boolean }) {
   const { c } = useTheme();
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const st = useAudioRecorderState(recorder, 250);
   const [starting, setStarting] = useState(false);
 
-  const stop = async () => {
-    await recorder.stop();
-    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
-    if (recorder.uri) onRecorded({ uri: recorder.uri, name: `voice-${Date.now()}.m4a`, mimeType: "audio/mp4" });
+  const [preview,setPreview] = useState<PickedFile | null>(null);
+  const [sending,setSending] = useState(false);
+  const stopping = useRef(false);
+  const active = useRef(false);
+  const mounted = useRef(false);
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{
+      mounted.current=false;
+      if(active.current) void setAudioModeAsync({allowsRecording:false,playsInSilentMode:true}).catch(()=>{});
+    };
+  },[]);
+  const stop = async (discard = false) => {
+    if (stopping.current || !active.current) return;
+    stopping.current = true;
+    try {
+      await recorder.stop();
+      active.current=false;
+      const uri=recorder.uri;
+      if (uri && !discard && mounted.current) setPreview({uri,name:"voice-"+Date.now()+".m4a",mimeType:"audio/mp4"});
+      else if (uri) new File(uri).delete();
+    } catch {
+      notice("Voice note","Could not finish this recording.","mic-off-outline");
+    } finally {
+      await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true}).catch(()=>{});
+      stopping.current=false;
+    }
   };
-  useEffect(() => { if (st.isRecording && st.durationMillis >= MAX_MS) stop(); }, [st.isRecording, st.durationMillis]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!st.isRecording) return;
+    const timeout = setTimeout(() => void stop(), Math.max(0, MAX_MS - st.durationMillis));
+    return () => clearTimeout(timeout);
+  }, [st.isRecording]); // eslint-disable-line react-hooks/exhaustive-deps -- schedule once per recording
 
   if (Platform.OS === "web") return null;
   const start = async () => {
@@ -247,22 +312,51 @@ export function VoiceRecordButton({ onRecorded, disabled, hideIdle }: { hideIdle
     try {
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) { notice("Microphone", "Allow microphone access in your phone settings to send voice notes.", "mic-off-outline"); return; }
+      if (!mounted.current) return;
+      active.current=true;
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
-      recorder.record();
+      if (mounted.current) recorder.record();
     } catch {
+      active.current=false;
+      await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true}).catch(()=>{});
       notice("Voice note", "Couldn't start recording on this phone.", "mic-off-outline");
     } finally {
       setStarting(false);
     }
   };
+  if (preview) {
+    const discard = () => {
+      if (sending) return;
+      setPreview(null);
+      try { new File(preview.uri).delete(); } catch { /* already evicted from cache */ }
+    };
+    return <Sheet open title="Review voice note" onClose={discard}>
+      <View style={{backgroundColor:c.card2,borderRadius:22,padding:14}}><VoiceClip src={{uri:preview.uri}}/></View>
+      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10}}>
+        <Pressable accessibilityRole="button" disabled={sending} onPress={discard} style={{minHeight:48,flexDirection:"row",gap:6,alignItems:"center",backgroundColor:c.card2,borderRadius:24,paddingHorizontal:12}}>
+          <Ionicons name="trash-outline" size={19} color={c.danger}/><T color={c.danger}>Discard</T>
+        </Pressable>
+        <Pressable accessibilityRole="button" disabled={disabled || sending} onPress={async()=>{
+          setSending(true);
+          try { if(await onRecorded(preview)) setPreview(null); }
+          finally {setSending(false);}
+        }} style={{minHeight:48,borderRadius:24,flexDirection:"row",alignItems:"center",justifyContent:"center",paddingHorizontal:16,gap:8,backgroundColor:c.primary}}>
+          <Ionicons name="send" size={17} color={c.onPrimary}/><T weight="600" color={c.onPrimary}>{sending?"Sending…":"Send voice note"}</T>
+        </Pressable>
+      </View>
+    </Sheet>;
+  }
   if (st.isRecording) {
     return (
-      <Pressable onPress={stop} hitSlop={6} accessibilityLabel="Stop and attach voice note" style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 9 }}>
+      <View style={{flexDirection:"row",alignItems:"center"}}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Discard recording" onPress={()=>void stop(true)} style={{padding:10}}><Ionicons name="trash-outline" size={20} color={c.danger}/></Pressable>
+      <Pressable accessibilityRole="button" onPress={()=>void stop()} hitSlop={4} accessibilityLabel="Stop and review voice note" style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 9 }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.danger }} />
         <T size={13} color={c.danger} weight="600">{clock(st.durationMillis / 1000)}</T>
         <Ionicons name="stop-circle" size={22} color={c.danger} />
       </Pressable>
+      </View>
     );
   }
   if (hideIdle) return null;

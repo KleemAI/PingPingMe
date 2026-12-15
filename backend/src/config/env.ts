@@ -72,7 +72,7 @@ export const env = {
   /** Groups up to this many members ring everyone; bigger groups only show "Join call". */
   get callRingGroupMax() { return posNum(process.env.CALL_RING_GROUP_MAX, 32); },
   /** Most people in one call (video costs far more bandwidth than voice). */
-  get callMaxVideo() { return posNum(process.env.CALL_MAX_VIDEO, 16); },
+  get callMaxVideo() { return posNum(process.env.CALL_MAX_VIDEO, 32); },
   get callMaxVoice() { return posNum(process.env.CALL_MAX_VOICE, 32); },
   /**
    * Redis (optional): rate limits shared by every API server, a cache for GET /state, and Socket.IO across servers.

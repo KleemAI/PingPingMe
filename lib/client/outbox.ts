@@ -112,6 +112,10 @@ export function discardItem(key: string, tmpId: string) {
  * Forget everything not yet sent (sign-out): the next account on this device must not see — or retry as itself —
  * the last one's messages. Sends already on their way finish quietly.
  */
+export function failedChatKeys() {
+  return new Set([...items].filter(([,list])=>list.some(item=>item.state==="failed")).map(([key])=>key));
+}
+
 export function clearOutbox() {
   const keys = [...items.keys()];
   items.clear();

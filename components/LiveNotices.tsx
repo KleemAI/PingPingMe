@@ -1,4 +1,5 @@
 "use client";
+import { useCalls } from "./calls/CallProvider";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -38,6 +39,7 @@ function ding() {
  * (A brand-new P2P order has its own full-screen alert: NewOrderAlert.) Rendered once inside StoreProvider.
  */
 export function LiveNotices() {
+  const {phase} = useCalls();
   const router = useRouter();
   const path = usePathname();
   const { state } = useStore();
@@ -68,15 +70,15 @@ export function LiveNotices() {
     if (document.hidden) {
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         try {
-          const sys = new Notification(n.title, { body: n.body, tag: `${t}-${id ?? ""}-${n.data?.kind ?? ""}` });
+          const sys = new Notification(n.title, { body: n.body, silent: phase !== "idle", tag: `${t}-${id ?? ""}-${n.data?.kind ?? ""}` });
           sys.onclick = () => { window.focus(); router.push(item.href); sys.close(); };
         } catch { /* some browsers allow notifications only from a service worker */ }
       }
-    } else ding();
+    } else if (phase === "idle") ding();
     const key = ++seq.current;
     setShown((s) => [{ ...item, key }, ...s].slice(0, MAX_SHOWN));
     setTimeout(() => close(key), SHOW_MS);
-  }), [router, close]);
+  }), [router, close, phase]);
 
   if (!shown.length) return null;
   return (

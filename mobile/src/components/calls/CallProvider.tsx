@@ -5,7 +5,7 @@ import { useStore } from "@/lib/store";
 import { canUsePeople } from "@/lib/people";
 import { callsAvailable } from "@/lib/calls/globals";
 import { CallApiError, callsApi } from "@/lib/calls/api";
-import { callScreenOpen, setCallBusy, subscribeCallEvents } from "@/lib/calls/events";
+import { setCallBusy, subscribeCallEvents } from "@/lib/calls/events";
 import { callEndText } from "@/lib/calls/format";
 import { dismissCallNotices } from "@/lib/push";
 import { CallNotify } from "../../../modules/call-notify";
@@ -17,6 +17,7 @@ export type CurrentCall = { call: CallView; join: CallJoin; media: CallMedia };
 export type CallPhase = "idle" | "outgoing" | "incoming" | "in_call";
 
 type Ctx = {
+  minimized: boolean; setMinimized: (v:boolean) => void;
   phase: CallPhase;
   meId?: string;
   /** Ringing for me right now (the full-screen incoming overlay). */
@@ -29,7 +30,7 @@ type Ctx = {
   startCall: (target: CallTarget, media: CallMedia) => Promise<void>;
   accept: (asVoice?: boolean) => Promise<void>;
   decline: () => Promise<void>;
-  joinGroup: (callId: string) => Promise<void>;
+  joinGroup: (callId: string, linkMedia?: CallMedia) => Promise<void>;
   /** Group: leave (the call goes on). Personal: same as end. */
   leave: () => Promise<void>;
   /** Personal: hang up for both. Group: end for everyone (creator / group admin). */
@@ -74,7 +75,7 @@ const RING_MS = 45_000;
 
 /** The phone-style "Incoming call" notification (Android app build; nothing in Expo Go), for the ring time left. */
 function showCallNotice(c: CallView) {
-  const left = Math.min(RING_MS, c.createdAt + RING_MS - Date.now());
+  const left = Math.min(RING_MS, (c.ringStartedAt ?? c.createdAt) + RING_MS - Date.now());
   try { CallNotify?.show?.(c.id, c.media, c.kind === "group" ? `${c.createdBy.name} · ${c.groupName ?? "Group"}` : c.createdBy.name, left); } catch { /* older build */ }
 }
 
@@ -86,6 +87,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const calls = useMemo(() => callsApi(api), [api]);
   const [incoming, setIncoming] = useState<CallView | null>(null);
   const [current, setCurrent] = useState<CurrentCall | null>(null);
+  const [minimized,setMinimized] = useState(false);
   const [groupCalls, setGroupCalls] = useState<CallView[]>([]);
   const [ended, setEnded] = useState<CallView | null>(null);
   // events arrive in listeners set up once, so they read the latest values from refs
@@ -113,7 +115,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const ring = useCallback((call: CallView) => {
     const mine = myPart(call, meRef.current);
-    if (call.state === "ended" || call.createdBy.id === meRef.current || mine?.state !== "ringing") return;
+    if (call.state === "ended" || (call.createdBy.id === meRef.current && !call.ringStartedAt) || mine?.state !== "ringing") return;
     const cur = currentRef.current;
     const inc = incomingRef.current;
     if (cur?.call.id === call.id) return; // already answered here
@@ -135,7 +137,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const cur = currentRef.current;
     if (cur?.call.id === call.id) {
       if (call.state === "ended") setEnded(call);
-      putCurrent(call.state === "ended" ? null : { ...cur, call });
+      putCurrent(call.state === "ended" || myPart(call, meRef.current)?.state === "left" ? null : { ...cur, call });
     }
   }, [upsertGroup, putIncoming, putCurrent]);
 
@@ -270,7 +272,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
     setEnded(null);
     putCurrent({ call, join, media });
-    router.push({ pathname: "/call/[id]", params: { id: call.id } });
+    setMinimized(false);
   };
 
   /** One call action at a time (a double tap must not start two calls). */
@@ -317,24 +319,21 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     calls.decline(inc.id).catch(() => {});
   }, [calls, putIncoming]);
 
-  const joinGroup = useCallback((callId: string) => guard(async () => {
+  const joinGroup = useCallback((callId: string, linkMedia?: CallMedia) => guard(async () => {
     if (Platform.OS === "web") return;
     if (!callsAvailable) { await notice("Calls need the new app", NO_CALLS_TEXT, "call-outline"); return; }
     const cur = currentRef.current;
     if (cur?.call.id === callId) {
-      // its screen is already open (under this one): go back to it — a second screen would connect a second room
-      // and the call would be heard twice
-      if (callScreenOpen(callId)) router.dismissTo({ pathname: "/call/[id]", params: { id: callId } });
-      else router.push({ pathname: "/call/[id]", params: { id: callId } });
+      setMinimized(false);
       return;
     }
     if (cur) { toast("You're already in a call", "error"); return; }
     const known = groupCalls.find((g) => g.id === callId) ?? incomingRef.current;
-    const media = known?.media ?? "audio";
+    const media = linkMedia ?? known?.media ?? "audio";
     const perm = await askPermissions(media === "video");
     if (!perm.ok) { toast("Allow the microphone to join calls", "error"); return; }
     try {
-      const r = await calls.join(callId);
+      const r = await (linkMedia ? calls.joinMeeting(callId) : calls.join(callId));
       if (incomingRef.current?.id === callId) putIncoming(null);
       open(r.call, r.join, perm.video ? r.call.media : "audio");
     } catch (e) { fail(e); refreshActive(); }
@@ -393,7 +392,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     : incoming ? "incoming" : "idle";
 
   return (
-    <CallCtx.Provider value={{ phase, meId, incoming, current, ended, groupCalls, startCall, accept, decline, joinGroup, leave, end, rejoin, settle, refreshActive }}>
+    <CallCtx.Provider value={{ minimized, setMinimized, phase, meId, incoming, current, ended, groupCalls, startCall, accept, decline, joinGroup, leave, end, rejoin, settle, refreshActive }}>
       {children}
     </CallCtx.Provider>
   );

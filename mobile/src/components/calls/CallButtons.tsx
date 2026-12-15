@@ -14,15 +14,15 @@ export const showCallUI = Platform.OS !== "web";
  * Voice + video icons for a chat header. `blockedText` = why calling isn't possible right now (e.g. you blocked them).
  * On app builds without call support the call manager says to install the latest version instead.
  */
-export function CallHeaderButtons({ target, blockedText }: { target: CallTarget; blockedText?: string }) {
+export function CallHeaderButtons({ target, blockedText, mediaOnly }: { mediaOnly?: CallMedia; target: CallTarget; blockedText?: string }) {
   const { c } = useTheme();
   const { startCall } = useCalls();
   if (!showCallUI) return null;
   const go = (media: CallMedia) => (blockedText ? notice(blockedText, undefined, "call-outline") : startCall(target, media));
   return (
     <>
-      <Pressable onPress={() => go("video")} hitSlop={8} accessibilityLabel="Video call"><Ionicons name="videocam-outline" size={24} color={c.text} /></Pressable>
-      <Pressable onPress={() => go("audio")} hitSlop={8} accessibilityLabel="Voice call"><Ionicons name="call-outline" size={21} color={c.text} /></Pressable>
+      {mediaOnly !== "audio" && <Pressable onPress={() => go("video")} hitSlop={mediaOnly?0:8} style={mediaOnly?{width:44,height:44,alignItems:"center",justifyContent:"center",backgroundColor:c.accentSoft,borderRadius:22}:undefined} accessibilityLabel="Video call"><Ionicons name="videocam-outline" size={24} color={mediaOnly?c.accentStrong:c.text} /></Pressable>}
+      {mediaOnly !== "video" && <Pressable onPress={() => go("audio")} hitSlop={mediaOnly?0:8} style={mediaOnly?{width:44,height:44,alignItems:"center",justifyContent:"center",backgroundColor:c.accentSoft,borderRadius:22}:undefined} accessibilityLabel="Voice call"><Ionicons name="call-outline" size={21} color={mediaOnly?c.accentStrong:c.text} /></Pressable>}
     </>
   );
 }

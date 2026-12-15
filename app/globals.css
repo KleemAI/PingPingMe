@@ -315,13 +315,20 @@ select optgroup {
 .pp-shell :focus-visible { outline:2px solid var(--accent-strong); outline-offset:-2px }
 .pp-shell .pp-write textarea:focus-visible { outline:none }
 .pp-list {background:var(--panel-solid)}
-.pp-list ul {padding:6px 8px}
+.pp-list ul {padding:4px 6px}
 .pp-list li.group { margin:2px 0 }
-.pp-list li.group > button:first-child { min-height:76px; padding:4px 12px; border-radius:14px }
+.pp-list li.group > button:first-child { min-height:74px; padding:3px 10px; border-radius:16px }
 .pp-list li.group > button:first-child > .border-b {border:0}
 .pp-list li.group > button:first-child[aria-pressed=true] { background:var(--active) }
-.pp-list li.group > button:first-child .text-base {font-size:15px}
-.pp-list li.group > button:first-child .mt-0\.5 {font-size:14px; margin-top:3px}
+.pp-list li.group > button:first-child .items-baseline > .truncate {font-size:16px; letter-spacing:-.015em}
+.pp-list li.group > button:first-child:has(.pp-unread) .items-baseline > .truncate {font-weight:700}
+.pp-list li.group > button:first-child:has(.pp-unread) .mt-0\.5 {color:var(--text)}
+.pp-list .pp-unread {min-width:21px; line-height:21px; font-size:12px; font-variant-numeric:tabular-nums}
+.pp-list .items-baseline {font-variant-numeric:tabular-nums}
+.pp-list li.group > button:first-child:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+.pp-list li.group > button:first-child {transition:background-color .15s ease}
+@media (prefers-reduced-motion:reduce){.pp-list li.group > button:first-child {transition:none}}
+.pp-list li.group > button:first-child .mt-0\.5 {font-size:14px; margin-top:4px}
 .pp-inbox .chat-wallpaper,.pp-home { background-color:var(--chat-bg);background-image:radial-gradient(ellipse at 70% 8%,color-mix(in srgb,var(--accent) 5%,transparent),transparent 64%) }
 .dark .pp-inbox .chat-wallpaper,.dark .pp-home {background-image:var(--glows)}
 .pp-shell .pp-composer { padding:12px 18px 16px; background:var(--panel-solid) }

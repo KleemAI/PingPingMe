@@ -435,6 +435,7 @@ export type CustomerRequest = { id: string; ref: string; title: string; status: 
 
 /** A self-registered customer: the catalogue, their chat with our team, their price requests. (P2P has its own GET /p2p.) */
 export type CustomerState = {
+  supportFilter?: { status: ConversationStatus; assigned: boolean };
   scope: "customer";
   me: User;
   profile: Contact;
@@ -610,7 +611,7 @@ export type ScheduledMessage = {
  */
 export type ChatKind = "pm" | "group" | "conv";
 export type ChatFolder = { id: string; name: string };
-export type ChatPref = { deletedAt?: number; clearedAt?: number; kind: ChatKind; id: string; pinnedAt?: number; folders?: string[]; unread?: boolean };
+export type ChatPref = { archived?: boolean; mutedUntil?: number; deletedAt?: number; clearedAt?: number; kind: ChatKind; id: string; pinnedAt?: number; folders?: string[]; unread?: boolean };
 export type ChatPrefs = { folders: ChatFolder[]; chats: ChatPref[] };
 
 /** Group chats. `messages` start from when you joined; view-once files show only until you opened them. */
@@ -659,7 +660,7 @@ export type CallView = {
   personalChatId?: string; peer?: { id: string; name: string }; // personal: the other person, from the viewer's side
   groupId?: string; groupName?: string;
   participants: { userId: string; name: string; state: CallPartState }[];
-  createdAt: number; answeredAt?: number; endedAt?: number; durationMs?: number;
+  createdAt: number; ringStartedAt?: number; answeredAt?: number; endedAt?: number; durationMs?: number;
 };
 /** How a device joins the LiveKit room: connect to `url` with `token` (valid 2 minutes, for this device only). */
 export type CallJoin = { url: string; token: string; room: string; identity: string };

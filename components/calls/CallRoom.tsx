@@ -4,13 +4,19 @@
  * The LiveKit side of a call in the browser. Loaded only through next/dynamic with ssr:false (CallScreen.tsx), so
  * livekit-client and navigator.mediaDevices are never touched on the server or during next build.
  */
-import { webSignal } from "../../mobile/src/shared/localCalls";
+import { myDevice } from "@/lib/client/e2e";
+import { secureCall, reactions, reactionTopic } from "../../mobile/src/shared/secureCall";
+import { Meetings } from "./Meetings";
+import { callsApi } from "@/lib/client/calls/api";
+import { InvitePeople } from "./InvitePeople";
+import { callAudioPublishing, webConnectOptions, webSignal } from "../../mobile/src/shared/localCalls";
+import { shouldRingBack } from "../../mobile/src/shared/callTones";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, Settings2, SwitchCamera, Video, VideoOff, Volume2,
+  ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, UserPlus, X, Ellipsis, ScreenShare, Video, Volume2,
 } from "lucide-react";
 import {
-  ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPresets, supportsAudioOutputSelection,
+  ConnectionState, DisconnectReason, ExternalE2EEKeyProvider, Room, RoomEvent, Track, VideoPresets, supportsAudioOutputSelection,
   type Participant, type RemoteTrack,
 } from "livekit-client";
 import { Avatar } from "@/components/ui";
@@ -59,10 +65,15 @@ export default function CallRoom(props: CallRoomProps) {
   const [canPlay, setCanPlay] = useState(true);
   const [micError, setMicError] = useState<string | null>(null);
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
+  const [verification, setVerification] = useState("");
+  const [reaction, setReaction] = useState("");
+  const shareDialog = useRef<HTMLDialogElement>(null);
+  const [shareSound, setShareSound] = useState(false);
   const [settings, setSettings] = useState(false);
   const [page, setPage] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [firstJoin, setFirstJoin] = useState<number | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const audioHost = useRef<HTMLDivElement>(null);
   const gone = useRef(false);
   const retries = useRef(0);
@@ -102,20 +113,42 @@ export default function CallRoom(props: CallRoomProps) {
   // one Room per token: a rejoin (fresh token) connects a new one
   useEffect(() => {
     const tok = current.join.token;
+    const provider = new ExternalE2EEKeyProvider();
+    const worker = new Worker("/call-worker.js");
     const r = new Room({
-      adaptiveStream: true, dynacast: true,
-      audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      encryption: { keyProvider: provider, worker },
+      adaptiveStream: true, dynacast: true, publishDefaults: callAudioPublishing,
+      audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 },
       videoCaptureDefaults: { resolution: VideoPresets.h720.resolution },
       // CallProvider hangs up on pagehide; a beforeunload that doesn't unload (a download, a tel:/mailto: link) must not drop the room
       disconnectOnPageLeave: false,
     });
     let disposed = false;
+    let reactionTimer: ReturnType<typeof setTimeout>;
+    const flash = (text: string) => {
+      clearTimeout(reactionTimer);
+      setReaction(text);
+      reactionTimer = setTimeout(() => setReaction(""), 3000);
+    };
+    r.on(RoomEvent.DataReceived, (bytes, sender, _, topic) => {
+      if (topic === reactionTopic && sender && bytes.length === 1 && reactions[bytes[0]]) flash((sender.name || "Participant") + " " + reactions[bytes[0]]);
+    });
+    r.on(RoomEvent.ParticipantConnected, p => flash((p.name || "Participant") + " joined"));
+    let signaling = false;
+    r.on(RoomEvent.SignalConnected, () => { signaling = true; });
     const bump = () => { if (!disposed) setTick((t) => t + 1); };
     const host = audioHost.current;
 
     r.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
       // remote voices must be attached to an <audio> element to be heard
-      if (track.kind === Track.Kind.Audio && host) host.appendChild(track.attach());
+      if (disposed) return;
+      if (track.kind === Track.Kind.Audio && host && track.attachedElements.length === 0) {
+        const audio = track.attach();
+        host.appendChild(audio);
+        void audio.play().catch(() => {
+          if (!disposed && audio.isConnected && audio.paused) setCanPlay(false);
+        });
+      }
       bump();
     });
     r.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => { track.detach().forEach((el) => el.remove()); bump(); });
@@ -130,14 +163,30 @@ export default function CallRoom(props: CallRoomProps) {
     setRoom(r);
     setConn(ConnectionState.Connecting);
 
-    (async () => {
+    setVerification("");
+    const failure = () => {
+      if (disposed) return;
+      setMicError("Secure connection failed. End the call and try again.");
+      void r.disconnect();
+    };
+    const stopKeys = secureCall(call.id, myDevice(meId!), (path, init) => fetch("/api" + path, init), async (key, code) => {
+      await provider.setKey(key);
+      if (disposed) return;
+      await r.setE2EEEnabled(true);
+      if (disposed) return;
+      setVerification(code);
       try {
-        await r.connect(webSignal(current.join.url, window.location.origin, process.env.NODE_ENV === "development"), tok);
+        // Strict Mode cleans up the first mount before this microtask runs.
+        await Promise.resolve();
+        if (disposed) return;
+        const origin = window.location.origin;
+        const dev = process.env.NODE_ENV === "development";
+        await r.connect(webSignal(current.join.url, origin, dev), tok, webConnectOptions(current.join.url, origin, dev));
       } catch {
         if (!disposed) void dropped(tok);
         return;
       }
-      if (disposed) return;
+      if (disposed) { void r.disconnect(); return; }
       retries.current = 0; // each drop gets its own two tries, not two per call
       setCanPlay(r.canPlaybackAudio);
       try {
@@ -153,13 +202,20 @@ export default function CallRoom(props: CallRoomProps) {
       }
       Room.getLocalDevices("videoinput", false).then((d) => { if (!disposed) setCams(d); }).catch(() => {});
       bump();
-    })();
+    }, failure);
 
     return () => {
       disposed = true;
+      clearTimeout(reactionTimer);
+      stopKeys();
+      worker.terminate();
       r.removeAllListeners();
       r.remoteParticipants.forEach((p) => p.audioTrackPublications.forEach((pub) => pub.track?.detach().forEach((el) => el.remove())));
-      void r.disconnect();
+      if (!signaling && r.state === ConnectionState.Connecting) {
+        r.once(RoomEvent.SignalConnected, () => { void r.disconnect(); });
+      } else {
+        void r.disconnect();
+      }
     };
   }, [current.join.token]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -175,24 +231,24 @@ export default function CallRoom(props: CallRoomProps) {
     return () => clearInterval(t);
   }, []);
 
-  const remotes = room ? Array.from(room.remoteParticipants.values()) : [];
+  const remotes = room ? Array.from(room.remoteParticipants.values()).sort((a,b)=>Number(b.isSpeaking)-Number(a.isSpeaking)) : [];
   const local = room?.localParticipant;
   const alone = remotes.length === 0;
   const connected = conn === ConnectionState.Connected;
-  const video = call.media === "video";
+
   const group = call.kind === "group";
   const mine = call.createdBy.id === meId;
   // I started it and nobody else is in yet: "Ringing…" with ringback
-  const ringing = mine && alone && call.state === "ringing";
+  const ringing = shouldRingBack(mine, alone, call.state, call.answeredAt, firstJoin);
 
   useEffect(() => { if (!alone && firstJoin === null) setFirstJoin(Date.now()); }, [alone, firstJoin]);
 
   useEffect(() => {
     if (!(ringing && connected)) return;
     const a = new Audio(RINGBACK_URL);
-    a.loop = true;
+    a.loop = false;
     a.play().catch(() => {});
-    return () => { a.pause(); a.src = ""; };
+    return () => { a.muted = true; a.pause(); a.removeAttribute("src"); a.load(); };
   }, [ringing, connected]);
 
   const micOn = local?.isMicrophoneEnabled ?? false;
@@ -231,10 +287,11 @@ export default function CallRoom(props: CallRoomProps) {
     return !!pub?.track && !pub.isMuted;
   };
   const remoteCams = remotes.filter(camLive);
-  const anyVideo = video && !hidden && (remoteCams.length > 0 || (!!local && camLive(local)));
+  const shared = remotes.find(p=>p.getTrackPublication(Track.Source.ScreenShare)?.track);
+  const anyVideo = !hidden && (!!shared || remoteCams.length > 0 || (!!local && camLive(local)));
 
   let body: React.ReactNode;
-  if (anyVideo && remotes.length <= 1) {
+  if (shared && !hidden) { body=<Tile p={shared} name={nameOf(shared)} screen className="absolute inset-x-0 top-20 bottom-[255px]" fit="contain"/>; } else if (anyVideo && remotes.length <= 1) {
     // 1:1 video: the other person big, me small in the corner
     const other = remotes[0];
     body = (
@@ -275,7 +332,7 @@ export default function CallRoom(props: CallRoomProps) {
     // group voice: everyone's avatar, a green ring while they talk
     const people: Participant[] = [...remotes, ...(local ? [local] : [])];
     body = (
-      <div className="scroll-thin absolute inset-0 overflow-y-auto px-4 pt-32 pb-40">
+      <div className="scroll-thin absolute inset-0 overflow-y-auto px-4 pt-28 pb-72">
         <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-5">
           {people.map((x) => (
             <div key={x.identity} className="flex w-[96px] flex-col items-center gap-1.5">
@@ -291,54 +348,83 @@ export default function CallRoom(props: CallRoomProps) {
     );
   }
 
-  const btn = (icon: React.ReactNode, label: string, onClick: () => void, on = false) => (
-    <button onClick={onClick} aria-label={label} title={label}
-      className={`flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${on ? "bg-[#F1F5F9] text-[#0E1621]" : "bg-white/15 text-white hover:bg-white/25"}`}>{icon}</button>
+  const [participants,setParticipants]=useState(false);
+  const [more,setMore]=useState(false);
+  const sharing=!!local?.isScreenShareEnabled;
+  const toggleShare=async()=>{
+    try {
+      await local?.setScreenShareEnabled(!sharing,{audio:shareSound});
+      if(!sharing && shareSound && !local?.getTrackPublication(Track.Source.ScreenShareAudio)) setMicError("Screen only. Select a tab and allow tab audio to include sound.");
+      else setMicError(null);
+    } catch (e) {
+      if((e as Error).name!=="NotAllowedError") setMicError("Screen sharing is unavailable in this browser.");
+    }
+  };
+  const control=(icon:React.ReactNode,label:string,click:()=>void,active=false,end=false)=>(
+    <button type="button" disabled={!verification && !end} onClick={click} aria-label={label} className="flex min-w-0 flex-col items-center gap-2 text-[13px] font-medium text-white">
+      <span className={"grid size-[clamp(44px,7vh,60px)] place-items-center rounded-full transition hover:brightness-125 active:scale-95 "+(end?"bg-[#ed003b]":active?"bg-white text-[#12191d]":"bg-[#273136]")}>{icon}</span>
+      {label}
+    </button>
   );
-
   return (
-    <div className="relative h-full w-full overflow-hidden select-none">
+    <div ref={stage} className="relative h-full w-full overflow-hidden bg-[#0c141e] text-white select-none">
+      <dialog ref={shareDialog} aria-labelledby="screen-share-title" className="m-auto w-[min(92vw,400px)] rounded-3xl border border-white/10 bg-[#142029] p-6 text-center text-white shadow-2xl backdrop:bg-black/65">
+        <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#203d58] text-[#9ed3ff]"><ScreenShare size={28}/></div>
+        <h2 id="screen-share-title" className="mt-4 text-xl font-semibold">Share your screen?</h2>
+        <p className="mt-2 text-sm leading-5 text-slate-300">Choose a tab, window or screen next. Everyone on this call can see anything visible in the area you share.</p>
+        <label className="my-5 flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-[#20303d] p-4 text-left">
+          <span><strong className="font-medium">Share tab audio</strong><span className="mt-1 block text-sm text-slate-300">{shareSound?"Select a browser tab and allow its audio.":"Your microphone stays as it is."}</span></span>
+          <input type="checkbox" role="switch" aria-label="Share tab audio" checked={shareSound} onChange={e=>setShareSound(e.target.checked)} className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-500 p-1 after:block after:size-4 after:rounded-full after:bg-white checked:bg-blue-500 checked:after:translate-x-5"/>
+        </label>
+        <div className="flex gap-3 text-sm font-semibold">
+          <button type="button" className="min-h-12 flex-1 rounded-2xl bg-white/10" onClick={()=>shareDialog.current?.close()}>Cancel</button>
+          <button type="button" disabled={!!sharing || !verification} className="min-h-12 flex-[2] rounded-2xl bg-[#8ccaff] text-[#08223d]" onClick={()=>{shareDialog.current?.close(); void toggleShare()}}>Choose what to share</button>
+        </div>
+      </dialog>
       <div ref={audioHost} className="hidden" aria-hidden />
+      {!anyVideo && <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.065]" style={{backgroundImage:"url(/call-pattern.svg)"}}/>}
       {body}
-
-      {/* name + status */}
-      <div className="pointer-events-none absolute top-0 right-0 left-0 z-20 bg-gradient-to-b from-black/60 to-transparent px-16 pt-5 pb-8 text-center">
-        <div className="truncate text-[20px] font-bold [text-shadow:0_1px_4px_#000]">{title}</div>
-        <div className="mt-0.5 text-[14px] text-white/80 [text-shadow:0_1px_4px_#000]">
-          {status}{group && !alone ? ` · ${remotes.length + 1} in call` : ""}
-        </div>
+      {hidden && (shared || remoteCams[0]) && <Tile p={shared || remoteCams[0]} screen={!!shared} name={nameOf(shared || remoteCams[0])} className="absolute inset-0 z-40 bg-black" fit="contain"/>}
+      {reaction && <div role="status" className="absolute top-24 inset-x-0 z-30 mx-auto w-fit rounded-full bg-black/80 px-5 py-3">{reaction}</div>}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/50 to-transparent px-16 pt-5 pb-6 text-center">
+        <div className="truncate text-xl font-semibold">{title}</div>
+        <div className="mt-1 text-sm text-white/75">{verification ? "🔒 " + status : "Securing call…"}{group&&!alone?" · "+(remotes.length+1)+" in call":""}{sharing?" · Sharing screen":""}</div>
       </div>
-      <button onClick={latest.current.onMinimize} aria-label="Minimize call" title="Minimize (Esc) — the call goes on"
-        className="absolute top-4 left-4 z-30 rounded-full bg-white/10 p-2.5 text-white hover:bg-white/20"><Minimize2 size={18} /></button>
-
-      {(!canPlay || micError) && (
-        <div className="absolute top-24 left-1/2 z-30 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col items-center gap-2">
-          {!canPlay && room && (
-            <button onClick={() => { room.startAudio().then(() => setCanPlay(room.canPlaybackAudio)).catch(() => {}); }}
-              className="flex items-center gap-2 rounded-full bg-[#1769D2] px-4 py-2 text-[14px] font-semibold text-white shadow-lg hover:brightness-110">
-              <Volume2 size={17} /> Click to enable audio
-            </button>
-          )}
-          {micError && <div className="rounded-[14px] bg-[#e5484d]/90 px-3 py-2 text-center text-[13px] text-white shadow-lg">{micError}</div>}
-        </div>
-      )}
-
-      {/* controls */}
-      <div className="absolute right-0 bottom-0 left-0 z-20 flex flex-col items-center gap-2 px-3 pt-4 pb-6">
-        <div className="flex flex-wrap items-center justify-center gap-2 rounded-[36px] bg-[#17212B]/95 p-3 shadow-xl sm:gap-4">
-          {btn(micOn ? <Mic size={24} /> : <MicOff size={24} />, micOn ? "Mute" : "Unmute", toggleMic, !micOn)}
-          {video && btn(camOn ? <Video size={24} /> : <VideoOff size={24} />, camOn ? "Turn camera off" : "Turn camera on", toggleCam, !camOn)}
-          {video && camOn && cams.length > 1 && btn(<SwitchCamera size={24} />, "Switch camera", flip)}
-          <div className="relative">
-            {btn(<Settings2 size={22} />, "Microphone and speaker", () => setSettings((s) => !s), settings)}
-            {settings && room && <DevicePicker room={room} onClose={() => setSettings(false)} />}
-          </div>
-          <button onClick={hangUp} aria-label={group ? "Leave call" : "End call"} title={group ? "Leave call" : "End call"}
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-[#e5484d] text-white transition hover:brightness-110 active:scale-95"><PhoneOff size={24} /></button>
-        </div>
-        {group && canEndForAll && (
-          <button onClick={endForAll} className="rounded-full px-3 py-1 text-[14px] font-semibold text-[#ff9a9e] hover:bg-white/10">End call for everyone</button>
-        )}
+      <button onClick={latest.current.onMinimize} aria-label="Minimize call" className="absolute left-4 top-4 z-30 rounded-full bg-[#202b30] p-3 text-white hover:bg-[#344148]"><Minimize2 size={20}/></button>
+      <button onClick={()=>{setParticipants(!participants);setMore(false);setSettings(false)}} aria-label="Participants and add people" title="Participants and add people" className="absolute right-4 top-4 z-30 rounded-full bg-[#202b30] p-3 text-white hover:bg-[#344148]"><UserPlus size={20}/></button>
+      {(participants||more) && <div className="absolute right-4 top-16 z-40 max-h-[56%] w-[min(300px,90%)] overflow-auto rounded-3xl border border-white/10 bg-[#1b272d] p-4 text-sm shadow-xl">
+        <button className="float-right p-2" aria-label="Close options" onClick={()=>{setParticipants(false);setMore(false)}}><X size={18}/></button>
+        <h3 className="py-2 font-semibold">{participants?"In this call":"Call options"}</h3>
+        {participants ? <>{[...remotes,...(local?[local]:[])].map(p=><div key={p.identity} className="flex flex-wrap items-center gap-2 py-2"><Avatar name={nameOf(p)} size={34}/>{nameOf(p)}{!p.isMicrophoneEnabled&&<MicOff size={15}/>}{!p.isLocal && <ListenButton person={p}/>}{canEndForAll && !p.isLocal && userOf(p)!==call.createdBy.id && <div className="flex w-full gap-3 text-xs">
+          <button className="py-3" onClick={()=>void callsApi.moderate(call.id,userOf(p),"mute").catch(e=>setMicError(e.message))}>Mute mic</button>
+          <button className="py-3 text-rose-300" onClick={()=>{if(window.confirm("Remove "+nameOf(p)+" from this call?")) void callsApi.moderate(call.id,userOf(p),"remove").catch(e=>setMicError(e.message))}}>Remove</button>
+        </div>}</div>)}{call.state === "active" && <InvitePeople call={call}/>}</> : <>
+          <p className="my-2 text-xs text-blue-200">Compare this code with everyone · {verification}</p>
+          <div className="flex justify-between">{reactions.map((emoji,index)=><button key={emoji} aria-label={"React "+emoji} className="py-3 text-xl" onClick={()=>{setMore(false);void local?.publishData(Uint8Array.of(index),{reliable:true,topic:reactionTopic}).then(()=>{setReaction("You "+emoji);setTimeout(()=>setReaction(""),3000)}).catch(()=>setMicError("Reaction unavailable"))}}>{emoji}</button>)}</div>
+          {mine && call.state==="active" && <Meetings callId={call.id}/>}
+          <button className="block py-3" onClick={()=>{setParticipants(true);setMore(false)}}>Participants ({remotes.length+1})</button>
+          {anyVideo && document.pictureInPictureEnabled && <button className="block py-3" onClick={()=>{
+            const video=stage.current?.querySelector("video");
+            if (!video) return;
+            setMore(false);
+            void video.requestPictureInPicture().catch(()=>setMicError("Picture-in-picture unavailable"));
+          }}>Picture-in-picture</button>}
+          {camOn&&cams.length>1&&<button className="block py-3" onClick={()=>{setMore(false);flip()}}>Switch camera</button>}
+          {group&&canEndForAll&&<button className="block py-3 text-rose-300" onClick={endForAll}>End call for everyone</button>}
+        </>}
+      </div>}
+      {(!canPlay||micError)&&<div className="absolute top-24 inset-x-4 z-30 flex flex-col items-center gap-2">
+        {!canPlay&&room&&<button onClick={()=>{void room.startAudio().then(()=>setCanPlay(room.canPlaybackAudio)).catch(()=>setCanPlay(false))}} className="flex items-center gap-2 rounded-full bg-[#1769D2] px-5 py-3 text-sm"><Volume2 size={18}/>Enable audio</button>}
+        {micError&&<div role="alert" className="rounded-xl bg-red-800 px-3 py-2 text-sm">{micError}</div>}
+      </div>}
+      <div className="absolute bottom-4 left-1/2 z-20 grid w-[min(92%,410px)] -translate-x-1/2 grid-cols-3 gap-y-5 rounded-[40px] border border-white/10 bg-[#11191d] px-3 py-5 shadow-xl [@media(max-height:560px)]:w-[min(98%,640px)] [@media(max-height:560px)]:grid-cols-6">
+        {control(<Volume2 size={24}/>,"Speaker",()=>{setSettings(!settings);setParticipants(false);setMore(false)},settings)}
+        {control(<Video size={24}/>,camOn?"Stop video":"Video",toggleCam,camOn)}
+        {control(micOn?<MicOff size={24}/>:<Mic size={24}/>,micOn?"Mute":"Unmute",toggleMic,!micOn)}
+        {control(<Ellipsis size={24}/>,"More",()=>{setMore(!more);setSettings(false);setParticipants(false)},more)}
+        {control(<ScreenShare size={24}/>,sharing?"Stop share":"Share",()=>{if(sharing) void toggleShare(); else {setShareSound(false); shareDialog.current?.showModal()}},sharing)}
+        {control(<PhoneOff size={24}/>,group?"Leave":"End",hangUp,false,true)}
+        {settings&&room&&<div className="absolute bottom-full left-1/2"><DevicePicker room={room} onClose={()=>setSettings(false)}/></div>}
       </div>
     </div>
   );
@@ -347,17 +433,17 @@ export default function CallRoom(props: CallRoomProps) {
 /** 1:1 voice (or video with the other camera off): a big avatar with a speaking ring. */
 function VoiceOne({ name, talking, muted }: { name: string; talking: boolean; muted: boolean }) {
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
-      <div className={`rounded-full p-1.5 ring-4 transition ${talking ? "ring-[#22c55e]" : "ring-transparent"}`}><Avatar name={name} size={136} /></div>
+    <div className="absolute inset-x-0 top-20 bottom-[250px] flex flex-col items-center justify-center gap-3 [@media(max-height:560px)]:bottom-[130px]">
+      <div className={`rounded-full p-1.5 ring-4 transition ${talking ? "ring-[#22c55e]" : "ring-transparent"}`}><Avatar name={name} size={172} /></div>
       {muted && <div className="flex items-center gap-1 text-[13px] text-white/70"><MicOff size={14} /> Muted</div>}
     </div>
   );
 }
 
 /** One person: their camera when it's on, otherwise their avatar; name, mic-off and a ring while they talk. */
-function Tile({ p, name, className = "", small, fit = "cover" }: { p: Participant; name: string; className?: string; small?: boolean; fit?: "cover" | "contain" }) {
+function Tile({ p, name, className = "", small, screen, fit = "cover" }: { screen?:boolean; p: Participant; name: string; className?: string; small?: boolean; fit?: "cover" | "contain" }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const pub = p.getTrackPublication(Track.Source.Camera);
+  const pub = p.getTrackPublication(screen?Track.Source.ScreenShare:Track.Source.Camera);
   const track = pub && !pub.isMuted ? pub.track : undefined;
   useEffect(() => {
     const el = ref.current;
@@ -409,4 +495,15 @@ function DevicePicker({ room, onClose }: { room: Room; onClose: () => void }) {
       </div>
     </>
   );
+}
+
+function ListenButton({person}:{person:Participant}) {
+  const [silent,setSilent] = useState(false);
+  return <button className="ml-auto py-3 text-xs text-blue-200" onClick={()=>{
+    const pub = person.getTrackPublication(Track.Source.Microphone);
+    if (pub && "setSubscribed" in pub) {
+      (pub as import("livekit-client").RemoteTrackPublication).setSubscribed(silent);
+      setSilent(!silent);
+    }
+  }}>{silent?"Listen":"Mute for me"}</button>;
 }

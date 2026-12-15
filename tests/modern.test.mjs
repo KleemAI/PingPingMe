@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import palette from "../mobile/src/shared/palette.json" with { type: "json" };
-import { callDirectory } from "../mobile/src/shared/calls.ts";
+import { callDirectory, callRows } from "../mobile/src/shared/calls.ts";
 import { arrange, countInboxes, hasUnread, indexPrefs, liveTab, unreadChats } from "../mobile/src/shared/chatList.ts";
 
 test("manual unread marks match filters and folder badges across chat types", () => {
@@ -94,4 +94,85 @@ test("served Office controls match the editor sources", async () => {
     const [source, served] = await Promise.all([html("office-editor/src"), html("backend/public/office")]);
     assert.ok(source.replaceAll("\r\n", "\n") === served.replaceAll("\r\n", "\n"), name + " controls out of sync");
   }
+});
+
+test("archived chats keep folder membership but only appear in Archived",()=>{
+  const row={kind:"pm",id:"one",at:10,unread:1};
+  const ix=indexPrefs({folders:[{id:"work",name:"Work"}],chats:[{...row,archived:true,folders:["work"]}]});
+  for(const tab of ["all","work","archived"]) {
+    const n=tab==="archived"?1:0;
+    assert.equal(arrange([row],ix,tab,x=>x,x=>x.at).length,n);
+    assert.equal(unreadChats([row],ix,tab,x=>x,x=>x.unread),n);
+  }
+  assert.equal(liveTab(indexPrefs(null),"archived"),"all");
+});
+
+import { customerFilters, moreFilters } from "../mobile/src/shared/customerFilters.ts";
+
+test("customer filters classify visible chats and support without exposing agent details",()=>{
+  const state={me:{id:"self"},supportFilter:{status:"open",assigned:false},messages:[{direction:"in"}]};
+  const peer={id:"a",with:{id:"contact",role:"customer"},messages:[{authorId:"self"}]};
+  const pm={kind:"pm",id:"a"}, support={kind:"conv",id:"support"};
+  const matches=customerFilters(state,[peer],[],new Set(["pm:contact"]));
+  for(const key of ["Personal","Customers","Open","Mine","Unanswered","Failed sends"]) assert.ok(matches(pm,key),key);
+  for(const key of ["Support","Business","Open","Unassigned","Mine","Unanswered"]) assert.ok(matches(support,key),key);
+  assert.ok(!matches(pm,"Business") && !matches(pm,"Unassigned") && !matches(support,"Customers"));
+  assert.ok(!matches({kind:"conv",id:"other"},"Business"));
+  for (const [status,label] of [["waiting_customer","Waiting on customer"],["waiting_reseller","Waiting on reseller"],["resolved","Resolved"]]) {
+    const match=customerFilters({...state,supportFilter:{status,assigned:true}},[],[],new Set());
+    assert.ok(match(support,label) && !match(support,"Unassigned") && !match(support,"Open"));
+  }
+});
+
+test("Customer More filters shows only Open, Mine and Blocked", () => {
+  assert.deepEqual(moreFilters, ["Open", "Mine", "Blocked"]);
+});
+
+test("Draft text stays scoped to its account, chat and permitted audience", async () => {
+  const { saveDraft, readDraft } = await import("../mobile/src/shared/chatList.ts");
+  const modes = [{id:"customer"}, {id:"internal"}];
+  const key = JSON.stringify(["team1","conv:1"]);
+  saveDraft(key, "private note", "internal");
+  assert.equal(readDraft(JSON.stringify(["team2","conv:1"]), modes), undefined);
+  assert.equal(readDraft(JSON.stringify(["team1","conv:2"]), modes), undefined);
+  assert.equal(readDraft(key, [modes[0]]), undefined);
+  assert.deepEqual(readDraft(key, modes), {text:"private note",modeId:"internal"});
+  saveDraft(key, "", "internal");
+  assert.equal(readDraft(key, modes), undefined);
+});
+
+test("history keeps both directions with repeated calls to one contact", () => {
+  const call = { media:"audio", durationMs:65000, outcome:"completed" };
+  const peer = { id:"t", with:{id:"b",name:"B"}, messages:[
+    {authorId:"a", createdAt:2, call:{...call,callId:"out"}},
+    {authorId:"b", createdAt:3, call:{...call,callId:"in",outcome:"no_answer"}},
+    {authorId:"b", createdAt:4, call:{...call,callId:"gone"},deleted:true},
+    {authorId:"a", createdAt:1, call:{...call,callId:"earlier",media:"video"}},
+  ]};
+  const rows = tab => callDirectory([peer,{...peer,blocked:true}],[],"a",tab);
+  assert.deepEqual(rows("All").map(x=>x.key),["in","out","earlier"]);
+  assert.equal(rows("Incoming")[0].subtitle,"Incoming · Voice · Missed");
+  assert.deepEqual(rows("Outgoing").map(x=>x.key),["out","earlier"]);
+  assert.equal(callDirectory([peer],[],"b","Incoming")[0].key,"out");
+  assert.equal(rows("Contacts").length,1);
+  assert.deepEqual(rows("Missed").map(x=>x.key),["in"]);
+  const today = new Date(2026,11,15,9);
+  const calls = rows("All").map((row,i)=>({...row,at:today.getTime()-(i===2?86400000:i*60000)}));
+  assert.deepEqual(callRows(calls,"b",today).map(x=>x.heading),["Today","","Yesterday"]);
+  assert.equal(callRows(calls,"missing",today).length,0);
+});
+
+test("chat list distinguishes media and hides private draft contents", async () => {
+  const { attachmentLabel, saveDraft, draftLabel, watchDrafts } = await import("../mobile/src/shared/chatList.ts");
+  assert.equal(attachmentLabel([{mime:"audio/mp4", name:"voice-101.m4a"}]),"Voice note");
+  assert.equal(attachmentLabel([{mime:"image/png", name:"private.png"}]),"Photo");
+  let changes = 0;
+  const unsubscribe = watchDrafts(()=>changes++);
+  saveDraft("preview", "secret", "internal");
+  assert.equal(draftLabel("preview"), "Note draft");
+  saveDraft("preview", "secret 2", "internal");
+  saveDraft("preview", "", "internal");
+  assert.equal(draftLabel("preview"), "");
+  unsubscribe();
+  assert.equal(changes,2);
 });

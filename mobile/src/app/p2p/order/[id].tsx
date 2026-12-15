@@ -241,7 +241,7 @@ export default function OrderScreen() {
       </ScrollView>
 
       {o.status !== "cancelled" && (
-        <Composer modes={[{ id: "p2p", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
+        <Composer draftId={outKey} modes={[{ id: "p2p", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
           onSend={(_m, text, att) => {
             // instant send: the bubble shows at once and the box clears; the real send runs in the background
             // (one after another per order) and the bubble says how it went — so nothing is awaited or thrown here

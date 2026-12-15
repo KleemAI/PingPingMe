@@ -1,3 +1,5 @@
+import { callLogText } from "@/lib/calls/format";
+import { attachmentLabel } from "@/shared/chatList";
 import { useChatSelection } from "@/components/useChatSelection";
 import { createdContact } from "@/shared/invitations";
 import { ChatPhoto } from "@/components/ChatPhoto";
@@ -21,7 +23,7 @@ import { HitRowView, SEARCH_FILTERS, SearchEmpty, hitRows, useGlobalSearch, type
 import { msgText, useE2E } from "@/lib/e2e";
 import { typingText, useTypingAll } from "@/lib/typing";
 import { arrange, hasUnread, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
-import { ChatActions, FolderTabs, RowMarks, SelectedTick, useChatPrefs, useFolderTab, type MenuChat } from "@/components/ChatFolders";
+import { ChatActions, FolderTabs, DraftMark, RowMarks, SelectedTick, useChatPrefs, useFolderTab, type MenuChat } from "@/components/ChatFolders";
 import { confirm } from "@/components/Confirm";
 import { ListSkeleton } from "@/components/Skeleton";
 
@@ -174,7 +176,7 @@ export default function Inbox() {
   const [businessForm, setBusinessForm] = useState(false);
   const chips: { id: F; label: string; count?: number }[] = (["open", "mine", "unassigned", "unread", "unanswered", "waiting_customer", "waiting_reseller", "resolved", "failed", "all", "blocked"] as F[]).map((id) => ({
     id, label: { open: "Open", mine: "Mine", unassigned: "Unassigned", unread: "Unread", unanswered: "Unanswered", waiting_customer: "Waiting on customer", waiting_reseller: "Waiting on reseller", resolved: "Resolved", failed: "Failed sends", all: "All", blocked: "Blocked" }[id],
-    count: id === "unread" ? unreadChats(allChats, ix, tab, refOf, unreadOf) : ["open", "mine", "unassigned", "unanswered", "failed", "blocked"].includes(id) ? db.conversations.filter((cv) => match(cv, id)).length : undefined,
+    count: id === "unread" ? unreadChats(allChats, ix, tab, refOf, unreadOf) : ["open", "mine", "blocked"].includes(id) ? db.conversations.filter((cv) => match(cv, id)).length : undefined,
   }));
   const [more,setMore] = useState(false);
   const current = combined ? filter : scope;
@@ -203,10 +205,10 @@ export default function Inbox() {
           <T color={c.accentStrong} weight="600">Clear selected</T>
         </Pressable>
       </View> : <View style={styles.searchRow}>
-        <SearchBar value={q} onChange={setQ} placeholder="Search chats" autoCorrect={false} clearable style={styles.searchField} />
+        <SearchBar value={q} onChange={setQ} placeholder="Search chats or people" autoCorrect={false} clearable style={styles.searchField} />
         {!term.text && <>
           <Pressable onPress={()=>setSelection([])} accessibilityRole="button" accessibilityLabel="Select chats" style={[styles.incomingButton,{borderColor:c.border}]}>
-            <Ionicons name="checkbox-outline" size={22} color={c.text}/>
+            <Ionicons name="list-outline" size={23} color={c.text}/>
           </Pressable>
           <Pressable onPress={() => {setMore(!quick.some(t=>t.id===current)); setFilters(true);}} accessibilityRole="button" accessibilityLabel="Filter chats"
             style={[styles.incomingButton, {borderColor:c.border, backgroundColor:c.accentSoft}]}>
@@ -215,6 +217,7 @@ export default function Inbox() {
         </>}
       </View>}
       <Sheet open={filters} onClose={() => setFilters(false)} title="Filter chats">
+        <Button title="New chat" icon="create-outline" onPress={()=>{setFilters(false);setCreate(true)}} />
         <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
           {quick.map(({id,icon,label}) => {
             const active = current === id;
@@ -230,7 +233,7 @@ export default function Inbox() {
         <Pressable accessibilityRole="button" accessibilityState={{expanded:more}} onPress={()=>setMore(!more)} style={{borderTopWidth:1,borderColor:c.border,minHeight:48,flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
           <T weight="600">More filters</T><Ionicons name={more?"chevron-up":"chevron-down"} size={18} color={c.muted}/>
         </Pressable>
-        {more && chips.filter(chip=>chip.id!=="all" && chip.id!=="unread").map(({id,label,count})=>(
+        {more && chips.filter(chip => ["open", "mine", "blocked"].includes(chip.id)).map(({id,label,count})=>(
           <Pressable key={id} accessibilityRole="button" accessibilityState={{selected:filter===id}} onPress={()=>{setKind("all");setFilter(id);setFilters(false);}}
             style={{minHeight:44,flexDirection:"row",alignItems:"center",gap:12,paddingHorizontal:12,borderRadius:12,backgroundColor:filter===id?c.accentSoft:c.card}}>
             <T style={{flex:1}}>{label}</T>
@@ -309,11 +312,11 @@ export default function Inbox() {
                     <T size={12} color={pc.unread || isMarkedUnread(ix, refOf(item)) ? c.accentStrong : c.muted} weight={pc.unread ? "600" : "400"}>{listTime(pc.lastMessageAt)}</T>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    {typing ? <T size={14} weight="600" color={c.accentStrong} numberOfLines={1} style={{ flex: 1 }}>{typing}</T> : <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : "📎 Attachment"}` : ""}</T>}
+                    <DraftMark id={"pm:"+pc.with.id}/>
+                    {typing ? <T size={14} weight="600" color={c.accentStrong} numberOfLines={1} style={{ flex: 1 }}>{typing}</T> : <T size={14} color={pc.unread?c.text:c.muted} numberOfLines={1} style={{ flex: 1 }}>{last?.call && !last.deleted ? callLogText(last.call,last.authorId===me.id,false) : last ? `${last.authorId === me.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : attachmentLabel(last.attachments)}` : ""}</T>}
                     <RowMarks ix={ix} chat={refOf(item)} unread={pc.unread} />
                     <Badge n={pc.unread} />
                   </View>
-                  <T size={11.5} muted>{pc.with.role === "team" ? "Personal · our team" : "Personal"}</T>
                 </View>
               </Pressable>
             );
@@ -332,11 +335,11 @@ export default function Inbox() {
                     <T size={12} color={g.unread || isMarkedUnread(ix, refOf(item)) ? c.accentStrong : c.muted} weight={g.unread ? "600" : "400"}>{listTime(g.lastMessageAt)}</T>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    {typing ? <T size={14} weight="600" color={c.accentStrong} numberOfLines={1} style={{ flex: 1 }}>{typing}</T> : <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{!last ? membersLabel(g) : last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : "📎 Attachment"}`}</T>}
+                    <DraftMark id={"group:"+g.id}/>
+                    {typing ? <T size={14} weight="600" color={c.accentStrong} numberOfLines={1} style={{ flex: 1 }}>{typing}</T> : <T size={14} color={g.unread?c.text:c.muted} numberOfLines={1} style={{ flex: 1 }}>{!last ? membersLabel(g) : last.call && !last.deleted ? callLogText(last.call,last.authorId===me.id,true) : last.system ? last.text : `${last.authorId === me.id ? "You" : last.authorName.split(" ")[0]}: ${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : attachmentLabel(last.attachments)}`}</T>}
                     <RowMarks ix={ix} chat={refOf(item)} unread={g.unread} />
                     <Badge n={g.unread} />
                   </View>
-                  <T size={11.5} muted>Group · {membersLabel(g)}</T>
                 </View>
               </Pressable>
             );
@@ -350,38 +353,34 @@ export default function Inbox() {
           return (
             <Pressable accessibilityRole={selection?"checkbox":"button"} accessibilityState={selection?{checked:checked(item)}:undefined} onPress={() => selection ? toggleRow(item) : router.push(`/chat/${cv.id}`)} onLongPress={selection ? undefined : () => setMenu(menuOf(item))} delayLongPress={350}
               style={({ pressed }) => [styles.chatRow, rowSurface, (pressed || selected(item)) && { backgroundColor: c.accentSoft }]}>
-              <View><Avatar name={co?.name ?? ct.name} size={50} />{selected(item) && <SelectedTick />}</View>
+              <View><Avatar name={co?.name ?? ct.name} size={50} /><View style={{position:"absolute",right:-3,bottom:-1,backgroundColor:c.card,borderRadius:12,padding:3}}><Ionicons name={ct.type==="business"?"business-outline":"person-outline"} color={c.accentStrong} size={14}/></View>{selected(item) && <SelectedTick />}</View>
               <View style={styles.chatContent}>
                 <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
                   <T size={16} weight={cv.unread ? "700" : "600"} numberOfLines={1} style={{ flex: 1 }}>{co ? co.name : ct.name}</T>
                   <T size={12} color={cv.unread || isMarkedUnread(ix, refOf(item)) ? c.accentStrong : c.muted} weight={cv.unread ? "600" : "400"}>{listTime(cv.lastMessageAt)}</T>
                 </View>
-                <T size={12} muted numberOfLines={1}>{ct.type === "business" ? "Business" : "Customer"} · {cv.channel}{co ? " · " + ct.name : ""}{ct.designation ? ` · ${ct.designation}` : ""}</T>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <DraftMark id={"conv:"+cv.id}/>
                   {failed(cv) ? <Ionicons name="alert-circle" size={14} color={c.danger} /> : last?.direction === "out" && last.audience === "customer" ? <Ticks m={last} size={15} /> : null}
-                  <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{last?.deleted ? "🚫 This message was deleted" : last?.audience === "internal" ? `📝 ${plain(last.text)}` : last ? plain(last.text) : ""}</T>
+                  <T size={14} muted numberOfLines={1} style={{ flex: 1 }}>{last?.deleted ? "🚫 This message was deleted" : last?.audience === "internal" ? `📝 ${plain(last.text)}` : last ? plain(last.text) || (last.viewOnce ? "View-once media" : attachmentLabel(last.attachments)) : (ct.type==="business"?"Business":"Customer")+" · "+cv.channel}</T>
                   <RowMarks ix={ix} chat={refOf(item)} unread={cv.unread} />
                   <Badge n={cv.unread} />
                 </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 }}>
-                  {blocked ? <Pill tone="gray" icon="ban-outline" label="Blocked" /> : <StatusPill meta={CONV_STATUS[cv.status]} />}
+                {(blocked || cv.status!=="open" || cv.priority!=="normal" || cv.labels.length>0) && <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 }}>
+                  {blocked ? <Pill tone="gray" icon="ban-outline" label="Blocked" /> : cv.status!=="open" && <StatusPill meta={CONV_STATUS[cv.status]} />}
                   {!blocked && cv.priority !== "normal" && <StatusPill meta={PRIORITY[cv.priority]} />}
                   {cv.labels.map((id) => { const l = db.settings.labels.find((x) => x.id === id); return l ? <Ionicons key={id} name="pricetag" size={12} color={l.color} /> : null; })}
                   {blocked
                     ? <Button small variant="outline" title="Unblock" style={{ marginLeft: "auto" }} onPress={() => act("contact.unblock", { contactId: ct.id }, `${ct.name} unblocked`).catch(() => {})} />
-                    : <T size={11.5} muted style={{ marginLeft: "auto" }}>{owner ? owner.name.split(" ")[0] : "Unassigned"}</T>}
-                </View>
+                    : owner && <T size={11.5} muted style={{ marginLeft: "auto" }}>{owner.name.split(" ")[0]}</T>}
+                </View>}
               </View>
             </Pressable>
           );
         }}
       />
       )}
-      {!selection && !searchingNow && <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={() => setCreate(true)}
-        style={({ pressed }) => ({ position: "absolute", right: 18, bottom: 18, width: 56, height: 56, borderRadius: 28,
-          backgroundColor: c.primary, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1, elevation: 3 })}>
-        <Ionicons name="add" color={c.onPrimary} size={30} />
-      </Pressable>}
+
       {__DEV__ && <SimulateSheet open={sim} onClose={() => setSim(false)} />}
       <ChatActions chat={menu} ix={ix} folder={tab} onClose={() => setMenu(null)} />
       <NewContactSheet key={adding ? "creating" : "closed"} open={adding} onClose={() => {setAdding(false); setBusinessForm(false);}} kind={businessForm ? "business" : kind} phone={term.digits.length >= 8 ? q.trim() : ""} onCreated={(id) => { setQ(""); router.push(`/chat/${id}`); }} />
@@ -394,8 +393,8 @@ const styles = StyleSheet.create({
   searchField: { flex: 1, marginHorizontal: 0, marginTop: 0, minHeight: 46 },
   incomingButton: { width: 46, height: 46, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, alignItems: "center", justifyContent: "center" },
   listContent: { paddingBottom: 88 },
-  chatRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
-  chatContent: { flex: 1, minWidth: 0, gap: 2 },
+  chatRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight:76 },
+  chatContent: { flex: 1, minWidth: 0, gap: 5 },
 });
 
 /** New contact typed into the search (by phone number) → its chat opens. */

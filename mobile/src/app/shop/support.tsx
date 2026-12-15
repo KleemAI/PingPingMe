@@ -57,7 +57,7 @@ export default function SupportChat() {
         {/* "in" = from the customer to us → their own messages on the right */}
         <MessageList messages={shown} onSwipeReply={m=>{if(m.conversationId===cs.conversationId) setQuote(m); else toast("You can only quote messages from this app chat.")}} side={(m) => (m.direction === "in" ? "right" : "left")} />
         <ScheduledBar items={scheduled.items} textOf={(s) => s.text} onSave={plainSave(act)} />
-        <Composer
+        <Composer draftId={"support"}
           modes={[{ id: "customer", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
           replyTo={reply} meId={cs.me.id} onCancelReply={()=>setQuote(null)}
           allowViewOnce

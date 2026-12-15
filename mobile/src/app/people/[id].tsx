@@ -121,7 +121,7 @@ export default function PersonalChatScreen() {
               onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio") : undefined} />}
         {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         {person && (
-          <Composer
+          <Composer draftId={outKey}
             allowViewOnce
             replyTo={replyTo}
             onCancelReply={() => setReplyTo(null)}
