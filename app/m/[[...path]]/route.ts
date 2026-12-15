@@ -20,7 +20,7 @@ export async function GET() {
     '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F7FA"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E1621">',
     '<meta name="mobile-web-app-capable" content="yes">',
     '<meta name="apple-mobile-web-app-capable" content="yes">',
-    '<meta name="apple-mobile-web-app-title" content="BizMsg">',
+    '<meta name="apple-mobile-web-app-title" content="pingpingme">',
     '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
     '<link rel="apple-touch-icon" href="/m/icon-180.png">',
   ].join("");
