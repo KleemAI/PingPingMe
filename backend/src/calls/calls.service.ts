@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { toQR } from "toqr";
 import { MoreThan, LessThanOrEqual } from "typeorm";
 import { CallMeetingEntity } from "../database/entities";
@@ -135,9 +135,14 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     return {meetings: links.map(m=>this.describe(m))};
   }
 
+  // A notification can identify a meeting without disclosing its bearer link.
+  private reminderRef(code:string) {
+    return createHash("sha256").update(code).digest("hex").slice(0,32);
+  }
+
   private describe(m: CallMeetingEntity) {
     const url = (process.env.WEB_ORIGIN || "http://127.0.0.1:3000").replace(/\/$/, "") + "/meet#" + m.code;
-    return {code:m.code, media:m.media, starts:m.starts, expires:m.expires, url, title:m.title};
+    return {code:m.code, reminderRef:this.reminderRef(m.code), media:m.media, starts:m.starts, expires:m.expires, url, title:m.title};
   }
 
   private async meeting(em: EntityManager, code: string) {
@@ -175,12 +180,17 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
   async remind(user:User,code:string) {
     if(!canUsePersonalChats(user)) throw forbidden();
     return this.uow.write(user,async tx=>{
-      const m=await this.meeting(tx.em,code);
-      if(m.owner===user.id || m.starts<Date.now()) throw conflict("Reminder unavailable");
+      const m=await tx.em.findOne(CallMeetingEntity,{
+        where:{code:str(code,"code",48),expires:MoreThan(Date.now())},lock:{mode:"pessimistic_write"},
+      });
+      if(!m) throw notFound("Meeting");
+      if(m.owner===user.id || m.starts<=Date.now()) throw conflict("Reminder unavailable");
       if(m.subscribers.includes(user.id)) m.subscribers=m.subscribers.filter(id=>id!==user.id);
       else {
         if(m.subscribers.length>=200) throw conflict("Meeting reminder list is full");
         m.subscribers.push(user.id);
+        // The regular five-minute sweep has already notified the other participants.
+        if(m.reminded) tx.afterCommit(()=>this.sendMeetingReminder(m,[user.id]));
       }
       await tx.em.save(m);
       tx.onlyUsers(user.id);
@@ -247,13 +257,42 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     } finally { if(room && !used) void this.rooms.remove(room); }
   }
 
+  async testReminder(user:User,code:string) {
+    const em=this.uow.manager;
+    const meeting=await this.meeting(em,code);
+    if(meeting.owner!==user.id && !meeting.subscribers.includes(user.id)) throw forbidden("Set a reminder first");
+    if(meeting.starts<=Date.now()+30000) throw conflict("Choose a later meeting");
+    const registered=await em.query("SELECT 1 FROM push_tokens WHERE user_id=$1 LIMIT 1",[user.id]);
+    if(!registered.length) throw conflict("No phone registered for notifications. Open the app and check notification permissions.");
+    setTimeout(async()=>{
+      try {
+        const current=await em.findOneBy(CallMeetingEntity,{code:meeting.code});
+        if(current && (current.owner===user.id || current.subscribers.includes(user.id))) {
+          await this.sendMeetingReminder(current,[user.id]);
+        }
+      } catch { this.log.warn("Test reminder delivery failed"); }
+    },30000).unref();
+    return {scheduled:true};
+  }
+
+  private async sendMeetingReminder(m:CallMeetingEntity, recipients:string[]) {
+    const remaining=Math.ceil((m.starts-Date.now())/1000);
+    if(remaining<=0) return;
+    await this.push.send(recipients,{
+      title:"Upcoming call", body:"Your scheduled meeting starts soon",
+      data:{type:"meeting",id:this.reminderRef(m.code)}, channelId:"reminders",ttl:Math.min(300,remaining),
+    });
+  }
+
   private async meetingReminders() {
     const em = this.uow.manager;
     const now=Date.now();
     const due=await em.findBy(CallMeetingEntity,{reminded:false,starts:LessThanOrEqual(now+300000),expires:MoreThan(now)});
     for (const m of due) {
-      const claim=await em.update(CallMeetingEntity,{code:m.code,reminded:false},{reminded:true});
-      if(claim.affected && m.starts>now-60000) await this.push.send([m.owner,...m.subscribers],{title:"Upcoming call",body:"Your scheduled meeting starts soon",data:{type:"meeting"},ttl:300});
+      // Claim and read the latest subscriber list atomically with respect to reminder toggles.
+      const claim=await em.createQueryBuilder().update(CallMeetingEntity).set({reminded:true})
+        .where({code:m.code,reminded:false}).returning(["subscribers"]).execute();
+      if(claim.affected) await this.sendMeetingReminder(m,[m.owner,...claim.raw[0].subscribers]);
     }
     await em.query("DELETE FROM call_meetings WHERE expires <= $1", [new Date(now)]);
   }

@@ -38,6 +38,7 @@ export function callsApi(api: Fetch) {
     meetings: () => send<{meetings:Meeting[]}>(api, "/meetings","GET"),
     createMeeting: (data:{title?:string; media?:string; starts?:number; callId?:string}) => send<Meeting>(api, "/meetings","POST",data),
     details: (code:string) => send<Details>(api, "/meetings/"+encodeURIComponent(code),"GET"),
+    testReminder: (code:string) => send<{scheduled:boolean}>(api, "/meetings/"+encodeURIComponent(code)+"/test-reminder","POST"),
     remind: (code:string) => send<{subscribed:boolean}>(api, "/meetings/"+encodeURIComponent(code)+"/remind","POST"),
     revoke: (code:string) => send<unknown>(api, "/meetings/"+encodeURIComponent(code)+"/revoke","POST"),
     joinMeeting: (code:string) => send<CallWithJoin>(api, "/meetings/"+encodeURIComponent(code)+"/join","POST"),

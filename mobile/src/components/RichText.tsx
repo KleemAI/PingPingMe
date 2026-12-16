@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { meetingParts, meetingCode } from "@/shared/meetings";
+import { router } from "expo-router";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
@@ -20,7 +22,12 @@ export function RichText({ text, size = 15 }: { text: string; size?: number }) {
     <Text key={i} style={{
       fontWeight: s.b ? "700" : undefined, fontStyle: s.i ? "italic" : undefined, textDecorationLine: s.s ? "line-through" : undefined,
       ...(s.code ? { fontFamily: MONO, fontSize: size - 1.5, backgroundColor: "rgba(127,127,127,0.18)" } : {}),
-    }}>{s.text}</Text>
+    }}>{s.code ? s.text : meetingParts(s.text).map((part,k)=>k%2
+      ? <Text key={k} accessibilityRole="link" style={{textDecorationLine:"underline",fontWeight:"600"}} onPress={e=>{
+          e.stopPropagation();
+          router.push({pathname:"/meeting",params:{code:meetingCode(part)}});
+        }}>Preview call</Text>
+      : part)}</Text>
   ));
   return (
     <View style={{ gap: 1 }}>

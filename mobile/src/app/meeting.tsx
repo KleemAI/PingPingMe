@@ -4,6 +4,7 @@ import { Meetings } from "@/components/calls/Meetings";
 import { meetingCode } from "@/shared/meetings";
 
 export default function MeetingPage() {
-  const { code } = useLocalSearchParams<{code?:string}>();
-  return <ScrollView keyboardShouldPersistTaps="handled"><Meetings initial={meetingCode(code??"")}/></ScrollView>;
+  const { code, reminder } = useLocalSearchParams<{code?:string; reminder?:string}>();
+  const invitation = meetingCode(code ?? "");
+  return <ScrollView keyboardShouldPersistTaps="handled"><Meetings key={invitation || reminder} initial={invitation} reminderRef={reminder}/></ScrollView>;
 }

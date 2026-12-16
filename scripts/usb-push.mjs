@@ -6,10 +6,16 @@ const chatTypes = new Set(["pm", "group", "conv", "support"]);
 // Only an explicitly paired device gets real alerts from the local database.
 // Only use the backend's privacy-filtered title and body for a preview opt-in.
 export function usbMessage(message, fingerprint, previews = false) {
-  if (!fingerprint || typeof message?.to !== "string" || message.channelId !== "messages") return null;
+  if (!fingerprint || typeof message?.to !== "string") return null;
   if (createHash("sha256").update(message.to).digest("hex") !== fingerprint) return null;
   const { type, id } = message.data ?? {};
-  if (!chatTypes.has(type)) return null;
+  if (type === "meeting" && message.channelId === "reminders") {
+    if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) return null;
+    return {to:message.to,title:"Upcoming call",body:"Your scheduled meeting starts soon",
+      data:{type,id},channelId:"reminders",priority:"high",sound:"default",
+      ttl:Number.isInteger(message.ttl) ? Math.max(1,Math.min(message.ttl,300)) : 300};
+  }
+  if (message.channelId !== "messages" || !chatTypes.has(type)) return null;
   const data = { type };
   if (type !== "support" && typeof id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(id)) data.id = id;
   const clean = value => previews && typeof value === "string" && value.replace(/\s+/g, " ").trim();

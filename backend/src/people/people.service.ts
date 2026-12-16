@@ -68,6 +68,25 @@ export class PeopleService {
 
   private get em() { return this.uow.manager; }
 
+  /** Customer contact picker. Only expose public chat identities. */
+  async directory(user: User, offset = "0") {
+    if (user.role !== "customer") throw forbidden("Customer account required");
+    if (!/^\d{1,9}$/.test(offset)) throw badRequest("Invalid offset");
+    await this.limiter.take(`people-directory:${user.id}`, { limit: 60, windowMs: 60_000 }, "Try again in a minute");
+    const size = 200;
+    const rows: Parameters<typeof person>[0][] = await this.em.query(
+      `SELECT u.id, u.name, u.role, u.username
+         FROM users u
+        WHERE u.active AND u.id <> $1 AND u.role = ANY($2)
+          AND (u.role <> 'reseller' OR EXISTS (SELECT 1 FROM resellers r WHERE r.id = u.reseller_id AND r.status = 'active'))
+          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $1 AND b.blocked_id = u.id)
+                                                   OR (b.blocker_id = u.id AND b.blocked_id = $1))
+        ORDER BY lower(u.name), u.id LIMIT $3 OFFSET $4`,
+      [user.id, personalPeerRoles(user), size + 1, Number(offset)],
+    );
+    return { people: rows.slice(0, size).map(person), nextOffset: rows.length > size ? Number(offset) + size : null };
+  }
+
   /** GET /people/search?q= — find people you can chat with by username. */
   async search(user: User, q: unknown) {
     if (!canUsePersonalChats(user)) throw forbidden("Personal chats are unavailable for your account");

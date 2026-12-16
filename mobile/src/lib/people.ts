@@ -1,30 +1,36 @@
+import { loadDirectory } from "@/shared/contactPicker";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useStore } from "./store";
 import type { GroupChat, GroupMember, GroupMembersPage, Person } from "./types";
 
 /** Debounced username lookup shared by the chat list, forward sheet and member picker. */
-export function usePeopleSearch(q: string) {
+export function usePeopleSearch(q: string, directory = false) {
   const { api, server, token } = useStore();
-  const query = q.trim();
-  const key = query && token ? JSON.stringify([server, token, query]) : "";
-  const [result, setResult] = useState<{ key: string; people: Person[] } | null>(null);
+  const query = directory ? "" : q.trim();
+  const key = (directory || query) && token ? JSON.stringify([server, token, query, directory]) : "";
+  const [result, setResult] = useState<{ key: string; people: Person[]; failed: boolean } | null>(null);
 
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       let people: Person[] = [];
+      let failed = false;
       try {
-        const response = await api(`/api/v1/people/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
-        if (response.ok) people = (await response.json()).people ?? [];
-      } catch { /* A failed lookup has no results. */ }
-      if (!controller.signal.aborted) setResult({ key, people });
-    }, 300);
+        if (directory) {
+          people = await loadDirectory(offset => api(`/api/v1/people/directory?offset=${offset}`, { signal: controller.signal }), controller.signal);
+        } else {
+          const response = await api(`/api/v1/people/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+          if (response.ok) people = (await response.json()).people ?? [];
+        }
+      } catch { failed = true; }
+      if (!controller.signal.aborted) setResult({ key, people, failed });
+    }, directory ? 0 : 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [api, key, query]);
+  }, [api, key, query, directory]);
 
   const found = key && result?.key === key ? result.people : null;
-  return { found, searching: !!key && found === null };
+  return { found, searching: !!key && found === null, failed: !!result?.failed && found !== null };
 }
 
 const versionOf = (s: unknown) => (s as { db?: { version?: number }; version?: number } | null)?.db?.version ?? (s as { version?: number } | null)?.version ?? 0;

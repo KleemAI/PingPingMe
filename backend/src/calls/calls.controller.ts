@@ -40,6 +40,13 @@ export class CallsController {
   @Post("meetings/:code/remind") @HttpCode(200)
   remind(@CurrentUser() u:User,@Param("code") code:string) { return this.calls.remind(u,code); }
 
+  @Post("meetings/:code/test-reminder") @HttpCode(200)
+  async testReminder(@CurrentUser() user:User,@Param("code") code:string) {
+    if(env.isProd || process.env.NODE_ENV!=="development" || !process.env.EXPO_PUSH_URL?.startsWith("http://127.0.0.1:44199/push/")) throw new AppError(404,"Not found");
+    await this.limiter.take("meeting-test:"+user.id,{limit:1,windowMs:60000},"Try again in a minute");
+    return this.calls.testReminder(user,code);
+  }
+
   @Post("meetings/:code/revoke") @HttpCode(200)
   revoke(@CurrentUser() u:User,@Param("code") code:string) { return this.calls.revoke(u,code); }
 

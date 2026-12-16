@@ -16,6 +16,10 @@ export class PeopleController {
     return { chats, groups, communities, blocked, starred };
   }
 
+  @Get("directory") directory(@CurrentUser() u: User, @Query("offset") offset?: string) {
+    return this.people.directory(u, offset);
+  }
+
   @Get("search") search(@CurrentUser() u: User, @Query("q") q?: string) { return this.people.search(u, q); }
 
   /** GET /people/groups/:id/members?q=&offset= — find members of a big group (50 at a time, admins first). */

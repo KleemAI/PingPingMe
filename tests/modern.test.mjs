@@ -176,3 +176,44 @@ test("chat list distinguishes media and hides private draft contents", async () 
   unsubscribe();
   assert.equal(changes,2);
 });
+
+test("contact picker respects blocks, separates team contacts and supports phone searches", async () => {
+  const { contactChoices } = await import("../mobile/src/shared/contactPicker.ts");
+  const peer = {id:"bob", name:"Bob", username:"bob42"};
+  const chats = [{id:"thread",with:peer},{id:"hidden",with:{id:"blocked",name:"Other"},blocked:true}];
+  const db = {contacts:[{id:"ct",name:"Alex",phone:"+91 555-1423",type:"customer"}],conversations:[{id:"conv",contactId:"ct"}]};
+  assert.deepEqual(contactChoices(chats).map(c=>c.name),["Bob"]);
+  assert.deepEqual(contactChoices(chats,db,[peer,chats[1].with]).map(c=>c.name),["Alex","Bob"]);
+  assert.equal(contactChoices(chats,db,null,"55514")[0].conversationId,"conv");
+  assert.equal(contactChoices(chats,undefined,null,"@bob")[0].chatId,"thread");
+});
+
+test("unanswered incoming calls are highlighted in All and appear in Missed only for the recipient", () => {
+  const outcomes = ["declined","cancelled","busy","no_answer","missed","completed","failed"];
+  const messages = outcomes.map((outcome,i)=>({authorId:"a", createdAt:100-i,
+    call:{callId:outcome,media:i%2?"audio":"video",durationMs:0,outcome}}));
+  const rows = (me,tab) => callDirectory([{id:"t",with:{id:me==="a"?"b":"a",name:"Peer"},messages}],[],me,tab);
+  for (const tab of ["All","Incoming","Missed"]) {
+    const incoming = rows("b",tab);
+    assert.deepEqual(incoming.filter(row=>row.missed).map(row=>row.key),outcomes.slice(0,5));
+    assert.equal(incoming[0].subtitle,"Incoming · Video · Missed");
+  }
+  assert.equal(rows("b","Missed").length,5);
+  assert.deepEqual(rows("a","Missed"),[]);
+  assert.equal(rows("a","All")[0].subtitle,"Outgoing · Video · Declined");
+  assert.equal(rows("a","Outgoing")[4].subtitle,"Outgoing · Video · No answer");
+});
+
+test("customer picker loads every page and keeps one row per eligible account", async () => {
+  const { contactChoices, loadDirectory } = await import("../mobile/src/shared/contactPicker.ts");
+  const a = {id:"a",name:"Alice",username:"alice41"};
+  const b = {id:"b",name:"Bob"};
+  const pages = [{people:[b],nextOffset:1},{people:[a,b],nextOffset:null}];
+  const people = await loadDirectory(async offset=>Response.json(pages[offset]),new AbortController().signal);
+  const chats = [{id:"old",with:b},{id:"inactive",with:{id:"c",name:"Carol"}}];
+  const list = contactChoices(chats,undefined,people,"",true);
+  assert.deepEqual(list.map(c=>c.name),["Alice","Bob"]);
+  assert.equal(list[1].chatId,"old");
+  assert.equal(contactChoices(chats,undefined,people,"@ALICE",true)[0].person.id,"a");
+  assert.deepEqual(contactChoices(chats,undefined,[],"",true),[]);
+});

@@ -2,6 +2,9 @@
 
 import { attachmentLabel } from "@/mobile/src/shared/chatList";
 import { createdContact, reportInvitation } from "../mobile/src/shared/invitations";
+import { TodoButton } from "./Todo";
+import ThemePicker from "./layout/ThemePicker";
+import { ContactPicker, NewChatButton } from "./ContactPicker";
 import { ChatPhoto } from "@/components/ChatPhoto";
 import { indexMessages } from "@/mobile/src/shared/inbox";
 import Link from "next/link";
@@ -22,7 +25,7 @@ import { fuzzyScore } from "@/lib/fuzzy";
 import { matchesChatUsername } from "@/lib/username";
 import {
   Menu, SlidersHorizontal, Check, ListChecks, Loader2, Search, ArrowLeft, PanelRightOpen, PanelRightClose, Tag, Plus, ClipboardList, Bell, Scale, Building2, User as UserIcon, Pencil, RefreshCw,
-  Phone, Mail, MapPin, MessageSquarePlus, Inbox as InboxIcon, AlertCircle, Users, Megaphone, X, Package, Download, MoreVertical, Ban,
+  Phone, Mail, MapPin, MessageSquarePlus, Inbox as InboxIcon, AlertCircle, Users, X, Package, Download, MoreVertical, Ban,
 } from "lucide-react";
 import { ask } from "./Confirm";
 import { useTeam } from "@/lib/client/store";
@@ -255,7 +258,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   return (
     <div className="pp-inbox flex h-full min-h-0">
       {/* list */}
-      <section className={`${active || activeGroup || activePm ? "hidden md:flex" : "flex"} pp-list w-full flex-col border-r border-[var(--border)] md:w-[340px] md:shrink-0 xl:w-[360px]`}>
+      <section className={`${active || activeGroup || activePm ? "hidden md:flex" : "flex"} pp-list relative w-full flex-col border-r border-[var(--border)] md:w-[340px] md:shrink-0 xl:w-[360px]`}>
         <div className="flex items-center justify-between gap-2 px-4 py-3">
           {selection ? <>
             <button aria-label="Cancel selection" disabled={clearing} className="grid size-11 place-items-center" onClick={()=>setSelection(null)}><X size={20}/></button>
@@ -264,21 +267,30 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           </> : <>
           {openNavigation && <button aria-label="Open navigation" onClick={openNavigation} className="pp-icon grid lg:hidden"><Menu size={20}/></button>}
           <h1 className="mr-auto text-2xl font-semibold tracking-tight">Chats</h1>
-          {!term.text && <button aria-label="Select chats" title="Select chats" className="grid size-11 place-items-center rounded-full hover:bg-[var(--hover)]" onClick={()=>setSelection([])}><ListChecks size={22}/></button>}
+          <div className="flex shrink-0 items-center">
+            {!term.text && <button aria-label="Select chats" title="Select chats" className="grid size-11 place-items-center rounded-full hover:bg-[var(--hover)]" onClick={()=>setSelection([])}><ListChecks size={22}/></button>}
+            <TodoButton className="size-11 justify-center [&>svg]:size-5" />
+            <ThemePicker quickToggle />
+          </div>
           </>}
         </div>
-        <Modal open={create} onClose={() => setCreate(false)} title="New chat">
-          <div className="grid gap-3">
-            <ChatPhoto />
-            <Button onClick={() => { setCreate(false); setNewChat(true); }}><MessageSquarePlus size={19} />{kind === "customer" ? "New customer" : "New business contact"}</Button>
-            {combined && <Button onClick={() => { setCreate(false); setBusinessForm(true); setNewChat(true); }}><Building2 size={19} />New business contact</Button>}
-            {kind === "customer" && <>
-              <Button onClick={() => { setCreate(false); setNewGroup(true); }}><Users size={19} />New group</Button>
-              <Button onClick={() => { setCreate(false); setNewCommunity(true); }}><Megaphone size={19} />New community</Button>
-            </>}
-            {process.env.NODE_ENV === "development" && params.get("devTools") === "1" && <Button onClick={() => { setCreate(false); setSimulate(true); }}><Download size={18} />Simulate incoming message</Button>}
-          </div>
-        </Modal>
+        {create && <ContactPicker chats={personal} db={db} close={()=>setCreate(false)}
+          group={()=>{setCreate(false);setNewGroup(true)}} community={()=>{setCreate(false);setNewCommunity(true)}}
+          newContact={()=>{setCreate(false);setNewChat(true)}}
+          openContact={entry=>{
+            setCreate(false);
+            if ("person" in entry) {
+              if (entry.chatId && kind==="customer") selectPm(entry.person.id);
+              else router.push("/people?u="+encodeURIComponent(entry.person.id)+"&name="+encodeURIComponent(entry.name)+"&role="+entry.person.role);
+            } else if (entry.conversationId) {
+              router.push("/inbox/"+(entry.business?"business":"customer")+"?c="+entry.conversationId);
+            } else void startChat({key:entry.id,name:entry.name,sub:entry.subtitle,contactId:entry.contactId,app:false});
+          }}
+          more={<>
+            <ChatPhoto/>
+            {combined && <Button onClick={()=>{setCreate(false);setBusinessForm(true);setNewChat(true)}}><Building2 size={19}/>New business contact</Button>}
+            {process.env.NODE_ENV==="development" && params.get("devTools")==="1" && <Button onClick={()=>{setCreate(false);setSimulate(true)}}><Download size={18}/>Simulate incoming message</Button>}
+          </>}/>}
         <div className={selection ? "hidden" : "flex items-center gap-2 px-3 pb-2"}>
           <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl border border-transparent bg-[var(--panel-2)] px-3 py-2 focus-within:border-[var(--accent)]">
             <Search size={16} className="text-[var(--muted)]" />
@@ -453,6 +465,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           )}
         </ul>
         )}
+        {!selection && !term.text && <NewChatButton onClick={()=>setCreate(true)}/>}
       </section>
 
       {/* chat */}

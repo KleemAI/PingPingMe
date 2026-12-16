@@ -18,7 +18,7 @@ try {
     const create = page.getByRole("button", { name: "New chat", exact: true });
     const filters = page.getByRole("button", {name:"Filter chats",exact:true});
     await filters.waitFor();
-    assert.equal(await create.count(),0);
+    assert.equal(await create.count(),1);
     for (const mode of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: mode });
       await page.waitForFunction(expected => document.documentElement.classList.contains("dark") === expected, mode === "dark");
@@ -26,8 +26,14 @@ try {
       await page.screenshot({ path: ".next/review/inbox-" + width + "-" + mode + ".png" });
     }
     await filters.click();
+    await page.getByRole("dialog",{name:"Filter chats"}).waitFor();
+    await page.keyboard.press("Escape");
     await create.click();
+    await page.getByRole("dialog", {name:"Select contact"}).waitFor();
+    await page.getByRole("button", {name:"New contact",exact:true}).waitFor();
+    await page.getByRole("button", {name:"New event",exact:true}).waitFor();
     await page.getByRole("button", { name: "New group", exact: true }).waitFor();
+    await page.getByRole("button", { name: "New community", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await page.goto("/inbox/customer");
     await filters.waitFor();

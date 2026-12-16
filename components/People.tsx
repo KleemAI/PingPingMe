@@ -5,6 +5,10 @@ import { useChatSelection } from "./useChatSelection";
 import ChatWelcome from "./layout/ChatWelcome";
 import { customerFilters, moreFilters } from "@/mobile/src/shared/customerFilters";
 import { Building2, ChevronDown, SquarePen, ListChecks, SlidersHorizontal, Headphones, UserRound, Inbox, Mail } from "lucide-react";
+import { usePeopleSearch } from "@/lib/client/usePeopleSearch";
+import { TodoButton } from "./Todo";
+import ThemePicker from "./layout/ThemePicker";
+import { ContactPicker, NewChatButton } from "./ContactPicker";
 import { ChatPhoto } from "@/components/ChatPhoto";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Ban, Check, Crown, Download, FolderOpen, Heart, Images, Info, Loader2, Lock, LogOut, Megaphone, MessagesSquare, MoreVertical, Pencil, Search, Settings, Trash2, UserMinus, UserPlus, Users, X } from "lucide-react";
@@ -268,26 +272,6 @@ export function useBlocking(reload: () => Promise<void>) {
 }
 
 /** Search people by username (server side, debounced). */
-function usePeopleSearch(q: string) {
-  const query = q.trim();
-  const [result, setResult] = useState<{ query: string; people: Person[] } | null>(null);
-  useEffect(() => {
-    if (!query) return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      let people: Person[] = [];
-      try {
-        const response = await fetch(`/api/people/search?q=${encodeURIComponent(query)}`, { cache: "no-store", signal: controller.signal });
-        if (response.ok) people = (await response.json()).people ?? [];
-      } catch { /* A failed lookup has no results. */ }
-      if (!controller.signal.aborted) setResult({ query, people });
-    }, 300);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [query]);
-  const found = query && result?.query === query ? result.people : null;
-  return { found, searching: !!query && found === null };
-}
-
 type Open = { kind: "pm"; chatId?: string; person: Person } | { kind: "group"; id: string };
 
 /** Chats page: personal chats and groups. Find people by username. */
@@ -434,7 +418,7 @@ export default function People() {
 
   return (
     <div className="pp-inbox flex h-full min-h-0">
-      <section className={`pp-list flex w-full min-w-0 flex-col border-r border-[var(--border)] md:w-[360px] md:shrink-0 ${open ? "hidden md:flex" : "flex"}`}>
+      <section className={`pp-list relative flex w-full min-w-0 flex-col border-r border-[var(--border)] md:w-[360px] md:shrink-0 ${open ? "hidden md:flex" : "flex"}`}>
         <div className="flex items-center justify-between gap-2 px-4 py-3">
           {selection ? <>
             <button aria-label="Cancel selection" disabled={clearing} className="grid size-11 place-items-center" onClick={()=>setSelection(null)}><X size={20}/></button>
@@ -443,7 +427,11 @@ export default function People() {
           </> : <>
 
           <h1 className="mr-auto text-2xl font-semibold tracking-tight">Chats</h1>
-          {!t && <button aria-label="Select chats" title="Select chats" className="grid size-11 place-items-center rounded-full hover:bg-[var(--hover)]" onClick={()=>setSelection([])}><ListChecks size={22}/></button>}
+          <div className="flex shrink-0 items-center">
+            {!t && <button aria-label="Select chats" title="Select chats" className="grid size-11 place-items-center rounded-full hover:bg-[var(--hover)]" onClick={()=>setSelection([])}><ListChecks size={22}/></button>}
+            <TodoButton className="size-11 justify-center [&>svg]:size-5" />
+            <ThemePicker quickToggle />
+          </div>
           </>}
         </div>
 
@@ -511,6 +499,7 @@ export default function People() {
           )}
         </ul>
         )}
+        {customer && !selection && !t && <NewChatButton onClick={()=>setCreating(true)}/>}
       </section>
       <section className={`min-w-0 flex-1 flex-col ${open ? "flex" : "hidden md:flex"}`}>
         {group ? <GroupView key={group.id} group={group} meId={me?.id} onBack={() => setOpen(null)} reload={reload} communities={communities} groups={groups} starred={starred} onOpenGroup={(id) => setOpen({ kind: "group", id })} />
@@ -523,16 +512,11 @@ export default function People() {
         )}
       </section>
       {menuAt && <ChatMenu at={menuAt} ix={ix} folder={tab} onClose={() => setMenuAt(null)} />}
-      <Modal open={creating} onClose={() => setCreating(false)} title="New chat">
-        <div className="grid gap-3">
-          {me?.username && <p className="text-sm">Your username · @{me.username}</p>}
-          <ChatPhoto/>
-          {customer && <Button variant="outline" onClick={()=>router.push("/c/chat")}>Chat with support</Button>}
-          <Button onClick={() => { setCreating(false); setNewGroup(true); }}><Users size={18} />New group</Button>
-          <Button variant="outline" onClick={() => { setCreating(false); setNewCommunity(true); }}><Megaphone size={18} />New community</Button>
-          <p className="text-sm text-[var(--muted)]">For a private chat, search for the person’s @username.</p>
-        </div>
-      </Modal>
+      {creating && <ContactPicker customerDirectory={!!customer} chats={chats} close={()=>setCreating(false)}
+        group={()=>{setCreating(false);setNewGroup(true)}} community={()=>{setCreating(false);setNewCommunity(true)}}
+        support={customer?()=>{setCreating(false);router.push("/c/chat")}:undefined}
+        openContact={entry=>{if("person" in entry){setCreating(false);setQ("");setOpen({kind:"pm",person:entry.person,chatId:entry.chatId})}}}
+        more={<>{me?.username && <p>Your username · @{me.username}</p>}<ChatPhoto/></>}/>}
       {newCommunity && <NewCommunity groups={groups} onClose={() => setNewCommunity(false)} onCreated={async (id) => { setNewCommunity(false); await reload(); setCommunityId(id); }} />}
       {community && <CommunityInfo community={community} groups={groups} onClose={() => setCommunityId(null)} reload={reload} onOpenGroup={(id) => { setCommunityId(null); setOpen({ kind: "group", id }); }} />}
       {newGroup && <NewGroup onClose={() => setNewGroup(false)} onCreated={async (id) => { setNewGroup(false); await reload(); setOpen({ kind: "group", id }); }} />}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { meetingParts, meetingCode } from "@/mobile/src/shared/meetings";
 import { Bold, Code2, Italic, List, Quote, Strikethrough } from "lucide-react";
 import { EMOJI, FOLD_FIRST, FOLD_STEP, STICKERS, fold, parse, stickerText, type Sticker } from "@/lib/chatFormat";
 
@@ -19,7 +20,9 @@ export function RichText({ text }: { text: string }) {
           const cls = `${s.b ? "font-bold" : ""} ${s.i ? "italic" : ""} ${s.s ? "line-through" : ""}`.trim();
           return s.code
             ? <code key={j} className={`rounded bg-black/10 px-1 font-mono text-[0.92em] dark:bg-white/10 ${cls}`}>{s.text}</code>
-            : <span key={j} className={cls || undefined}>{s.text}</span>;
+            : <span key={j} className={cls || undefined}>{meetingParts(s.text).map((part,k)=>k%2
+              ? <a key={k} href={"/meet#"+meetingCode(part)} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()} className="font-semibold underline">Preview call</a>
+              : part)}</span>;
         });
         if (l.kind === "quote") return <span key={i} className="my-0.5 block border-l-[3px] border-[var(--accent)] pl-2 text-[var(--muted)]">{spans}</span>;
         if (l.kind === "bullet" || l.kind === "number") return <span key={i} className="flex gap-1.5 pl-0.5"><span className="min-w-[14px]">{l.kind === "bullet" ? "•" : `${l.n}.`}</span><span className="min-w-0">{spans}</span></span>;

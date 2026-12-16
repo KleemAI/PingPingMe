@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { meetingCode } from "@/mobile/src/shared/meetings";
 import { useRouter } from "next/navigation";
 import { io, type Socket } from "socket.io-client";
 import type { AppState, ResellerState, TeamState, Attachment } from "../types";
@@ -63,6 +64,11 @@ export function onScheduledChange(fn: () => void) { scheduledListeners.add(fn); 
 /** Where each kind of account belongs. */
 const HOME: Record<AppState["scope"], string> = { team: "/inbox/customer", reseller: "/portal/people", customer: "/c/people" };
 
+function loginPath() {
+  const code = location.pathname === "/meet" && meetingCode(location.hash);
+  return code ? "/login#meeting=" + code : "/login";
+}
+
 export function StoreProvider({ children, expect }: { children: React.ReactNode; expect: AppState["scope"] | AppState["scope"][] }) {
   // a string key keeps the callbacks below stable even when an array literal is passed
   const allowedKey = Array.isArray(expect) ? expect.join(",") : expect;
@@ -87,7 +93,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       return; // offline / server restarting — keep showing the last data
     }
     if (res.status === 401 || res.status === 403) {
-      if (!signingOut) router.replace("/login");
+      if (!signingOut) router.replace(loginPath());
       return;
     }
     if (!res.ok) return;
@@ -140,7 +146,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       socket.on("disconnect", () => { live = false; });
       // (also sent when you sign out here: logout() is already going to /login — a second, client-side navigation would
       // be cut off by it and show "Failed to fetch RSC payload")
-      socket.on("auth_error", () => { if (!signingOut) router.replace("/login"); });
+      socket.on("auth_error", () => { if (!signingOut) router.replace(loginPath()); });
     }
     let tick = 0;
     const id = setInterval(() => {

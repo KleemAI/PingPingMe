@@ -286,10 +286,10 @@ export function AppearanceCard() {
 function HeaderIcon({ icon, n, onPress, label }: { icon: IconName; n: number; onPress: () => void; label: string }) {
   const { c } = useTheme();
   return (
-    <Pressable onPress={onPress} hitSlop={8} style={{ paddingHorizontal: 8 }} accessibilityLabel={label}>
+    <Pressable onPress={onPress} accessibilityRole="button" style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} accessibilityLabel={label}>
       <Ionicons name={icon} size={23} color={c.text} />
       {n > 0 && (
-        <View style={{ position: "absolute", top: -4, right: 2, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: c.danger, alignItems: "center", justifyContent: "center", paddingHorizontal: 3 }}>
+        <View style={{ position: "absolute", top: 1, right: 1, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: c.danger, alignItems: "center", justifyContent: "center", paddingHorizontal: 3 }}>
           <Text style={{ color: "#fff", fontSize: 10, fontWeight: "700" }}>{n}</Text>
         </View>
       )}
@@ -313,6 +313,15 @@ export function TodoButton() {
   return <HeaderIcon icon="checkbox-outline" n={n} onPress={() => router.push("/todo")} label={n ? `To-Do, ${n} due` : "To-Do"} />;
 }
 
+export function ChatHeaderActions({ onSelect }: { onSelect?: () => void }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 4 }}>
+      {onSelect && <HeaderIcon icon="list-outline" n={0} label="Select chats" onPress={onSelect} />}
+      <HeaderActions />
+    </View>
+  );
+}
+
 /** Header buttons on every main tab: to-do and light/dark. */
 export function HeaderActions() {
   return (
@@ -327,7 +336,7 @@ export function HeaderActions() {
 export function ThemeToggle() {
   const { c, dark, toggle } = useTheme();
   return (
-    <Pressable onPress={toggle} hitSlop={10} style={{ paddingHorizontal: 14 }} accessibilityLabel={dark ? "Switch to light mode" : "Switch to dark mode"}>
+    <Pressable onPress={toggle} accessibilityRole="button" style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} accessibilityLabel={dark ? "Switch to light mode" : "Switch to dark mode"}>
       <Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={22} color={c.text} />
     </Pressable>
   );

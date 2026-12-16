@@ -23,12 +23,13 @@ export function callDirectory(chats: Contact[] | null, groups: Group[], meId?: s
       const call = message.call;
       if (!call || message.deleted) return [];
       const direction = message.authorId === meId ? "Outgoing" : "Incoming";
-      const missed = direction === "Incoming" && ["cancelled", "no_answer", "missed"].includes(call.outcome);
+      const missed = direction === "Incoming" && ["cancelled", "no_answer", "missed", "declined", "busy"].includes(call.outcome);
       if (tab === "Missed" ? !missed : tab !== "All" && direction !== tab) return [];
       const seconds = Math.max(0, Math.floor(call.durationMs / 1000));
       const status = call.outcome === "completed"
         ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
-        : missed ? "Missed" : call.outcome === "missed" ? "No answer" : call.outcome.replaceAll("_", " ");
+        : missed ? "Missed" : ["missed", "no_answer"].includes(call.outcome) ? "No answer"
+        : call.outcome.charAt(0).toUpperCase() + call.outcome.slice(1);
       return [{ ...peer, key: call.callId, media:call.media, direction, missed, at: message.createdAt,
         subtitle: direction + " · " + (call.media === "video" ? "Video" : "Voice") + " · " + status }];
     })).sort((a,b) => b.at - a.at);

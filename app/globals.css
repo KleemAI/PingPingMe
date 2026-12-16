@@ -316,6 +316,7 @@ select optgroup {
 .pp-shell .pp-write textarea:focus-visible { outline:none }
 .pp-list {background:var(--panel-solid)}
 .pp-list ul {padding:4px 6px}
+.pp-list:has(> button[aria-label="New chat"]) > ul {padding-bottom:92px}
 .pp-list li.group { margin:2px 0 }
 .pp-list li.group > button:first-child { min-height:74px; padding:3px 10px; border-radius:16px }
 .pp-list li.group > button:first-child > .border-b {border:0}

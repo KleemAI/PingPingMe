@@ -2,11 +2,12 @@ import { callLogText } from "@/lib/calls/format";
 import { attachmentLabel } from "@/shared/chatList";
 import { useChatSelection } from "@/components/useChatSelection";
 import { createdContact } from "@/shared/invitations";
+import { NewChatButton, ContactPicker } from "@/components/ContactPicker";
 import { ChatPhoto } from "@/components/ChatPhoto";
 import { indexMessages } from "@/shared/inbox";
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, Tabs, useLocalSearchParams } from "expo-router";
 import { validPhone, indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
 import { membersLabel, usePersonalChats } from "@/lib/people";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,7 +15,7 @@ import { useTeam } from "@/lib/store";
 import { screenSurface, useTheme } from "@/lib/theme";
 import type { Contact, Person, ContactType, Conversation, GroupChat, PersonalChat } from "@/lib/types";
 import { CONV_STATUS, PRIORITY, isUnanswered, listTime } from "@/lib/format";
-import { Avatar, Badge, Chips, Empty, Input, Button, Pill, SearchBar, Sheet, StatusPill, T } from "@/components/ui";
+import { ChatHeaderActions, Avatar, Badge, Chips, Empty, Input, Button, Pill, SearchBar, Sheet, StatusPill, T } from "@/components/ui";
 import { Ticks } from "@/components/Thread";
 import { plain } from "@/lib/chatFormat";
 import { fuzzyScore } from "@/lib/fuzzy";
@@ -190,14 +191,13 @@ export default function Inbox() {
     setFilter(id==="unread" ? id : "all");
     setFilters(false);
   }
-  const newChatActions = [
-    { label: "New group", icon: "people-outline", href: "/people/new-group" },
-    { label: "New community", icon: "megaphone-outline", href: "/people/new-community" },
-  ] as const;
   const rowSurface = { backgroundColor: c.surface, borderColor: c.border };
 
   return (
     <View style={{ flex: 1, ...screenSurface(c, c.card) }}>
+      <Tabs.Screen options={{ headerRight: () => (
+        <ChatHeaderActions onSelect={!selection && !term.text ? () => setSelection([]) : undefined} />
+      ) }} />
       {selection ? <View style={styles.searchRow}>
         <Pressable accessibilityRole="button" accessibilityLabel="Cancel selection" disabled={clearing} onPress={()=>setSelection(null)} style={styles.incomingButton}><Ionicons name="close" size={22} color={c.text}/></Pressable>
         <T style={{flex:1}} weight="600">{selection.length} / 50 selected</T>
@@ -207,9 +207,6 @@ export default function Inbox() {
       </View> : <View style={styles.searchRow}>
         <SearchBar value={q} onChange={setQ} placeholder="Search chats or people" autoCorrect={false} clearable style={styles.searchField} />
         {!term.text && <>
-          <Pressable onPress={()=>setSelection([])} accessibilityRole="button" accessibilityLabel="Select chats" style={[styles.incomingButton,{borderColor:c.border}]}>
-            <Ionicons name="list-outline" size={23} color={c.text}/>
-          </Pressable>
           <Pressable onPress={() => {setMore(!quick.some(t=>t.id===current)); setFilters(true);}} accessibilityRole="button" accessibilityLabel="Filter chats"
             style={[styles.incomingButton, {borderColor:c.border, backgroundColor:c.accentSoft}]}>
             <Ionicons name="options-outline" size={22} color={c.accentStrong}/>
@@ -242,16 +239,21 @@ export default function Inbox() {
           </Pressable>
         ))}
       </Sheet>
-      <Sheet open={create} onClose={() => setCreate(false)} title="New chat">
-        <ChatPhoto />
-        <Button title={kind === "business" ? "New business contact" : "New customer"} icon="person-add-outline"
-          onPress={() => { setCreate(false); setAdding(true); }} />
-        {combined && <Button title="New business contact" icon="business-outline" onPress={() => {setCreate(false); setBusinessForm(true); setAdding(true);}} />}
-        {kind === "customer" && newChatActions.map(({ label, icon, href }) => (
-          <Button key={href} title={label} icon={icon} onPress={() => { setCreate(false); router.push(href); }} />
-        ))}
-        {__DEV__ && process.env.EXPO_PUBLIC_CHAT_DEV_TOOLS === "1" && <Button title="Simulate incoming message" onPress={() => { setCreate(false); setSim(true); }} />}
-      </Sheet>
+      {create && <ContactPicker chats={personal} db={db} close={()=>setCreate(false)}
+        newContact={()=>{setCreate(false);setAdding(true)}}
+        openContact={entry=>{
+          setCreate(false);
+          if ("person" in entry) {
+            const p=entry.person;
+            router.push({pathname:"/people/[id]",params:entry.chatId?{id:entry.chatId}:{id:"new",userId:p.id,name:p.name,role:p.role}});
+          } else if(entry.conversationId) router.push({pathname:"/chat/[id]",params:{id:entry.conversationId}});
+          else void startChat({key:entry.id,name:entry.name,sub:entry.subtitle,contactId:entry.contactId,app:false});
+        }}
+        more={<>
+          <ChatPhoto/>
+          {combined && <Button title="New business contact" icon="business-outline" onPress={()=>{setCreate(false);setBusinessForm(true);setAdding(true)}}/>}
+          {__DEV__ && process.env.EXPO_PUBLIC_CHAT_DEV_TOOLS==="1" && <Button title="Simulate incoming message" onPress={()=>{setCreate(false);setSim(true)}}/>}
+        </>}/>}
       {selection ? null : searchingNow ? <Chips items={SEARCH_FILTERS} value={stype} onChange={setStype} /> : <>
         <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />
         {(!combined || filter !== "all") && <Pressable onPress={() => choose("all")} accessibilityLabel="Reset filter" accessibilityRole="button" style={{ paddingHorizontal:16,minHeight:44,justifyContent:"center",alignSelf:"flex-start",marginHorizontal:12,marginBottom:6,borderRadius:24,backgroundColor:c.accentSoft }}>
@@ -383,6 +385,7 @@ export default function Inbox() {
 
       {__DEV__ && <SimulateSheet open={sim} onClose={() => setSim(false)} />}
       <ChatActions chat={menu} ix={ix} folder={tab} onClose={() => setMenu(null)} />
+      {!selection && !term.text && <NewChatButton onPress={()=>setCreate(true)}/>}
       <NewContactSheet key={adding ? "creating" : "closed"} open={adding} onClose={() => {setAdding(false); setBusinessForm(false);}} kind={businessForm ? "business" : kind} phone={term.digits.length >= 8 ? q.trim() : ""} onCreated={(id) => { setQ(""); router.push(`/chat/${id}`); }} />
     </View>
   );

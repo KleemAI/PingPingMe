@@ -1,5 +1,6 @@
 "use client";
 
+import { meetingCode } from "@/mobile/src/shared/meetings";
 import ThemePicker from "@/components/layout/ThemePicker";
 
 import { useEffect, useRef, useState } from "react";
@@ -27,9 +28,11 @@ type Body = { error?: string; role?: string; user?: { name: string; username?: s
 
 export default function Login() {
   const [step, setStep] = useState<Step>("email");
+  const [meeting,setMeeting] = useState("");
   const invitation = useRef<{invite:string;email:string} | null>(null);
   useEffect(() => {
     const data = new URLSearchParams(location.hash.slice(1));
+    setMeeting(meetingCode(data.get("meeting") ?? ""));
     const invite = data.get("invite"), address = data.get("email");
     if (invite && address) {
       invitation.current = {invite, email:address};
@@ -69,7 +72,7 @@ export default function Login() {
       return [false, 0, { error: "Can't reach the server" }];
     }
   };
-  const goHome = (role?: string) => { window.location.href = HOME[role ?? ""] ?? "/inbox/customer"; };
+  const goHome = (role?: string) => { window.location.href = meeting ? "/meet#" + meeting : HOME[role ?? ""] ?? "/inbox/customer"; };
   // signed in: a new account first claims its username (keep the random one or pick their own)
   const [claim, setClaim] = useState<{ role?: string; name: string; username: string } | null>(null);
   const go = (role?: string, d?: Body) => {
@@ -168,6 +171,11 @@ export default function Login() {
           </div>
         </div>
 
+        {meeting && <div className="mb-5 rounded-2xl bg-[var(--accent-soft)] p-4 text-sm">
+          <p className="font-semibold">Call invitation</p>
+          <a href={"bizmsg://meeting?code="+meeting} className="my-3 flex min-h-11 items-center justify-center rounded-xl bg-[var(--primary)] font-semibold text-[var(--on-primary)]">Open in pingpingme</a>
+          <p>Or sign in below to preview the call in this browser.</p>
+        </div>}
         {step === "email" && (
           <form onSubmit={checkEmail} className="space-y-3" noValidate>
             <label className="block text-[13px] font-medium">Email

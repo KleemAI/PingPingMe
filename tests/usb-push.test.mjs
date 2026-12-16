@@ -15,7 +15,7 @@ test("preview opt-in forwards only the paired phone's safe notification copy", (
   assert.equal(sent.data.name, undefined);
 });
 
-test("USB relay simulates unpaired phones and non-chat notifications", async () => {
+test("USB relay simulates unpaired phones and unsupported notifications", async () => {
   assert.deepEqual(await sendUsb([message], ""), [{status:"ok"}]);
   assert.equal(usbMessage({...message,to:"other"},hash),null);
   assert.equal(usbMessage({...message,channelId:"orders"},hash),null);
@@ -30,4 +30,15 @@ test("USB notifications use generic copy and only the chat routing fields", () =
     assert.deepEqual(payload.data, type==="support" ? {type} : {type,id:"chat_1"});
     assert.ok(!JSON.stringify(payload).includes("Private"));
   }
+});
+
+test("meeting alerts only reach the paired phone with a private reference and a limited lifetime",()=>{
+  const id="ab".repeat(16);
+  const reminder={...message,channelId:"reminders",ttl:75,data:{type:"meeting",id,code:"private"}};
+  assert.deepEqual(usbMessage(reminder,hash,true),{to:"fixture",title:"Upcoming call",
+    body:"Your scheduled meeting starts soon",data:{type:"meeting",id},ttl:75,
+    channelId:"reminders",priority:"high",sound:"default"});
+  assert.equal(usbMessage(reminder,"wrong"),null);
+  assert.equal(usbMessage({...reminder,data:{type:"meeting",id:"ab".repeat(24)}},hash),null);
+  assert.equal(usbMessage({...reminder,ttl:600},hash).ttl,300);
 });

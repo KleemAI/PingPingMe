@@ -7,7 +7,7 @@ import * as Notifications from "expo-notifications";
 import { isRunningInExpoGo } from "expo";
 import { useStore } from "./store";
 import { emitCallEvent } from "./calls/events";
-import { notificationsAllowed } from "./reminders";
+import { ensureReminderChannel, notificationsAllowed } from "./reminders";
 import { setLastPushToken } from "./pushToken";
 import { storage } from "./storage";
 import { CallNotify } from "../../modules/call-notify";
@@ -53,6 +53,8 @@ function open(d: Data, role?: string): boolean {
   // calls: the call manager looks the call up (still ringing → the incoming screen, otherwise "Missed call")
   if ((d.type === "call" || d.type === "call_missed") && d.callId) {
     emitCallEvent({ type: "push", callId: d.callId, media: d.media === "video" ? "video" : "audio", missed: d.type === "call_missed" });
+  } else if (d.type === "meeting" && d.id && /^[a-f0-9]{32}$/.test(d.id)) {
+    router.push({pathname:"/meeting",params:{reminder:d.id}});
   } else if (d.type === "support") router.push("/shop/support");
   else if (d.type === "p2p-order" && d.kind === "appeal") router.push("/p2p/appeals"); // the team decides it — not part of the order
   else if (d.type === "p2p-order" && d.id) router.push({ pathname: "/p2p/order/[id]", params: { id: d.id } });
@@ -82,6 +84,7 @@ function openTap(r: Notifications.NotificationResponse, role?: string) {
 /** Android channels, made before the server can send anything (it can't until the token is registered). */
 async function setupChannels() {
   if (Platform.OS !== "android") return;
+  await ensureReminderChannel();
   await Notifications.setNotificationChannelAsync(CHANNEL, {
     name: "Messages", description: "New chat messages", importance: AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250], lightColor: "#2f7fe0", lockscreenVisibility: AndroidNotificationVisibility.PRIVATE,

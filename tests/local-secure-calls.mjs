@@ -17,6 +17,7 @@ const [admin,aid]=await login('nisha@company.in','/inbox/customer');
 
 if(process.argv.includes("--meeting")){
 await admin.goto('/calls',{waitUntil:"domcontentloaded",timeout:90000});
+await button(admin,"Call links").click();
 await button(admin,"New or scheduled call").click();
 await admin.getByPlaceholder("Meeting name").fill("Module 2 simulated video");
 await admin.getByRole("checkbox",{name:"Video meeting"}).check();

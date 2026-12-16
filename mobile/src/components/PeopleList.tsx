@@ -2,6 +2,7 @@ import { attachmentLabel } from "@/shared/chatList";
 import { customerFilters, moreFilters } from "@/shared/customerFilters";
 import { failedChatKeys } from "@/lib/outbox";
 import { useChatSelection } from "./useChatSelection";
+import { NewChatButton, ContactPicker } from "@/components/ContactPicker";
 import { ChatPhoto } from "./ChatPhoto";
 import { useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
@@ -15,7 +16,7 @@ import { membersLabel, usePersonalChats } from "@/lib/people";
 import { fuzzyScore } from "@/lib/fuzzy";
 import { matchesChatUsername } from "@/lib/username";
 import type { Person } from "@/lib/types";
-import { Badge, Button, Sheet as CreateSheet, Avatar, Chips, Empty, SearchBar, T } from "./ui";
+import { ChatHeaderActions, Badge, Button, Sheet as CreateSheet, Avatar, Chips, Empty, SearchBar, T } from "./ui";
 import { HitRowView, SEARCH_FILTERS, SearchEmpty, hitRows, useGlobalSearch, type SearchType } from "./GlobalSearch";
 import { msgText, useE2E } from "@/lib/e2e";
 import { callLogText } from "@/lib/calls/format";
@@ -128,10 +129,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   return (
     <View style={{flex:1,...screenSurface(c,c.card)}}>
       {customer && pinned && <Tabs.Screen options={{headerTitleStyle:{fontSize:24,fontWeight:"600"},headerRight:()=>(
-        <View style={{flexDirection:"row",alignItems:"center",gap:6,paddingRight:12}}>
-          {!selection && !t && <Pressable accessibilityRole="button" accessibilityLabel="Select chats" onPress={()=>setSelection([])} style={[action,{borderWidth:0}]}><Ionicons name="list-outline" size={24} color={c.text}/></Pressable>}
-
-        </View>
+        <ChatHeaderActions onSelect={!selection && !t ? () => setSelection([]) : undefined} />
       )}}/>}
       <View style={{ flexDirection:"row",alignItems:"center",marginHorizontal:14,marginTop:8,gap:8 }}>
         {selection ? <>
@@ -185,18 +183,13 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           />
         </>
       ) : (<>
-      {me?.role !== "reseller" && <CreateSheet open={creating} title="New chat" onClose={() => setCreating(false)}>
-        {me?.username && <Text selectable style={{color:c.muted}}>Your username · @{me.username}</Text>}
-        <ChatPhoto />
-        <Pressable accessibilityRole="button" onPress={()=>{setCreating(false);router.push("/people?search=1")}} style={{minHeight:48,justifyContent:"center"}}><T weight="600" color={c.accentStrong}>Find people by name or @username</T></Pressable>
-        {pinned && <Pressable accessibilityRole="button" onPress={()=>{setCreating(false);pinned.onPress()}} style={{minHeight:48,justifyContent:"center"}}><T weight="600">Chat with support</T></Pressable>}
-        {([["people", "New group", "/people/new-group"], ["megaphone", "New community", "/people/new-community"]] as const).map(([icon, label, href]) => (
-          <Pressable key={href} accessibilityRole="button" onPress={() => { setCreating(false); router.push(href); }} style={({ pressed }) => ({ minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: pressed ? c.card2 : c.card })}>
-            <View style={{ width: 42, height: 42, borderRadius: icon === "megaphone" ? 12 : 21, backgroundColor: c.accent, alignItems: "center", justifyContent: "center" }}><Ionicons name={icon} size={20} color="#fff" /></View>
-            <T size={15} weight="600">{label}</T>
-          </Pressable>
-        ))}
-      </CreateSheet>}
+      {customer && creating && <ContactPicker customerDirectory={!!customer} chats={chats} close={()=>setCreating(false)}
+        support={pinned?()=>{setCreating(false);pinned.onPress()}:undefined}
+        openContact={entry=>{if("person" in entry){setCreating(false);openPerson(entry.person,entry.chatId)}}}
+        more={<>
+          {me?.username && <Text selectable style={{color:c.muted}}>Your username · @{me.username}</Text>}
+          <ChatPhoto/>
+        </>}/>}
       {!selection && <FolderTabs ix={ix} value={tab} onChange={setTab} unread={folderUnread} />}
       {!selection && !t && filter!=="All chats" && <Pressable accessibilityRole="button" accessibilityLabel="Reset filter" onPress={()=>setFilter("All chats")} style={{alignSelf:"flex-start",padding:12,backgroundColor:c.accentSoft,borderRadius:22,marginLeft:12}}><T color={c.accentStrong} weight="600">{filter}  ×</T></Pressable>}
       {!chats && !pinned ? <ListSkeleton style={{ marginTop: 6 }} /> : (
@@ -246,6 +239,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
       )}
       </>)}
 
+      {customer && !selection && !t && <NewChatButton onPress={()=>setCreating(true)}/>}
       <ChatActions chat={menu} ix={ix} folder={tab} onClose={() => setMenu(null)} />
     </View>
   );

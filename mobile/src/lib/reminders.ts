@@ -82,6 +82,15 @@ export async function notificationsAllowed(ask: boolean | "once" = "once"): Prom
   return asking;
 }
 
+export async function ensureReminderChannel() {
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync(CHANNEL, {
+      name: "Tasks & reminders", description: "Your tasks and reminders from our team, at their time", importance: AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 250, 250], lightColor: "#2f7fe0", lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+    });
+  }
+}
+
 async function scheduledOurs() {
   const all = await Notifications.getAllScheduledNotificationsAsync();
   // planId = this version; broadcastId = notifications scheduled by an older app version
@@ -104,12 +113,7 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
     return 0;
   }
   if (!(await notificationsAllowed())) return 0;
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync(CHANNEL, {
-      name: "Tasks & reminders", description: "Your tasks and reminders from our team, at their time", importance: AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250], lightColor: "#2f7fe0", lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-    });
-  }
+  await ensureReminderChannel();
   const now = Date.now();
   const base: Plan[] = [...planBroadcasts(broadcasts, now), ...planTaskNotifications(tasks, now)];
   const speak = voiceEnabled();
