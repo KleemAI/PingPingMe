@@ -117,7 +117,12 @@ export default function PersonalChatScreen() {
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {!chat && chatId && chats === null && !out.length
           ? <ThreadSkeleton /> /* loading, not "no messages" */
-          : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open" tools={chat ? tools : undefined}
+          : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open"
+          onVote={blocked || !chat ? undefined : async (replyTo, text) => {
+            const sealed = await e2e.sealFor(text, []);
+            await act("pm.send", { chatId: chat.id, ...sealed, attachments: [], replyTo });
+            await reload();
+          }} tools={chat ? tools : undefined}
               onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio") : undefined} />}
         {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         {person && (

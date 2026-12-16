@@ -116,7 +116,12 @@ export default function GroupChatScreen() {
             <T size={12} muted numberOfLines={1}>{LARGE_GROUP_TEXT}</T>
           </View>
         )}
-        <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open" tools={tools}
+        <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open"
+          onVote={group.canSend === false ? undefined : async (replyTo, text) => {
+            const sealed = await e2e.sealFor(text, []);
+            await act("group.send", { groupId: group.id, plain: "text" in sealed || undefined, ...sealed, attachments: [], replyTo });
+            await reload();
+          }} tools={tools}
           onCallPress={!group.announcement && liveCall ? () => joinGroup(liveCall.id) : undefined} />
         {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         <Composer draftId={outKey}

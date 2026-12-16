@@ -1,4 +1,6 @@
 import { saveDraft, readDraft } from "@/shared/chatList";
+import { collectPolls, isPollText, type Vote } from "@/shared/polls";
+import { PollEditor, PollCard } from "./ChatPoll";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Animated, PanResponder, Share, ActivityIndicator, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -200,7 +202,7 @@ export const inEditWindow = (m: Pick<Message, "createdAt">) => Date.now() - m.cr
 export const DELETED_TEXT = "This message was deleted";
 /** Your own message you may still edit: text, not view once / forwarded / deleted, within 50 minutes, readable here. */
 export const canEditOwn = (m: Message, mine: boolean) =>
-  mine && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
+  mine && !isPollText(m.text) && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
 /** Your own message you may delete for everyone (any time — only editing has the 50-minute limit). */
 export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system;
 const canDelete = (tools: MessageTools, m: Message) => !!tools.onDelete && (!!tools.deleteForMe || !!tools.canDeleteForEveryone?.(m));
@@ -270,7 +272,7 @@ function SwipeReply({ children, onReply, onPosition }: {
   );
 }
 
-export function MessageList({ messages: all, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress, onSwipeReply }: {
+export function MessageList({ messages: all, onVote, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress, onSwipeReply }: {
   messages: Message[];
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
@@ -278,6 +280,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
   wallpaper?: boolean;
   showAuthor?: boolean;
   /** action that opens a view-once message ("pm.open" in personal chats) */
+  onVote?: Vote;
   openAction?: string;
   /** reply / forward / star / pin / select (personal chats and groups) */
   tools?: MessageTools;
@@ -357,6 +360,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
       }
     } catch { /* the error was shown as a toast */ }
   };
+  const polls = useMemo(() => collectPolls(openAction === "pm.open" || openAction === "group.open" ? messages : []), [messages, openAction]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   // Share and forward in conversation order, regardless of tap order.
   const picked = useMemo(() => {
@@ -583,7 +587,7 @@ export function MessageList({ messages: all, side, onRetry, viewer = "team", wal
                     ) : <T size={12.5} muted style={{ fontStyle: "italic" }}>Original message isn&apos;t available</T>}
                   </Pressable>
                 )}
-                {!!m.text && !gone && <RichText text={m.text} size={16} />}
+                {polls.has(m.id) ? <PollCard poll={polls.get(m.id)!} vote={onVote && !m.local && !sel.length ? text => onVote(m.id, text) : undefined}/> : !!m.text && !gone && <RichText text={m.text} size={16} />}
                 {gone ? null : m.viewOnce
                   ? <ViewOnceBody m={m} mine={mine} onOpen={() => { if (!m.local) void openViewOnce(m); }} press={{ onLongPress: usable ? () => toggle(m.id) : () => {}, onPressInstead: usable && sel.length ? () => toggle(m.id) : undefined }} />
                   : m.attachments.map((a) => <AttachmentChip key={a.id} a={a} onLongPress={usable ? () => toggle(m.id) : () => {}} onPressInstead={usable && sel.length ? () => toggle(m.id) : undefined} />)}
@@ -657,6 +661,7 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
   useTypingSender(typing, text, !editing && !disabled);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
   const [viewOnce, setViewOnce] = useState(false);
@@ -849,7 +854,13 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
 
   return (
     <View style={{ backgroundColor: c.header, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 8 }}>
+      {pollOpen && (mode.id === "pm" || mode.id === "group") && !editing && <PollEditor close={() => setPollOpen(false)} send={text => onSend(mode.id, text, [])}/>}
       <Sheet open={sources} title="Attach from" onClose={()=>setSources(false)}>
+        {(mode.id === "pm" || mode.id === "group") && <Pressable accessibilityRole="button" onPress={() => { setSources(false); setPollOpen(true); }}
+          style={{flexDirection:"row",alignItems:"center",gap:12,padding:12}}>
+          <Ionicons name="bar-chart-outline" size={23} color={c.accentStrong}/><T style={{flex:1}} weight="500">Poll</T>
+          <Ionicons name="chevron-forward" size={16} color={c.muted}/>
+        </Pressable>}
         {([["gallery","images-outline","Photos and videos"],["camera","camera-outline","Take a photo"],["files","folder-open-outline","Browse files"],["audio","musical-notes-outline","Audio"]] as const).map(([id,icon,label])=>(
           <Pressable key={id} accessibilityRole="button" onPress={()=>void attach(id)}
             style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:12,padding:12,borderRadius:16,backgroundColor:pressed?c.card2:c.card})}>

@@ -1,8 +1,10 @@
 "use client";
 
 import { saveDraft, readDraft } from "@/mobile/src/shared/chatList";
+import { collectPolls, isPollText, type Vote } from "@/mobile/src/shared/polls";
+import { PollEditor, PollCard } from "./ChatPoll";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Images, FolderOpen, Camera, Music, Share2, Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
+import { ChartNoAxesColumn, Images, FolderOpen, Camera, Music, Share2, Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
 import { dayDivider, time } from "@/lib/format";
 import { AttachmentChip, useClickAway } from "./ui";
@@ -155,7 +157,7 @@ export const inEditWindow = (m: Pick<Message, "createdAt">) => Date.now() - m.cr
 export const DELETED_TEXT = "This message was deleted";
 /** Your own message you may still edit: text, not view once / forwarded / deleted, within 50 minutes, readable here. */
 export const canEditOwn = (m: Message, mine: boolean) =>
-  mine && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
+  mine && !isPollText(m.text) && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
 /** Your own message you may delete for everyone (any time — only editing has the 50-minute limit). */
 export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system;
 const isMine = (m: Pick<Message, "direction" | "authorId">, meId?: string) => (meId ? m.authorId === meId : m.direction === "out");
@@ -274,7 +276,7 @@ function BubbleMenu({ m, tools, mine, up, onSelect, onClose, onDelete }: { m: Me
   );
 }
 
-export function MessageList({ messages: all, side, onRetry, wallpaper = true, viewer = "team", showAuthor = true, openAction = "message.open", tools, onCallClick }: {
+export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = true, viewer = "team", showAuthor = true, openAction = "message.open", tools, onCallClick }: {
   messages: Message[];
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
@@ -282,6 +284,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
   viewer?: "team" | "reseller";
   showAuthor?: boolean;
   /** action that opens a view-once message ("pm.open" in personal chats) */
+  onVote?: Vote;
   openAction?: string;
   /** reply / forward / star / pin / select (personal chats and groups) */
   tools?: MessageTools;
@@ -338,6 +341,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
   useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
   }, [last]);
+  const polls = useMemo(() => collectPolls(openAction === "pm.open" || openAction === "group.open" ? messages : []), [messages, openAction]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   // Share and forward in conversation order, regardless of tap order.
   const picked = useMemo(() => {
@@ -495,7 +499,7 @@ export function MessageList({ messages: all, side, onRetry, wallpaper = true, vi
                 {m.deleted && !keptForAudit(m) ? <Deleted mine={mine} /> : <>
                   {m.deleted && <AuditCopy />}
                   {m.replyTo && <Quote m={byId.get(m.replyTo)} meId={tools?.meId} onClick={() => jump(m.replyTo!)} />}
-                  {m.text && <RichText text={m.text} />}
+                  {polls.has(m.id) ? <PollCard poll={polls.get(m.id)!} vote={onVote && !m.local && !sel.length ? text => onVote(m.id, text) : undefined}/> : m.text && <RichText text={m.text} />}
                   {m.viewOnce
                     ? <ViewOnceBody m={m} mine={mine} onOpen={() => { if (!m.local) void openViewOnce(m); }} />
                     : m.attachments.map((a) => <AttachmentChip key={a.id} a={a} />)}
@@ -599,6 +603,7 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
   const [text, setText] = useState(saved?.text ?? "");
   useTypingSender(typing, text, !editing && !disabled);
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [pollOpen, setPollOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
   const [viewOnce, setViewOnce] = useState(false);
@@ -811,6 +816,7 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
           <button type="button" onClick={() => setEmoji((x) => !x)} title="Emoji & stickers" aria-label="Emoji and stickers" aria-expanded={emoji}
             className={`p-2 ${emoji ? "text-[var(--accent-strong)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`}><Smile size={19} /></button>
           <button type="button" disabled={busy || uploading} aria-haspopup="dialog" onClick={() => sources.current?.showModal()} hidden={!!editing} title="Attach a photo, video or document" aria-label="Attach file" className="p-2 text-[var(--muted)] hover:text-[var(--text)]">{uploading ? <Loader2 size={19} className="animate-spin" /> : <Paperclip size={19} />}</button>
+          {pollOpen && (mode.id === "pm" || mode.id === "group") && !editing && <PollEditor close={() => setPollOpen(false)} send={text => onSend(mode.id, text, [])}/>}
           <dialog ref={sources} aria-label="Attach from" onClick={e=>{if(e.target===e.currentTarget)sources.current?.close()}}
             className="m-auto w-[min(92vw,360px)] rounded-3xl bg-[var(--panel)] text-[var(--text)] shadow-2xl backdrop:bg-black/50">
             <div className="p-4">
@@ -818,6 +824,8 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
                 <strong>Attach from</strong>
                 <button type="button" aria-label="Close" className="rounded-full p-3 hover:bg-[var(--hover)]" onClick={()=>sources.current?.close()}><X size={18}/></button>
               </div>
+              {(mode.id === "pm" || mode.id === "group") && <button type="button" className="flex w-full items-center gap-3 rounded-xl p-3 text-sm font-medium hover:bg-[var(--hover)]"
+                onClick={() => {sources.current?.close(); setPollOpen(true);}}><ChartNoAxesColumn size={21} className="text-[var(--accent)]"/>Poll</button>}
               {([[Images,"Photos and videos","image/*,video/*"],[Camera,"Take a photo","image/*"],[FolderOpen,"Browse files",""],[Music,"Audio","audio/*"]] as const).map(([Icon,label,accept])=>(
                 <button key={label} type="button" className={`flex w-full items-center gap-3 rounded-xl p-3 text-sm font-medium hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] ${Icon === Camera ? "[@media(pointer:fine)]:hidden" : ""}`}
                   onClick={()=>{
