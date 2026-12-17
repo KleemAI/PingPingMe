@@ -258,7 +258,7 @@ export function KV({ k, v }: { k: string; v: React.ReactNode }) {
 export const gap = (n: number) => <View style={{ height: n }} />;
 
 /** Light / Dark / System picker (saved on this device). */
-export function AppearanceCard() {
+function ThemeOptions({ close }: { close: () => void }) {
   const { c, pref, setPref } = useTheme();
   const opts: { id: "light" | "dark" | "system"; label: string; icon: IconName }[] = [
     { id: "light", label: "Light", icon: "sunny-outline" },
@@ -266,12 +266,12 @@ export function AppearanceCard() {
     { id: "system", label: "System", icon: "phone-portrait-outline" },
   ];
   return (
-    <Card title="Appearance" icon="color-palette-outline">
+    <>
       <View style={{ flexDirection: "row", gap: 8, padding: 14 }}>
         {opts.map((o) => {
           const on = pref === o.id;
           return (
-            <Pressable key={o.id} onPress={() => setPref(o.id)} style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accentSoft : c.card2 }}>
+            <Pressable key={o.id} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => { setPref(o.id); close(); }} style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accentSoft : c.card2 }}>
               <Ionicons name={o.icon} size={22} color={on ? c.accentStrong : c.muted} />
               <Text style={{ color: on ? c.accentStrong : c.text, fontWeight: on ? "700" : "500", fontSize: 13.5 }}>{o.label}</Text>
             </Pressable>
@@ -279,7 +279,7 @@ export function AppearanceCard() {
         })}
       </View>
       <Text style={{ color: c.muted, fontSize: 12, paddingHorizontal: 14, paddingBottom: 12 }}>System follows your phone&apos;s dark mode setting.</Text>
-    </Card>
+    </>
   );
 }
 
@@ -335,9 +335,16 @@ export function HeaderActions() {
 /** Small sun/moon button for headers. */
 export function ThemeToggle() {
   const { c, dark, toggle } = useTheme();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
   return (
-    <Pressable onPress={toggle} accessibilityRole="button" style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} accessibilityLabel={dark ? "Switch to light mode" : "Switch to dark mode"}>
-      <Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={22} color={c.text} />
-    </Pressable>
+    <>
+      <Pressable onPress={toggle} onLongPress={() => setOpen(true)} accessibilityHint="Long press to choose Light, Dark or System" accessibilityRole="button" style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} accessibilityLabel={dark ? "Switch to light mode" : "Switch to dark mode"}>
+        <Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={22} color={c.text} />
+      </Pressable>
+      {open && <Sheet open onClose={close} title="Appearance">
+        <ThemeOptions close={close} />
+      </Sheet>}
+    </>
   );
 }

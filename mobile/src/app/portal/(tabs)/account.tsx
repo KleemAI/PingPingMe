@@ -1,14 +1,14 @@
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { router } from "expo-router";
 import { useReseller } from "@/lib/store";
 import type { Availability } from "@/lib/types";
-import { AppearanceCard, Avatar, Button, Card, Pill, Row, Select, T } from "@/components/ui";
+import { Avatar, Button, Card, Pill, Row, Select, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import { StorageCard } from "@/components/StorageCard";
 import { confirm } from "@/components/Confirm";
 
 export default function Account() {
-  const { rs, now, act, logout, server } = useReseller();
+  const { rs, now, act, logout } = useReseller();
   const r = rs.reseller;
   return (
     <ScrollPad>
@@ -32,14 +32,12 @@ export default function Account() {
       </Card>
       <Card title="Reminders" icon="alarm-outline">
         <Row title="My To-Do" subtitle="Your own tasks, with date, time and repeat" onPress={() => router.push("/todo")} />
-        {Platform.OS !== "web" && <Row title="Call test (P0)" subtitle="Voice and video between two phones (LiveKit)" onPress={() => router.push("/call-test")} />}
         <Row title="Reminders from our team" subtitle={`${(rs.broadcasts ?? []).filter((b) => b.dueAt > now).length} upcoming`} onPress={() => router.push("/reminders")} />
       </Card>
       <Card title="Catalogue" icon="bag-handle-outline">
         <Row title="My products" subtitle={`${rs.products.filter((p) => p.status === "approved").length} live · ${rs.products.filter((p) => p.status === "pending").length} waiting for review`} onPress={() => router.push("/portal/products")} />
       </Card>
       <StorageCard />
-      <AppearanceCard />
       <Card title="Your coverage" icon="map-outline">
         <Row title="Categories" subtitle={r.categories.join(", ")} />
         <Row title="Service areas" subtitle={r.serviceAreas.join(", ")} />
@@ -48,7 +46,6 @@ export default function Account() {
       <Card title="Linked devices" icon="phone-portrait-outline">
         <Row title="Linked devices" subtitle="Phones and browsers signed in to your account" onPress={() => router.push("/devices")} />
       </Card>
-      <Card title="Connection" icon="cloud-outline"><Row title="Server" subtitle={server || "same origin"} /></Card>
       <Button variant="outline" icon="log-out-outline" title="Sign out" onPress={() => {
         confirm({ title: "Sign out?", message: "You can sign in again any time.", ok: "Sign out", danger: true, icon: "log-out-outline" }).then((ok) => { if (ok) logout(); });
       }} />

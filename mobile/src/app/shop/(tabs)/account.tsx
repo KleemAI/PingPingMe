@@ -1,9 +1,9 @@
-import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useCustomer } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
-import { AppearanceCard, Avatar, Button, Card, Pill, Row, T, type IconName } from "@/components/ui";
+import { Avatar, Button, Card, Pill, Row, T, type IconName } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import { StorageCard } from "@/components/StorageCard";
 import { confirm } from "@/components/Confirm";
@@ -42,7 +42,7 @@ function DocumentShortcut({ icon, title, subtitle, stacked, onPress }: { icon: I
 
 export default function Account() {
   const { c } = useTheme();
-  const { cs, server, logout, now } = useCustomer();
+  const { cs, logout, now } = useCustomer();
   const { width, fontScale } = useWindowDimensions();
   const b = cs.business;
   const me = cs.me;
@@ -82,17 +82,12 @@ export default function Account() {
         <AccountLink icon="phone-portrait-outline" title="Linked devices" subtitle="Manage signed-in phones and browsers" onPress={() => router.push("/devices")} />
         <AccountLink icon="ban-outline" title="Blocked contacts" onPress={() => router.push("/people/blocked")} />
       </Card>
-      <AppearanceCard />
       <StorageCard />
       <Card title="Contact us" icon="call-outline">
         <AccountLink icon="chatbubbles-outline" title="Chat with us" onPress={() => router.push("/shop/support")} />
         {!!b.phone && <Row title="Phone" subtitle={b.phone} />}
         {!!b.email && <Row title="Email" subtitle={b.email} />}
         {!!b.hours && <Row title="Hours" subtitle={b.hours} />}
-      </Card>
-      <Card title="Connection" icon="cloud-outline">
-        <Row title="Server" subtitle={server || "same origin"} />
-        {Platform.OS !== "web" && <AccountLink icon="videocam-outline" title="Call test (P0)" subtitle="Voice and video test" onPress={() => router.push("/call-test")} />}
       </Card>
       <Button variant="outline" icon="log-out-outline" title="Sign out" onPress={() => {
         confirm({ title: "Sign out?", message: "You can sign in again any time.", ok: "Sign out", danger: true, icon: "log-out-outline" }).then((ok) => { if (ok) logout(); });
