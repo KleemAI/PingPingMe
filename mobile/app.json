@@ -41,6 +41,7 @@
     "plugins": [
       "./plugins/call-picture-in-picture",
       "expo-router",
+      "./plugins/plain-launch",
       ["@livekit/react-native-expo-plugin", { "android": { "audioType": "communication", "enableScreenShareService": true } }],
       "expo-secure-store",
       "expo-sharing",

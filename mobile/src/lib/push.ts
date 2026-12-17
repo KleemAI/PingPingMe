@@ -109,9 +109,9 @@ async function setupChannels() {
   });
 }
 
-async function getToken(): Promise<string> {
+async function getToken(devicePushToken: Notifications.DevicePushToken): Promise<string> {
   const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId ?? Constants.easConfig?.projectId;
-  return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  return (await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken })).data;
 }
 
 /** Notifications blocked: nothing rings while the app is closed. Says so (at most every 3 days) with a way to Settings. */
@@ -141,20 +141,28 @@ export function usePushNotifications() {
     if (!ready || Platform.OS === "web" || inExpoGo) return;
     let cancelled = false;
     let busy = false;
-    let again = false;
+    let queued: Notifications.DevicePushToken | undefined;
+    let registered: Notifications.DevicePushToken | undefined;
     let done = false;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const register = async () => {
+    const register = async (changed?: Notifications.DevicePushToken) => {
       if (cancelled) return;
-      if (busy) { again = true; return; }
+      if (busy) { if (changed) queued = changed; return; }
+      if (done && (!changed || (registered?.type === changed.type && registered.data === changed.data))) return;
       busy = true;
       clearTimeout(timer);
       try {
-        const push = await getToken();
+        // Fetching the native token can itself notify the token listener.
+        // Pass that token through to Expo and ignore repeated notifications for it.
+        const native = changed ?? await Notifications.getDevicePushTokenAsync();
+        if (cancelled) return;
+        const push = await getToken(native);
         if (cancelled) return;
         const res = await api("/api/v1/push/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: push, platform: Platform.OS === "android" && CallNotify?.enableMessagePreview ? "android-p" : Platform.OS }) });
         if (!res.ok) throw new Error(`server said ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
+        if (cancelled) return;
+        registered = native;
         setLastPushToken(push);
         // Pair a USB test installation with the local push relay without logging the token.
         if (__DEV__ && Platform.OS === "android" && /^https:\/\/(127\.0\.0\.1|localhost):4443\/?$/.test(server ?? "")) {
@@ -171,7 +179,9 @@ export function usePushNotifications() {
         if (!cancelled) timer = setTimeout(() => void register(), [30_000, 120_000, 300_000][Math.min(tries++, 2)]);
       } finally {
         busy = false;
-        if (again && !cancelled) { again = false; void register(); }
+        const next = queued;
+        queued = undefined;
+        if (done && next && !cancelled) void register(next);
       }
     };
     (async () => {
@@ -183,7 +193,7 @@ export function usePushNotifications() {
       void register();
     })();
     const app = AppState.addEventListener("change", (s) => { if (s === "active" && !done) void register(); });
-    const rotated = Notifications.addPushTokenListener(() => { done = false; void register(); });
+    const rotated = Notifications.addPushTokenListener(device => { void register(device); });
     return () => { cancelled = true; clearTimeout(timer); app.remove(); rotated.remove(); };
   }, [ready, token, api, server]);
 

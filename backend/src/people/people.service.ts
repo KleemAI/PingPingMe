@@ -140,6 +140,12 @@ export class PeopleService {
       this.em.query(`SELECT u.id, u.name, u.role, u.username, u.photo FROM users u WHERE u.id = ANY($1)`, [otherIds]),
       this.em.find(PersonalMessageEntity, { where: { chatId: In(chats.map((c) => c.id)) }, order: { createdAt: "ASC", seq: "ASC" } }),
     ]);
+    const byChat = new Map<string, typeof messages>();
+    for (const message of messages) {
+      const bucket = byChat.get(message.chatId);
+      if (bucket) bucket.push(message);
+      else byChat.set(message.chatId, [message]);
+    }
     const hidden = new Set(hiddenRows.map((h) => h.messageId));
     const cleared = new Map(clearedRows.map((r) => [r.chatId, r.clearedAt!]));
     for (const p of people) if (theyBlocked.has(p.id) || iBlocked.has(p.id)) delete p.photo;
@@ -150,7 +156,7 @@ export class PeopleService {
       const mine = c.userA === user.id;
       const other = mine ? c.userB : c.userA;
       const myRead = (mine ? c.readA : c.readB) ?? 0;
-      const all = messages.filter((m) => m.chatId === c.id);
+      const all = byChat.get(c.id) ?? [];
       // sent to me while I had them blocked: never shown to me (not even after unblocking)
       const visible = all.filter((m) => !(m.hiddenForRecipient && m.authorId !== user.id) && !hidden.has(m.id));
       // a chat they started while blocked doesn't exist for me

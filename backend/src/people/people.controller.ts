@@ -2,18 +2,22 @@ import { Controller, Get, Header, Param, Query } from "@nestjs/common";
 import type { User } from "../common/contract";
 import { AllowCustomer, CurrentSession, CurrentUser } from "../auth/decorators";
 import { PeopleService } from "./people.service";
+import { StateService } from "../state/state.service";
 import { GroupsService } from "./groups.service";
 import { CommunitiesService } from "./communities.service";
 
 /** Personal chats. Reads here; writes through POST /actions (pm.send, pm.read, pm.block, pm.unblock). */
 @Controller("people") @AllowCustomer()
 export class PeopleController {
-  constructor(private readonly people: PeopleService, private readonly groups: GroupsService, private readonly communities: CommunitiesService) {}
+  constructor(private readonly people: PeopleService, private readonly groups: GroupsService, private readonly communities: CommunitiesService, private readonly state: StateService) {}
 
   /** Your personal chats, your groups and communities, and the people you blocked (only your own list). */
-  @Get() async list(@CurrentUser() u: User, @CurrentSession() sid?: string) {
+  @Get() @Header("Cache-Control", "no-store")
+  async list(@CurrentUser() u: User, @CurrentSession() sid?: string) {
+    // Sample before reading so a concurrent write still triggers another sync.
+    const version = await this.state.version();
     const [{ chats, blocked }, groups, communities, starred] = await Promise.all([this.people.list(u), this.groups.list(u, sid), this.communities.list(u), this.people.starred(u)]);
-    return { chats, groups, communities, blocked, starred };
+    return { chats, groups, communities, blocked, starred, version };
   }
 
   // Reuse the same visibility rules as /people. Never return another device's key box.

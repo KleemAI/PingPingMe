@@ -12,7 +12,11 @@ import { emitCallEvent } from "./calls/events";
 import { flushLogout, queueLogout } from "./pushToken";
 import { quietly, track } from "./busy";
 import { clearOutbox } from "./outbox";
+import { mark } from "./startupTiming";
+import { clearInbox, saveInbox } from "./inboxCache";
+import { DEFAULT_SERVER, normalizeServer, takeSession } from "./startup";
 import { createPeopleFeed } from "./peopleFeed";
+export { normalizeServer };
 
 /** Things the app does by itself while a chat is open (mark it read): no loader for these. */
 const automatic = (type: string, p: Record<string, unknown>) =>
@@ -27,7 +31,6 @@ export type CodeSent = { email: string; retryIn: number; devCode?: string };
  * The web app's address (:3000) works too — it forwards /api/* to the backend.
  * The web preview (/m) is served by the web app itself, so it uses relative paths ("").
  */
-const DEFAULT_SERVER = normalizeServer(process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === "web" ? "" : Platform.OS === "android" ? "http://10.0.2.2:4000" : "http://127.0.0.1:4000"));
 /**
  * Scheduled messages changed here (scheduled, edited, cancelled, sent now): the lists (useScheduled) re-read at once
  * instead of waiting for the whole app state to reload first.
@@ -38,12 +41,6 @@ export function onScheduledChange(fn: () => void) { scheduledListeners.add(fn); 
 /** All backend routes live under /api/v1. */
 const API = "/api/v1";
 
-/** Accepts "192.168.1.10:4000", "http://…/", "http://…/api/v1" and returns a clean origin. */
-export function normalizeServer(input: string) {
-  let s = input.trim().replace(/\/+$/, "").replace(/\/api(\/v1)?$/, "");
-  if (s && !/^https?:\/\//i.test(s)) s = `http://${s}`;
-  return s;
-}
 
 type Toast = { id: number; text: string; kind: "ok" | "error" };
 
@@ -96,7 +93,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [server, setServer] = useState(DEFAULT_SERVER);
   const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<ServerState | null>(null);
-  const peopleFeed = useMemo(() => createPeopleFeed(server, token), [server, token]);
+  const [boot, setBoot] = useState<{server: string; token: string; feed: ReturnType<typeof createPeopleFeed>}>();
+  const peopleFeed = useMemo(() => boot?.feed && boot.server === server && boot.token === token
+    ? boot.feed : createPeopleFeed(server, token), [server, token, boot]);
+  const initial = useRef<{token:string; promise:Promise<void>} | null>(null);
   const [now, setNow] = useState(Date.now);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const version = useRef(0);
@@ -117,57 +117,110 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearSession = useCallback(async () => {
+    tokenRef.current = null;
+    setBoot(undefined);
+    clearInbox();
     clearOutbox(); // unsent messages belong to this account only
     await storage.remove("bm_token");
     version.current = 0;
-    tokenRef.current = null;
     setToken(null);
     setState(null);
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!tokenRef.current) return;
+  const fetchState = useCallback(async (warm?: Awaited<ReturnType<typeof takeSession>>) => {
+    const session = tokenRef.current;
+    if (!session) return;
     try {
       // give up after 10 s: on Android a request to an address that can't be reached (old Wi-Fi IP, backend off)
       // otherwise hangs for minutes, and the app sat on its loading spinner the whole time
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 10_000);
-      const res = await call(`${API}/state?v=${version.current}`, { signal: ctl.signal }).finally(() => clearTimeout(timer));
+      const res = warm?.response ? await warm.response.finally(() => clearTimeout(timer)) : await call(`${API}/state?v=${version.current}`, { signal: ctl.signal }).finally(() => clearTimeout(timer));
+      if (!res || tokenRef.current !== session) return;
       if (res.status === 401 || res.status === 403) {
         const d = await res.json().catch(() => ({}));
+        if (tokenRef.current !== session) return;
         toast(d.error ?? "Session expired — please sign in again", "error");
         return clearSession();
       }
       if (!res.ok) return;
       const data = await res.json();
-      if (data.unchanged || data.version < version.current) return;
+      if (tokenRef.current !== session || data.unchanged || data.version < version.current) return;
       version.current = data.version;
+      mark("stateParsed");
+      if (warm?.cache && warm.feed) {
+        const feed = warm.feed;
+        void warm.cache.then(hit => {
+          if (hit && tokenRef.current === session && hit.version === version.current && !feed.snapshot()) {
+            feed.seed(hit.snapshot);
+            mark("cacheHit");
+          }
+        });
+      }
       setState(data.state);
     } catch {
       // offline / server unreachable — keep showing the last data
     }
   }, [call, clearSession, toast]);
 
-  // restore session
+  const requestState = useCallback((warm?: Awaited<ReturnType<typeof takeSession>>) => {
+    const session = tokenRef.current;
+    if (!session || version.current) return fetchState();
+    if (initial.current?.token === session) return initial.current.promise;
+    const promise = fetchState(warm).finally(() => {
+      if (initial.current?.promise === promise) initial.current = null;
+    });
+    initial.current = { token: session, promise };
+    return promise;
+  }, [fetchState]);
+  const refresh = useCallback(() => requestState(), [requestState]);
+
+  const signedIn = !!state;
   useEffect(() => {
-    (async () => {
-      const [s, t] = await Promise.all([storage.get("bm_server"), storage.get("bm_token")]);
-      if (process.env.EXPO_PUBLIC_APP_ENV === "production" && s !== DEFAULT_SERVER) {
-        // An old test session belongs only to its original server.
-        setReady(true);
-        return;
+    if (!token || !signedIn || Platform.OS === "web") return;
+    let timer: ReturnType<typeof setTimeout>;
+    const save = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const value = peopleFeed.snapshot();
+        if (value && tokenRef.current === token) saveInbox(server, token, peopleFeed.revision(), value);
+      }, 500);
+    };
+    save();
+    const unsubscribe = peopleFeed.subscribe(save);
+    return () => { clearTimeout(timer); unsubscribe(); };
+  }, [token, server, signedIn, peopleFeed]);
+
+  const restore = useRef<ReturnType<typeof takeSession> | null>(null);
+  useEffect(() => {
+    let active = true;
+    restore.current ??= takeSession();
+    void restore.current.then(async warm => {
+      if (!active) return;
+      if (warm) {
+        serverRef.current = warm.server;
+        setServer(warm.server);
+        if (warm.token) {
+          setBoot({ server: warm.server, token: warm.token, feed: warm.feed });
+          tokenRef.current = warm.token;
+          setToken(warm.token);
+          await requestState(warm);
+        }
       }
-      if (s !== null) setServer(s);
-      serverRef.current = s ?? DEFAULT_SERVER;
-      if (t) { tokenRef.current = t; setToken(t); await refresh(); }
-      setReady(true);
-    })();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+      restore.current = null;
+      if (active) setReady(true);
+    });
+    return () => { active = false; };
+  }, [requestState]);
 
   // Live updates: Socket.IO pushes "changed" after every write on the server (any user, web or mobile).
   // A slow version poll stays on as a safety net, and runs every 4 s whenever the socket is down.
   useEffect(() => {
     if (!token) return;
+    const syncState = async (target: number) => {
+      if (initial.current?.token === token) await initial.current.promise;
+      if (tokenRef.current === token && (!version.current || target > version.current)) await refresh();
+    };
     let active = AppState.currentState === "active";
     let live = false;
     let socket: Socket | null = null;
@@ -176,16 +229,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (origin) {
       socket = io(origin, { auth: { token }, transports: ["websocket"], reconnectionDelayMax: 10_000 });
       socket.on("ready", ({ version }: { version: number }) => {
+        mark("socketReady");
         live = true;
         setTypingSocket(socket);
         if (active) void peopleFeed.load(version);
-        refresh();
+        void syncState(version);
         emitCallEvent({ type: "ready" });
       });
       socket.on("changed", ({ version }: { version: number }) => {
         if (!active) return;
         void peopleFeed.load(version);
-        refresh();
+        void syncState(version);
       });
       socket.on("p2p_order", (o: OrderAlert) => emitOrderAlert(o));
       // calls: ringing, answered / declined elsewhere, ended (the call manager in components/calls handles them)
@@ -230,6 +284,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!t) throw new Error("Unexpected answer from the server — check the server address (backend :4000)");
     await storage.set("bm_server", base);
     await storage.set("bm_token", t);
+    setBoot(undefined);
+    clearInbox();
     setServer(base);
     serverRef.current = base;
     tokenRef.current = t;

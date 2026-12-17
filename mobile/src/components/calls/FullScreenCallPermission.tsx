@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, AppState, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Constants, { ExecutionEnvironment } from "expo-constants";
@@ -43,11 +43,7 @@ export function FullScreenCallGate({ children }: { children: ReactNode }) {
   }, [permission, recheck]);
 
   if (permission === "ready") return <>{children}</>;
-  if (permission === "checking") return (
-    <View style={[styles.loading, { backgroundColor: c.screen }]}>
-      <ActivityIndicator accessibilityLabel="Checking call permission" color={c.accentStrong} />
-    </View>
-  );
+  if (permission === "checking") return <View style={{ flex: 1, backgroundColor: c.screen }} />;
 
   const openSettings = () => {
     setSettingsError(false);
@@ -98,7 +94,6 @@ export function FullScreenCallGate({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
   content: { flexGrow: 1, justifyContent: "center", padding: 20 },
   card: { width: "100%", maxWidth: 420, alignSelf: "center", gap: 20, padding: 22, borderRadius: 28, borderWidth: 1 },
   icon: { width: 64, height: 64, alignSelf: "center", alignItems: "center", justifyContent: "center", borderRadius: 22 },

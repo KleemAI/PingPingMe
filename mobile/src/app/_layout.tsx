@@ -1,3 +1,4 @@
+import "@/lib/warmSession";
 import { MessageAlerts } from "@/components/MessageAlerts";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -52,13 +53,13 @@ function Root() {
           contentStyle: { backgroundColor: c.screen },
           headerBackButtonDisplayMode: "minimal",
         }}>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="index" options={{ headerShown: false, animation: "none" }} />
+        <Stack.Screen name="login" options={{ headerShown: false, animation: "none" }} />
         <Stack.Screen name="claim-username" options={{ headerShown: false, gestureEnabled: false }} />
-        <Stack.Screen name="(team)" options={{ headerShown: false }} />
-        <Stack.Screen name="portal" options={{ headerShown: false }} />
+        <Stack.Screen name="(team)" options={{ headerShown: false, animation: "none" }} />
+        <Stack.Screen name="portal" options={{ headerShown: false, animation: "none" }} />
         <Stack.Screen name="p2p" options={{ headerShown: false }} />
-        <Stack.Screen name="shop" options={{ headerShown: false }} />
+        <Stack.Screen name="shop" options={{ headerShown: false, animation: "none" }} />
         <Stack.Screen name="reminders" options={{ title: "Reminders" }} />
         <Stack.Screen name="todo" options={{ title: "To-Do" }} />
         <Stack.Screen name="meeting" options={{ title: "Join meeting" }} />

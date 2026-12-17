@@ -1,3 +1,4 @@
+import { mark } from "@/lib/startupTiming";
 import { callLogText } from "@/lib/calls/format";
 import { attachmentLabel, countInboxes } from "@/shared/chatList";
 import { useChatSelection } from "@/components/useChatSelection";
@@ -98,6 +99,7 @@ export default function Inbox() {
     : [], [work, db, kind, term, combined]);
   // group chats live in the Customer inbox too (customers and the team together)
   const { chats: personal, groups, reload } = usePersonalChats();
+  useEffect(() => { if (personal) mark("rows"); }, [personal]);
   const typingByChat = useTypingAll();
   // offline / a failed request: stop waiting for them after a while and show what we have
   const [gaveUp, setGaveUp] = useState(false);

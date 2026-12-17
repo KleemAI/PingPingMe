@@ -4,7 +4,8 @@ import { failedChatKeys } from "@/lib/outbox";
 import { useChatSelection } from "./useChatSelection";
 import { NewChatButton, ContactPicker } from "@/components/ContactPicker";
 import { ChatPhoto } from "./ChatPhoto";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { mark } from "@/lib/startupTiming";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -39,6 +40,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   const { state, act } = useStore();
   const me = state?.me;
   const { chats, groups, communities, blocked, reload } = usePersonalChats();
+  useEffect(() => { if (chats) mark("rows"); }, [chats]);
   // pinned chats and folders (yours only; the web shows the same); long-press a chat for its menu
   const ix = useChatPrefs();
   const customer = state?.scope === "customer";

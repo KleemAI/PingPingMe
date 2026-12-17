@@ -198,23 +198,29 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (!enabled) return;
     if (e.type === "incoming") { upsertGroup(e.call); ring(e.call); }
     else if (e.type === "update" || e.type === "ended") changed(e.call);
-    else if (e.type === "ready") refreshActive();
     else if (e.type === "push") fromPush(e.callId, !!e.missed, !!e.quiet, !!e.answer);
-  }), [enabled, ring, changed, refreshActive, fromPush, upsertGroup]);
+  }), [enabled, ring, changed, fromPush, upsertGroup]);
 
   // on start, and each time the app comes back to the front
   useEffect(() => {
     if (!enabled) return;
-    refreshActive();
+    // Normally the socket becomes ready just after sign-in. Let that event
+    // perform the initial lookup, with a bounded fallback if it is late or
+    // was already delivered. Subsequent reconnects always reconcile calls.
+    const fallback = setTimeout(refreshActive, 750);
+    const reconcile = () => { clearTimeout(fallback); refreshActive(); };
+    const unsubscribe = subscribeCallEvents(e => {
+      if (e.type === "ready") reconcile();
+    });
     const sub = AppState.addEventListener("change", (s) => {
       // left the app while its incoming screen rang: the phone-style notification rings on in the background
       const inc = incomingRef.current;
       if (s === "background" && inc && !currentRef.current) showCallNotice(inc);
       if (s !== "active") return;
-      refreshActive();
+      reconcile();
       if (incomingRef.current) CallNotify?.cancel(incomingRef.current.id); // the overlay is on screen now
     });
-    return () => sub.remove();
+    return () => { clearTimeout(fallback); unsubscribe(); sub.remove(); };
   }, [enabled, refreshActive]);
 
   useEffect(() => {
