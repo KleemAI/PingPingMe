@@ -3,6 +3,7 @@ import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { AppState, Platform, Vibration } from "react-native";
 import { router } from "expo-router";
 import * as Notifications from "expo-notifications";
+import { callBusy, inCallRoom } from "./calls/events";
 import type { Broadcast, Task } from "./types";
 import { planTaskNotifications } from "./tasks";
 import { confirm } from "@/components/Confirm";
@@ -37,6 +38,30 @@ function planBroadcasts(list: Broadcast[], now: number): Plan[] {
 }
 
 let handlerSet = false;
+const MESSAGE_TONE = "foreground-message-tone";
+const canChime = () => AppState.currentState === "active" && !callBusy() && !inCallRoom();
+
+// The socket banner owns this sound. Android's native preview service skips
+// foreground pushes, so relying on the remote push alone would be silent.
+export async function playMessageTone() {
+  if (Platform.OS === "web" || !canChime()) return;
+  try {
+    setHandler();
+    if (!(await notificationsAllowed(false))) return;
+    if (Platform.OS === "android" && Number(Platform.Version) >= 26) {
+      const channel = await Notifications.getNotificationChannelAsync("messages");
+      if (!channel?.sound || channel.importance < AndroidImportance.DEFAULT) return;
+    }
+    if (!canChime()) return;
+    await Notifications.scheduleNotificationAsync({
+      identifier: MESSAGE_TONE,
+      content: { sound: "default" },
+      trigger: Platform.OS === "android" ? { channelId: "messages" } : null,
+    });
+  } catch {
+    if (__DEV__) console.warn("Message notification sound unavailable");
+  }
+}
 let syncQueue: Promise<void> = Promise.resolve();
 function setHandler() {
   if (handlerSet || Platform.OS === "web") return;
@@ -45,6 +70,9 @@ function setHandler() {
   Notifications.setNotificationHandler({
     // while the app is open ours show as an in-app pop-up (see below) instead of a second banner
     handleNotification: async (n) => {
+      if (n.request.identifier === MESSAGE_TONE) {
+        return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: canChime(), shouldSetBadge: false };
+      }
       const d = n.request.content.data ?? {};
       // an incoming call while the app is open: the full-screen incoming call rings instead
       // Chat updates are already shown by MessageAlerts while the app is active.

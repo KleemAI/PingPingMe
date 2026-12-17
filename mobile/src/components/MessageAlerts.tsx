@@ -9,6 +9,7 @@ import { openMessage, useE2E } from "@/lib/e2e";
 import { alertTracker, bannerPreview, incomingMessages, type MessageAlert } from "@/shared/messageAlerts";
 import { Ionicons } from "@expo/vector-icons";
 import { plain } from "@/lib/chatFormat";
+import { playMessageTone } from "@/lib/reminders";
 import { Avatar, T } from "./ui";
 
 export function MessageAlerts() {
@@ -26,7 +27,10 @@ export function MessageAlerts() {
     if (!next || (state.scope === "team" && !state.db.settings.notifications.newMessage)) return;
     if (Platform.OS !== "web" && AppState.currentState !== "active") return;
     // Present over the new screen after navigation and feed updates have committed.
-    requestAnimationFrame(() => setNotice(next));
+    requestAnimationFrame(() => {
+      setNotice(next);
+      void playMessageTone();
+    });
   }, [track, state, chats, groups, path]);
   useEffect(() => {
     if (!notice) return;
