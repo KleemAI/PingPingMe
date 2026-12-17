@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { shouldRingBack } from "../mobile/src/shared/callTones.ts";
+import { remainingRingMs, shouldRingBack } from "../mobile/src/shared/callTones.ts";
 
 test("ringback stops on answer or remote join and stays silent after a dropped track", () => {
   assert.equal(shouldRingBack(true, true, "ringing", null, null), true);
@@ -37,4 +37,13 @@ test("only local web calls exclude unreachable public ICE servers", () => {
   assert.equal(webConnectOptions(local, web, false), undefined);
   assert.equal(webConnectOptions(local, "https://example.com", true), undefined);
   assert.equal(webConnectOptions("wss://calls.example.com", web, true), undefined);
+});
+
+test("incoming calls use the server ring window, including late group invitations", () => {
+  const call = { createdAt: 1000 };
+  assert.equal(remainingRingMs(call, 1000), 40000);
+  assert.equal(remainingRingMs(call, 26000), 15000);
+  assert.equal(remainingRingMs(call, 41000), 0);
+  assert.equal(remainingRingMs({...call, ringStartedAt: 60000}, 62000), 38000);
+  assert.equal(remainingRingMs({...call, ringSeconds: 90}, 0), 90000);
 });

@@ -6,8 +6,7 @@ import { Avatar } from "@/components/ui";
 import { INSECURE_TEXT, mediaSupported } from "@/lib/client/calls/format";
 import { useCalls } from "./CallProvider";
 
-/** The server stops the ring after ~45 s; this is only a safety net if that message never arrives. */
-const AUTO_CLOSE = 70_000;
+import { remainingRingMs } from "../../mobile/src/shared/callTones";
 /** The ring: the same sound as the new-order alert. */
 const RING_URL = "/sounds/new-order.wav";
 
@@ -27,6 +26,8 @@ export function IncomingCall() {
   const [canMedia, setCanMedia] = useState(true);
   const showing = !!incoming;
   const id = incoming?.id;
+  const ringDuration = incoming?.ringSeconds;
+  const ringStart = incoming?.ringStartedAt ?? incoming?.createdAt;
 
   useEffect(() => { setCanMedia(mediaSupported()); }, []);
 
@@ -56,10 +57,12 @@ export function IncomingCall() {
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!id) return;
-    const t = setTimeout(() => { decline(); }, AUTO_CLOSE);
+    if (!id || ringStart == null) return;
+    // Give the server time to deliver the missed-call event before local cleanup.
+    const left = remainingRingMs({ createdAt: ringStart, ringSeconds: ringDuration });
+    const t = setTimeout(() => { decline(); }, left + 5000);
     return () => clearTimeout(t);
-  }, [id, decline]);
+  }, [id, decline, ringStart, ringDuration]);
 
   if (!incoming) return null;
   const video = incoming.media === "video";

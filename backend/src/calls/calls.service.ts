@@ -999,6 +999,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
         endReason: shown(call.endReason),
         createdBy: { id: call.createdBy, name: name(call.createdBy) },
         personalChatId: conference ? undefined : call.personalChatId ?? undefined,
+        ringSeconds: env.callRingSeconds,
         ringStartedAt: viewer?.state === "ringing" ? viewer.enteredAt ?? undefined : undefined,
         peer: peerId ? { id: peerId, name: name(peerId) } : undefined,
         groupId: call.groupId ?? undefined, groupName: conference ? "Group call" : group?.name,

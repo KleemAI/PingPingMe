@@ -6,6 +6,28 @@ import { sendUsb, usbMessage } from "../scripts/usb-push.mjs";
 const message = {to:"fixture", title:"Private", body:"Private", channelId:"messages", data:{type:"pm", id:"chat_1", name:"Private"}};
 const hash = createHash("sha256").update(message.to).digest("hex");
 
+test("only the paired phone gets a bounded native call and its cancellation, without names", () => {
+  const callId = "call_0123456789ab";
+  for (const media of ["audio", "video"]) {
+    const data = { type: "call", callId, media, ring: "45", from: "Private" };
+    const call = { ...message, channelId: "calls_v1", data, ttl: 45 };
+    assert.equal(usbMessage(call, "wrong"), null);
+    assert.deepEqual(usbMessage(call, hash, true), {
+      to: "fixture", priority: "high", ttl: 45, data: { type: "call", callId, media, ring: "45" },
+    });
+    assert.equal(usbMessage({...call, channelId:"calls_v2", ttl:12}, hash).data.ring, "12");
+    assert.equal(usbMessage({...call, ttl:0}, hash), null);
+    for (const invalid of [{ring:"121"}, {media:"other"}, {callId:"wrong"}]) {
+      assert.equal(usbMessage({...call, data:{...data,...invalid}}, hash), null);
+    }
+  }
+  for (const type of ["call_stop", "call_missed"]) {
+    const end = { ...message, data: { type, callId, from: "Private" } };
+    assert.equal(usbMessage(end, "wrong"), null);
+    assert.deepEqual(usbMessage(end, hash), { to:"fixture", priority:"high", ttl:120, data:{type,callId} });
+  }
+});
+
 test("preview opt-in forwards only the paired phone's safe notification copy", () => {
   const msg = {...message, title:"Test group", body:"Alex: View-once photo"};
   assert.equal(usbMessage(msg, "wrong", true), null);

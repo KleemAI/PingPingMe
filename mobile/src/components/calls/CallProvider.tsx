@@ -10,6 +10,7 @@ import { callEndText } from "@/lib/calls/format";
 import { dismissCallNotices } from "@/lib/push";
 import { CallNotify } from "../../../modules/call-notify";
 import type { CallJoin, CallMedia, CallTarget, CallView } from "@/lib/types";
+import { remainingRingMs } from "@/shared/callTones";
 import { notice } from "@/components/Confirm";
 
 /** The call this phone is in: the room to connect to and what we send (a video call answered as voice sends audio only). */
@@ -70,12 +71,10 @@ async function askPermissions(video: boolean): Promise<{ ok: boolean; video: boo
  * otherwise), keeps the one call this phone is in and talks to the /calls API. Works on every build: LiveKit itself
  * is only loaded by the call screen, and only where the app has its native code (callsAvailable).
  */
-/** How long the server rings a call (CALL_RING_SECONDS, 45 s by default). */
-const RING_MS = 45_000;
-
 /** The phone-style "Incoming call" notification (Android app build; nothing in Expo Go), for the ring time left. */
 function showCallNotice(c: CallView) {
-  const left = Math.min(RING_MS, (c.ringStartedAt ?? c.createdAt) + RING_MS - Date.now());
+  const left = remainingRingMs(c);
+  if (left < 3_000) return;
   try { CallNotify?.show?.(c.id, c.media, c.kind === "group" ? `${c.createdBy.name} · ${c.groupName ?? "Group"}` : c.createdBy.name, left); } catch { /* older build */ }
 }
 

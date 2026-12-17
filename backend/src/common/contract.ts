@@ -660,7 +660,7 @@ export type CallView = {
   personalChatId?: string; peer?: { id: string; name: string }; // personal: the other person, from the viewer's side
   groupId?: string; groupName?: string;
   participants: { userId: string; name: string; state: CallPartState }[];
-  createdAt: number; ringStartedAt?: number; answeredAt?: number; endedAt?: number; durationMs?: number;
+  createdAt: number; ringStartedAt?: number; ringSeconds?: number; answeredAt?: number; endedAt?: number; durationMs?: number;
 };
 /** How a device joins the LiveKit room: connect to `url` with `token` (valid 2 minutes, for this device only). */
 export type CallJoin = { url: string; token: string; room: string; identity: string };

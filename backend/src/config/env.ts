@@ -68,7 +68,7 @@ export const env = {
   /** All three LiveKit settings are there (outside production the dev server's defaults count). */
   get callsEnabled() { return !!(env.livekitApiKey && env.livekitApiSecret && (env.livekitUrl || !env.isProd)); },
   /** How long a call rings before it counts as missed. */
-  get callRingSeconds() { return posNum(process.env.CALL_RING_SECONDS, 45); },
+  get callRingSeconds() { return posNum(process.env.CALL_RING_SECONDS, 40); },
   /** Groups up to this many members ring everyone; bigger groups only show "Join call". */
   get callRingGroupMax() { return posNum(process.env.CALL_RING_GROUP_MAX, 32); },
   /** Most people in one call (video costs far more bandwidth than voice). */

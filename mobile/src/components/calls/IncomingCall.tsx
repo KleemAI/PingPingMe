@@ -12,8 +12,7 @@ import { ModalSafeArea } from "@/components/ModalSafeArea";
 import { Glows, useGlass } from "@/components/p2p/glass";
 import { useCalls } from "./CallProvider";
 
-/** The server stops the ring after ~45 s; this is only a safety net if that message never arrives. */
-const AUTO_CLOSE = 70_000;
+import { remainingRingMs } from "@/shared/callTones";
 
 /**
  * Full-screen "Incoming call" (modelled on NewOrderAlert): rings and vibrates until Accept / Decline, or until the
@@ -32,6 +31,8 @@ export function IncomingCall() {
   }, []);
   const showing = !!incoming && (active || !CallNotify);
   const id = incoming?.id;
+  const ringDuration = incoming?.ringSeconds;
+  const ringStart = incoming?.ringStartedAt ?? incoming?.createdAt;
   const pendingAnswer = useRef<string | null>(null);
   const [answeringId, setAnsweringId] = useState<string | null>(null);
   const answering = !!id && answeringId === id;
@@ -73,10 +74,12 @@ export function IncomingCall() {
   }, [showing, answering, pulse]);
 
   useEffect(() => {
-    if (!id) return;
-    const t = setTimeout(() => { decline(); }, AUTO_CLOSE);
+    if (!id || ringStart == null) return;
+    // Give the server time to deliver the missed-call event before local cleanup.
+    const left = remainingRingMs({ createdAt: ringStart, ringSeconds: ringDuration });
+    const t = setTimeout(() => { decline(); }, left + 5000);
     return () => clearTimeout(t);
-  }, [id, decline]);
+  }, [id, decline, ringStart, ringDuration]);
 
   if (!incoming) return null;
   const video = incoming.media === "video";

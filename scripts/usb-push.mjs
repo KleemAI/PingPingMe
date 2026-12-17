@@ -9,6 +9,21 @@ export function usbMessage(message, fingerprint, previews = false) {
   if (!fingerprint || typeof message?.to !== "string") return null;
   if (createHash("sha256").update(message.to).digest("hex") !== fingerprint) return null;
   const { type, id } = message.data ?? {};
+  // Only the paired Android client handles these data-only events. A title
+  // or body would let Android display a second, short notification instead.
+  if (type === "call" || type === "call_stop" || type === "call_missed") {
+    const { callId, media, ring } = message.data;
+    if (typeof callId !== "string" || !/^call_[a-f0-9]{12}$/.test(callId)) return null;
+    const base = { to: message.to, priority: "high" };
+    // The native missed event also cancels the insistent ringtone.
+    if (type !== "call") return { ...base, data: { type, callId }, ttl: 120 };
+    if (!["calls_v1", "calls_v2"].includes(message.channelId) ||
+        !["audio", "video"].includes(media) || typeof ring !== "string" ||
+        !/^[1-9]\d{0,2}$/.test(ring) || Number(ring) > 120) return null;
+    const ttl = Number.isInteger(message.ttl) ? Math.min(message.ttl, Number(ring)) : Number(ring);
+    if (ttl < 3) return null;
+    return { ...base, data: { type, callId, media, ring: String(ttl) }, ttl };
+  }
   if (type === "meeting" && message.channelId === "reminders") {
     if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) return null;
     return {to:message.to,title:"Upcoming call",body:"Your scheduled meeting starts soon",

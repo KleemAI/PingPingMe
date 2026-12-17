@@ -531,7 +531,7 @@ export type CallView = {
   personalChatId?: string; peer?: { id: string; name: string }; // personal: the other person, from your side
   groupId?: string; groupName?: string;
   participants: { userId: string; name: string; state: CallPartState }[];
-  createdAt: number; ringStartedAt?: number; answeredAt?: number; endedAt?: number; durationMs?: number;
+  createdAt: number; ringStartedAt?: number; ringSeconds?: number; answeredAt?: number; endedAt?: number; durationMs?: number;
 };
 /** What the phone needs to connect to the call's LiveKit room (token lives 2 minutes, for connecting only). */
 export type CallJoin = { url: string; token: string; room: string; identity: string };
