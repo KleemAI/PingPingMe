@@ -13,7 +13,7 @@ import { callAudioPublishing, webConnectOptions, webSignal } from "../../mobile/
 import { shouldRingBack } from "../../mobile/src/shared/callTones";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, UserPlus, X, Ellipsis, ScreenShare, Video, Volume2,
+  ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, UserPlus, X, Ellipsis, ScreenShare, SwitchCamera, Video, Volume2,
 } from "lucide-react";
 import {
   ConnectionState, DisconnectReason, ExternalE2EEKeyProvider, Room, RoomEvent, Track, VideoPresets, supportsAudioOutputSelection,
@@ -265,6 +265,7 @@ export default function CallRoom(props: CallRoomProps) {
     wantCam.current = next;
     local.setCameraEnabled(next).then(() => Room.getLocalDevices("videoinput", false).then(setCams)).catch(() => { wantCam.current = false; setMicError("Couldn't turn on the camera"); });
   };
+  const canSwitchCamera = camOn && cams.length > 1;
   const flip = () => {
     if (!room || cams.length < 2) return;
     const active = room.getActiveDevice("videoinput");
@@ -386,11 +387,16 @@ export default function CallRoom(props: CallRoomProps) {
       {body}
       {hidden && (shared || remoteCams[0]) && <Tile p={shared || remoteCams[0]} screen={!!shared} name={nameOf(shared || remoteCams[0])} className="absolute inset-0 z-40 bg-black" fit="contain"/>}
       {reaction && <div role="status" className="absolute top-24 inset-x-0 z-30 mx-auto w-fit rounded-full bg-black/80 px-5 py-3">{reaction}</div>}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/50 to-transparent px-16 pt-5 pb-6 text-center">
+      <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/50 to-transparent pt-5 pb-6 text-center ${canSwitchCamera ? "pl-16 pr-28 sm:pl-28" : "px-16"}`}>
         <div className="truncate text-xl font-semibold">{title}</div>
         <div className="mt-1 text-sm text-white/75">{verification ? "🔒 " + status : "Securing call…"}{group&&!alone?" · "+(remotes.length+1)+" in call":""}{sharing?" · Sharing screen":""}</div>
       </div>
       <button onClick={latest.current.onMinimize} aria-label="Minimize call" className="absolute left-4 top-4 z-30 rounded-full bg-[#202b30] p-3 text-white hover:bg-[#344148]"><Minimize2 size={20}/></button>
+      {canSwitchCamera && (
+        <button onClick={flip} aria-label="Switch camera" title="Switch camera" className="absolute right-17 top-4 z-30 rounded-full bg-[#202b30] p-3 text-white hover:bg-[#344148]">
+          <SwitchCamera size={20}/>
+        </button>
+      )}
       <button onClick={()=>{setParticipants(!participants);setMore(false);setSettings(false)}} aria-label="Participants and add people" title="Participants and add people" className="absolute right-4 top-4 z-30 rounded-full bg-[#202b30] p-3 text-white hover:bg-[#344148]"><UserPlus size={20}/></button>
       {(participants||more) && <div className="absolute right-4 top-16 z-40 max-h-[56%] w-[min(300px,90%)] overflow-auto rounded-3xl border border-white/10 bg-[#1b272d] p-4 text-sm shadow-xl">
         <button className="float-right p-2" aria-label="Close options" onClick={()=>{setParticipants(false);setMore(false)}}><X size={18}/></button>
@@ -409,7 +415,6 @@ export default function CallRoom(props: CallRoomProps) {
             setMore(false);
             void video.requestPictureInPicture().catch(()=>setMicError("Picture-in-picture unavailable"));
           }}>Picture-in-picture</button>}
-          {camOn&&cams.length>1&&<button className="block py-3" onClick={()=>{setMore(false);flip()}}>Switch camera</button>}
           {group&&canEndForAll&&<button className="block py-3 text-rose-300" onClick={endForAll}>End call for everyone</button>}
         </>}
       </div>}

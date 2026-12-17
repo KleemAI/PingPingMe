@@ -429,6 +429,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
           <Text numberOfLines={1} style={{fontSize:20,fontWeight:"600",color:"#fff",textShadowColor:"#000",textShadowRadius:5}}>{title}</Text>
           <Text style={{fontSize:14,color:"#c9d4df",marginTop:3,textShadowColor:"#000",textShadowRadius:5}}>🔒 {status}{sharing?(mixing?" · Screen + audio":" · Sharing screen"):""}</Text>
         </View>
+        {isCameraEnabled && headerButton("camera-reverse-outline", "Switch camera", () => void flip())}
         {headerButton("person-add-outline","Participants and add people",()=>setPeopleOpen(true))}
       </View>
       <View style={{marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:28,borderColor:"#2b3a45",borderWidth:1,backgroundColor:"#142029",paddingVertical:short?8:14,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
@@ -493,7 +494,6 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
                 else Alert.alert("Picture-in-picture unavailable","Check the app’s picture-in-picture permission.");
               }),250);
             }}><Text style={{color:"#fff",paddingVertical:16}}>Picture-in-picture</Text></Pressable>}
-            {isCameraEnabled && <Pressable onPress={()=>{setMore(false);void flip()}}><Text style={{color:"#fff",paddingVertical:16}}>Switch camera</Text></Pressable>}
             {group && canEndForAll && <Pressable onPress={()=>{setMore(false);onEndForAll()}}><Text style={{color:"#ff8995",paddingVertical:16}}>End call for everyone</Text></Pressable>}
           </ScrollView>}
         </View>
