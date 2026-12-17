@@ -13,7 +13,7 @@ import {
 } from "@/lib/e2eCore";
 import { preparePhoto } from "./media";
 
-const devices = new Map<string, { at: number; p: Promise<MyDevice | null> }>();
+const devices = new Map<string, { at: number; p: Promise<MyDevice | null>; ready?: MyDevice }>();
 
 /** This browser's device for `userId` (creates and registers its key the first time). null = not available. */
 export function myDevice(userId: string): Promise<MyDevice | null> {
@@ -39,7 +39,12 @@ export function myDevice(userId: string): Promise<MyDevice | null> {
       return { id: now.deviceId, publicKey, secretKey };
     })();
     devices.set(userId, { at: Date.now(), p });
-    p.then((d) => { if (!d) devices.delete(userId); });
+    p.then(d => {
+      const entry = devices.get(userId);
+      if (!entry || entry.p !== p) return;
+      if (d) entry.ready = d;
+      else devices.delete(userId);
+    });
   }
   return p;
 }
@@ -186,10 +191,23 @@ export async function sealTo(meId: string, people: string[], body: E2EBody): Pro
 }
 
 export function useE2E(meId: string | undefined, people: string[]) {
-  const [me, setMe] = useState<MyDevice | null>(null);
+  // Opening a thread after the inbox should use the already resolved key on frame one.
+  const scope = meId;
+  const [device, setDevice] = useState<{scope:string; value:MyDevice|null} | undefined>(() => {
+    const cached = scope ? devices.get(scope) : undefined;
+    return scope && cached?.ready && Date.now() - cached.at < 60_000 ? {scope,value:cached.ready} : undefined;
+  });
+  const loadingDevice = !!scope && device?.scope !== scope;
+  const me = device && device.scope === scope ? device.value : null;
   const [keys, setKeys] = useState<Record<string, DeviceKey[]> | null>(null);
   const others = useMemo(() => [...new Set(people)].filter((x) => x && x !== meId).sort(), [people.join(","), meId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (meId) myDevice(meId).then(setMe); }, [meId]);
+  useEffect(() => {
+    if (!meId || !scope) return;
+    let active = true;
+    const finish = (value:MyDevice|null) => { if (active) setDevice({scope,value}); };
+    void myDevice(meId).then(finish, () => finish(null));
+    return () => { active = false; };
+  }, [meId, scope]);
   const load = useCallback(async () => {
     if (!meId) return null;
     if (!others.length) { setKeys({}); return {}; } // nobody to encrypt for (or a large group): no key fetch
@@ -205,5 +223,5 @@ export function useE2E(meId: string | undefined, people: string[]) {
     if (!k || !others.every((id) => (k[id]?.length ?? 0) > 0)) return null;
     return encryptMessage(body, me, Object.values(k).flat());
   }, [me, load, others.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { me, enabled, seal };
+  return { me, loadingDevice, enabled, seal };
 }

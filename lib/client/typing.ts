@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { createTypingChannel, type TypingChat, type TypingSocket } from "@/mobile/src/shared/typingSender";
+export type { TypingChat };
 
 /**
  * "typing…" like WhatsApp. Ephemeral: it only goes over the live socket (never saved).
@@ -8,14 +10,13 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
  *     keystroke, when you send, or when you empty the box;
  *   – the others see it until "stopped" arrives, or 7 s after the last "typing" (a lost "stopped" can't stick).
  */
-export type TypingChat = { kind: "pm" | "group"; id: string };
-type Socketish = { connected: boolean; emit: (event: string, body: unknown) => unknown };
+const channel = createTypingChannel();
+export function setTypingSocket(socket: TypingSocket | null) {
+  channel.connect(socket);
+  if (!socket) clearAll();
+}
 
-let socket: Socketish | null = null;
-/** store.tsx hands over its socket (or null when it closes) */
-export function setTypingSocket(s: Socketish | null) { socket = s; if (!s) clearAll(); }
-
-const SEND_EVERY = 3000, IDLE_STOP = 5000, SHOW_FOR = 7000;
+const SHOW_FOR = 7000;
 
 // ── who is typing where (chat key → user id → { name, timer }) ──
 const typing = new Map<string, Map<string, { name: string; timer: ReturnType<typeof setTimeout> }>>();
@@ -85,38 +86,15 @@ export function typingText(names: string[], group: boolean): string | null {
  * and "stopped" 5 s after the last change, when the box empties (sent / cleared), or when you leave the chat.
  */
 export function useTypingSender(chat: TypingChat | null | undefined, text: string, active: boolean) {
-  const st = useRef<{ key: string; lastSent: number; on: boolean; idle?: ReturnType<typeof setTimeout>; chat?: TypingChat }>({ key: "", lastSent: 0, on: false });
-  const key = chat ? keyOf(chat.kind, chat.id) : "";
-  const first = useRef(true);
+  const sender = useMemo(() => channel.createSender(), []);
+  const kind = chat?.kind, id = chat?.id;
   const prevText = useRef(text);
 
-  const sendStop = () => {
-    const s = st.current;
-    if (s.idle) { clearTimeout(s.idle); s.idle = undefined; }
-    if (s.on && s.chat && socket?.connected) socket.emit("typing", { ...s.chat, on: false });
-    s.on = false;
-    s.lastSent = 0;
-  };
-
-  // leaving the chat (or the page): say "stopped" there
-  useEffect(() => () => sendStop(), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-
+  useEffect(() => sender.stop, [sender, kind, id]);
   useEffect(() => {
     const changed = text !== prevText.current;
     prevText.current = text;
-    if (first.current) { first.current = false; return; }
-    if (!chat || !changed) return;
-    const s = st.current;
-    if (s.key !== key) { s.key = key; s.on = false; s.lastSent = 0; }
-    s.chat = chat;
-    if (!active || !text.trim()) { sendStop(); return; }
-    const now = Date.now();
-    if (now - s.lastSent >= SEND_EVERY && socket?.connected) {
-      socket.emit("typing", { ...chat, on: true });
-      s.lastSent = now;
-      s.on = true;
-    }
-    if (s.idle) clearTimeout(s.idle);
-    s.idle = setTimeout(sendStop, IDLE_STOP);
-  }, [text, key, active]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!active || !kind || !id || !text.trim()) sender.stop();
+    else if (changed) sender.edit({ kind, id });
+  }, [sender, kind, id, active, text]);
 }

@@ -228,7 +228,7 @@ export class PeopleService {
     await tx.em.save(chat);
     if (hidden) { tx.onlyUsers(me.id); return chat.id; } // no push, no live ping for them
     tx.onlyUsers(me.id, other.id);
-    this.push.notify(tx, [other.id], { title: me.name, body: e2e && !viewOnce ? lockedPreview(attachments.length) : preview(text, attachments, viewOnce), data: { type: "pm", id: chat.id } });
+    this.push.notify(tx, [other.id], { title: me.name, body: e2e && !viewOnce ? lockedPreview(attachments.length) : preview(text, attachments, viewOnce), previewAt: e2e && !viewOnce ? now : undefined, data: { type: "pm", id: chat.id } });
     return chat.id;
   }
 

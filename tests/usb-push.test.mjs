@@ -42,3 +42,12 @@ test("meeting alerts only reach the paired phone with a private reference and a 
   assert.equal(usbMessage({...reminder,data:{type:"meeting",id:"ab".repeat(24)}},hash),null);
   assert.equal(usbMessage({...reminder,ttl:600},hash).ttl,300);
 });
+
+test("paired Android preview uses one data packet without plaintext, device keys or a second alert",()=>{
+  const request={to:message.to,priority:"high",data:{type:"pm",id:"pc_1",localPreview:"true",at:"1797456000123",heading:"Demo",text:"secret",keys:{a:1}}};
+  assert.equal(usbMessage(request,"wrong",true),null);
+  assert.deepEqual(usbMessage(request,hash,true),{to:message.to,priority:"high",
+    data:{type:"pm",id:"pc_1",localPreview:"true",at:"1797456000123",heading:"Demo"}});
+  assert.equal(usbMessage(request,hash,false).body,"New message");
+  assert.equal(usbMessage({...request,data:{...request.data,at:"invalid"}},hash,true),null);
+});

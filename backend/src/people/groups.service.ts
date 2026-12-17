@@ -392,7 +392,7 @@ export class GroupsService implements OnModuleInit {
     me.readAt = now;
     await tx.em.save(me);
     tx.onlyGroup(g.id);
-    this.push.notifyGroup(tx, g.id, { title: g.name, body: `${tx.user.name}: ${e2e && !viewOnce ? lockedPreview(attachments.length) : preview(text, attachments, viewOnce)}`, data: { type: "group", id: g.id } });
+    this.push.notifyGroup(tx, g.id, { title: g.name, body: `${tx.user.name}: ${e2e && !viewOnce ? lockedPreview(attachments.length) : preview(text, attachments, viewOnce)}`, previewAt: e2e && !viewOnce ? now : undefined, data: { type: "group", id: g.id } });
     return g.id;
   }
 

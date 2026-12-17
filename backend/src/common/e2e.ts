@@ -38,4 +38,4 @@ export function readEnvelope(v: unknown): E2EEnvelope | null {
 }
 
 /** What a notification says about an encrypted message (the server can't read it). */
-export const lockedPreview = (files: number) => (files ? "🔒 📎 Encrypted file" : "🔒 New message");
+export const lockedPreview = (files: number) => (files ? "New attachment" : "New message");

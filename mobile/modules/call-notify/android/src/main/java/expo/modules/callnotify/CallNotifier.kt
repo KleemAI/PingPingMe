@@ -34,7 +34,7 @@ object CallNotifier {
   const val MAX_RING_MS = 120_000L
   const val ACTION_DECLINE = "expo.modules.callnotify.DECLINE"
   private const val NOTIFY_TAG = "bm_call"
-  private const val PREFS = "bm_call_notify"
+  internal const val PREFS = "bm_call_notify"
 
   /** The app is on screen: its own incoming-call overlay rings, so no notification is needed. */
   @Volatile var foreground = false
@@ -139,7 +139,7 @@ object CallNotifier {
 
   fun setSession(ctx: Context, server: String?, token: String?) {
     val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-    if (server.isNullOrBlank() || token.isNullOrBlank()) p.clear() else p.putString("server", server).putString("token", token)
+    if (server.isNullOrBlank() || token.isNullOrBlank()) { p.clear(); MessagePreview.clear() } else p.putString("server", server).putString("token", token)
     p.apply()
   }
 

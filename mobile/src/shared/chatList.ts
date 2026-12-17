@@ -69,14 +69,14 @@ export function countInboxes(ix: PrefIndex, db: {
   contacts: { id: string; type: "customer" | "business"; blockedAt?: number }[];
   conversations: (Countable & { contactId: string })[];
 }, personal: (Countable & { messages: unknown[] })[] | null, groups: Countable[]) {
-  const totals = { customer: 0, business: 0 };
+  const totals = { chats: 0, customer: 0, business: 0 };
   const contacts = new Map(db.contacts.map(c => [c.id, c]));
   for (const row of db.conversations) {
     const contact = contacts.get(row.contactId);
     if (!isArchived(ix,{kind:"conv",id:row.id}) && contact && !contact.blockedAt && hasUnread(ix, "conv", row)) totals[contact.type]++;
   }
-  for (const row of personal ?? []) if (!isArchived(ix,{kind:"pm",id:row.id}) && row.messages.length && hasUnread(ix, "pm", row)) totals.customer++;
-  for (const row of groups) if (!isArchived(ix,{kind:"group",id:row.id}) && hasUnread(ix, "group", row)) totals.customer++;
+  for (const row of personal ?? []) if (!isArchived(ix,{kind:"pm",id:row.id}) && row.messages.length && hasUnread(ix, "pm", row)) totals.chats++;
+  for (const row of groups) if (!isArchived(ix,{kind:"group",id:row.id}) && hasUnread(ix, "group", row)) totals.chats++;
   return totals;
 }
 

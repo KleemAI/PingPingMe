@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
+import { CallNotify } from "../../modules/call-notify";
 import { storage } from "./storage";
 import { useStore } from "./store";
 import { formFile, photoPreview, shrinkPhoto } from "./media";
@@ -20,13 +21,14 @@ import {
 setRandom((n) => Crypto.getRandomBytes(n)); // the phone's secure random source
 
 type Api = (path: string, init?: RequestInit) => Promise<Response>;
-const devices = new Map<string, Promise<MyDevice | null>>();
+type DeviceEntry = { promise: Promise<MyDevice | null>; ready?: MyDevice };
+const devices = new Map<string, DeviceEntry>();
 
 /** This phone's device for `userId` (creates and registers its key the first time). null = not available. */
 export function myDevice(userId: string, api: Api, session = ""): Promise<MyDevice | null> {
   // per sign-in: after signing out and in again this phone is a new device (same key, new session)
   const cacheKey = `${userId}:${session}`;
-  let p = devices.get(cacheKey);
+  let p = devices.get(cacheKey)?.promise;
   if (!p) {
     p = (async () => {
       const slot = `bm_e2e_${userId}`;
@@ -42,10 +44,19 @@ export function myDevice(userId: string, api: Api, session = ""): Promise<MyDevi
         const r = await api("/api/v1/e2e/device", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ publicKey }) }).catch(() => null);
         if (!r?.ok) return null;
       }
+      // Older builds still receive the generic notification.
+      if (Platform.OS === "android" && CallNotify?.enableMessagePreview) {
+        await CallNotify.enableMessagePreview(now.deviceId, secretKey).catch(() => false);
+      }
       return { id: now.deviceId, publicKey, secretKey };
     })().catch(() => null);
-    devices.set(cacheKey, p);
-    p.then((d) => { if (!d) devices.delete(cacheKey); });
+    const entry: DeviceEntry = { promise: p };
+    devices.set(cacheKey, entry);
+    p.then(d => {
+      if (devices.get(cacheKey) !== entry) return;
+      if (d) entry.ready = d;
+      else devices.delete(cacheKey);
+    });
   }
   return p;
 }
@@ -226,11 +237,24 @@ export async function sealTo(meId: string, people: string[], body: E2EBody, api:
 /** Encryption for one chat — see the web version (lib/client/e2e.ts). Pass [] for a large group (not encrypted, no key fetch). */
 export function useE2E(meId: string | undefined, people: string[]) {
   const { api, token } = useStore();
-  const [me, setMe] = useState<MyDevice | null>(null);
+  // Opening a thread after the inbox should use the already resolved key on frame one.
+  const scope = meId ? meId + ":" + (token ?? "") : undefined;
+  const [device, setDevice] = useState<{scope:string; value:MyDevice|null} | undefined>(() => {
+    const cached = scope ? devices.get(scope) : undefined;
+    return scope && cached?.ready ? {scope,value:cached.ready} : undefined;
+  });
+  const loadingDevice = !!scope && device?.scope !== scope;
+  const me = device && device.scope === scope ? device.value : null;
   const [keys, setKeys] = useState<Record<string, DeviceKey[]> | null>(null);
   const recipients = JSON.stringify([...new Set(people)].filter((x) => x && x !== meId).sort());
   const others = useMemo<string[]>(() => JSON.parse(recipients), [recipients]);
-  useEffect(() => { if (meId) myDevice(meId, api, token ?? "").then(setMe); }, [meId, api, token]);
+  useEffect(() => {
+    if (!meId || !scope) return;
+    let active = true;
+    const finish = (value:MyDevice|null) => { if (active) setDevice({scope,value}); };
+    void myDevice(meId, api, token ?? "").then(finish, () => finish(null));
+    return () => { active = false; };
+  }, [meId, scope, api, token]);
   const load = useCallback(async () => {
     if (!meId || !others.length) return null;
     const k = await devicesOf([meId, ...others], api);
@@ -273,5 +297,5 @@ export function useE2E(meId: string | undefined, people: string[]) {
     if (files.length) throw new Error("Couldn't encrypt this message — try again");
     return { text };
   }, [enabled, seal]);
-  return { me, enabled, seal, sealFor };
+  return { me, loadingDevice, enabled, seal, sealFor };
 }

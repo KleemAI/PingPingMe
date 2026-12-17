@@ -7,6 +7,7 @@ type CallNotifyNative = {
   isFloatingVideo?(): boolean;
   startPlaybackMix?(id: string): Promise<boolean>;
   stopPlaybackMix?(): void;
+  enableMessagePreview?(session: string, secret: string): Promise<boolean>;
   setSession(server: string | null, token: string | null): void;
   cancel(callId: string): void;
   /** Newer builds only. */

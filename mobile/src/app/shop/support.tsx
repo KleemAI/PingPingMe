@@ -43,7 +43,7 @@ export default function SupportChat() {
             <Avatar name={name} size={36} />
             <View style={{ flexShrink: 1 }}>
               <T weight="600" numberOfLines={1}>{name}</T>
-              {!!b.hours && <T size={12} muted numberOfLines={1}>{b.hours}</T>}
+              <T size={12} muted numberOfLines={1}>Team support{b.hours ? " · "+b.hours : ""}</T>
             </View>
           </View>
         ),

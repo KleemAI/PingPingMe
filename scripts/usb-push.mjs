@@ -15,6 +15,12 @@ export function usbMessage(message, fingerprint, previews = false) {
       data:{type,id},channelId:"reminders",priority:"high",sound:"default",
       ttl:Number.isInteger(message.ttl) ? Math.max(1,Math.min(message.ttl,300)) : 300};
   }
+  if (message.data?.localPreview === "true" && (type === "pm" || type === "group") &&
+      typeof id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(id) && /^\d{13}$/.test(message.data.at)) {
+    if (!previews) return {to:message.to, title:"pingpingme",body:"New message",data:{type,id},channelId:"messages",priority:"high",sound:"default"};
+    return {to:message.to, priority:"high",data:{type,id,localPreview:"true",
+      heading:String(message.data.heading || "pingpingme").slice(0,100),at:message.data.at}};
+  }
   if (message.channelId !== "messages" || !chatTypes.has(type)) return null;
   const data = { type };
   if (type !== "support" && typeof id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(id)) data.id = id;

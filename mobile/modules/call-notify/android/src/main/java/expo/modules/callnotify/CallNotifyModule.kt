@@ -38,6 +38,10 @@ class CallNotifyModule : Module() {
     }
 
     /** The signed-in server and token (null on sign-out), so "Decline" works with the app closed. */
+    AsyncFunction("enableMessagePreview") { session: String, secret: String ->
+      MessagePreview.enable(ctx, session, secret)
+    }
+
     Function("setSession") { server: String?, token: String? ->
       CallNotifier.setSession(ctx, server, token)
       Unit

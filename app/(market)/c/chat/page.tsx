@@ -37,6 +37,7 @@ export default function CustomerChat() {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[15px] font-semibold">{name}</h1>
           <p className="flex flex-wrap gap-x-3 text-[12px] text-[var(--muted)]">
+            <span>Team support · Visible to staff</span>
             {b.hours && <span className="flex items-center gap-1"><Clock size={12} /> {b.hours}</span>}
             {b.phone && <a href={`tel:${b.phone.replace(/\s/g, "")}`} className="flex items-center gap-1 hover:underline"><Phone size={12} /> {b.phone}</a>}
             {b.email && <a href={`mailto:${b.email}`} className="hidden items-center gap-1 hover:underline sm:flex"><Mail size={12} /> {b.email}</a>}

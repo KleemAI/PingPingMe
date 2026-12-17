@@ -71,6 +71,7 @@ export default function GroupChatScreen() {
   const typingChat = useMemo(() => (group && !large ? { kind: "group" as const, id: group.id } : null), [group?.id, large]); // eslint-disable-line react-hooks/exhaustive-deps
   const typing = typingText(useTyping(typingChat), true);
 
+  if (e2e.loadingDevice && group?.messages.some(m=>m.e2e)) return <ThreadSkeleton />;
   if (!group) return (
     <View style={{ flex: 1 }}>
       {/* setOptions sticks after unmount, so the not-found case must clear the skeleton title itself

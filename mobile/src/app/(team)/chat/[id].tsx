@@ -86,7 +86,7 @@ export default function Chat() {
             <Avatar name={co?.name ?? ct.name} size={36} />
             <View style={{ flexShrink: 1 }}>
               <T weight="600" numberOfLines={1}>{co ? co.name : ct.name}</T>
-              <T size={12} muted numberOfLines={1}>{blocked ? "Blocked · " : ""}{CONV_STATUS[conv.status].label} · {owner ? owner.name.split(" ")[0] : "Unassigned"}</T>
+              <T size={12} muted numberOfLines={1}>Team inbox · {channel} · {blocked ? "Blocked · " : ""}{CONV_STATUS[conv.status].label} · {owner ? owner.name.split(" ")[0] : "Unassigned"}</T>
             </View>
           </Pressable>
         ),

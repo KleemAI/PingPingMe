@@ -1,6 +1,6 @@
 "use client";
 
-import { attachmentLabel } from "@/mobile/src/shared/chatList";
+import { attachmentLabel, countInboxes } from "@/mobile/src/shared/chatList";
 import { createdContact, reportInvitation } from "../mobile/src/shared/invitations";
 import { TodoButton } from "./Todo";
 import ThemePicker from "./layout/ThemePicker";
@@ -13,6 +13,7 @@ import { useChatSelection } from "./useChatSelection";
 import ChatWelcome from "./layout/ChatWelcome";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { teamInbox, directSearch } from "@/mobile/src/shared/contactPicker";
 import { validPhone, indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
 import { ForwardDialog, GroupView, NewGroup, PersonalChatView, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
 import { ChatMenu, FolderTabs, DraftMark, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
@@ -61,8 +62,6 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const params = useSearchParams();
   const scope = kind === "business" ? "business" : params.get("scope") ?? "all";
   const combined = scope === "all";
-  const showPersonal = combined || scope === "personal";
-  const showGroups = combined || scope === "groups";
   const router = useRouter();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>((params.get("filter") as Filter) ?? "all");
@@ -87,7 +86,12 @@ export default function Inbox({ kind }: { kind: ContactType }) {
 
   const term = useMemo(() => searchTerm(q), [q]);
   const customerByContact = useMemo(() => indexCustomerAccounts(db.customers), [db.customers]);
+  const [stype, setStype] = useState<SearchType>("all");
+  const work = teamInbox(scope, filter, term.text, stype);
+  const showPersonal = !work && (combined || scope === "personal");
+  const showGroups = !work && (combined || scope === "groups");
   const list = useMemo(() => {
+    if (!work) return [];
     return convs
       .filter((c) => {
         // a search looks through every chat, like WhatsApp — the filter tabs apply only without a search
@@ -111,9 +115,11 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           db.messages.some((m) => m.conversationId === c.id && m.text.toLowerCase().includes(term.text));
       })
       .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-  }, [convs, filter, term, db, now, me.id, kind, customerByContact, ix]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [work, convs, filter, term, db, now, me.id, kind, customerByContact, ix]); // eslint-disable-line react-hooks/exhaustive-deps
   // people found by the search who have no chat yet (contacts and app customers)
-  const fresh = useMemo(() => [...newChatCandidates(db, kind, term), ...(combined ? newChatCandidates(db, "business", term) : [])], [db, kind, term, combined]);
+  const fresh = useMemo(() => work
+    ? [...newChatCandidates(db, kind, term), ...(combined ? newChatCandidates(db, "business", term) : [])]
+    : [], [work, db, kind, term, combined]);
   const [starting, setStarting] = useState<string | null>(null);
   const startChat = async (n: NewChat) => {
     setStarting(n.key);
@@ -132,14 +138,14 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const [newGroup, setNewGroup] = useState(false);
   const [newCommunity, setNewCommunity] = useState(false);
   // search filter chips: All · Business · Personal · Groups · Community · P2P
-  const [stype, setStype] = useState<SearchType>("all");
   const { hits, searching, unavailable, error: searchError } = useGlobalSearch(q, stype);
+  const localPeople = useMemo(() => showPersonal && term.text && stype === "all"
+    ? directSearch(personal, db, term.text, hits) : [], [showPersonal, term.text, stype, personal, db, hits]);
   const matchedConversations = new Set(list.map((c) => c.id));
-  const matchedCustomers = new Set([...list.map((c) => customerByContact.get(c.contactId)?.id), ...fresh.map((c) => c.userId)]);
-  const extraHits = (hits ?? []).filter((h) => {
-    if (h.type === "business") return (combined || h.target.inbox === kind) && !matchedConversations.has(h.target.conversationId);
-    if (stype !== "all") return false;
-    if (h.type === "person") return !matchedCustomers.has(h.target.userId);
+  const extraHits = [...(hits ?? []), ...localPeople].filter((h) => {
+    if (h.type === "business") return work && (combined || h.target.inbox === kind) && !matchedConversations.has(h.target.conversationId);
+    if (stype !== "all" || work) return false;
+    if (h.type === "person") return true;
     return h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:"));
   });
   const localOnly = !term.text || stype === "all" || stype === "business" || unavailable;
@@ -185,8 +191,8 @@ export default function Inbox({ kind }: { kind: ContactType }) {
     ...groups.map((g) => ({ kind: "group" as const, g, at: g.lastMessageAt })),
     ...(personal ?? []).filter((pc) => pc.messages.length > 0).map((pc) => ({ kind: "pm" as const, pc, at: pc.lastMessageAt })),
   ];
-  const folderPool = combined ? allChats : allChats.filter(row =>
-    row.kind === "pm" ? showPersonal : row.kind === "group" ? showGroups : contactOf(row.c)?.type === scope);
+  const folderPool = allChats.filter(row =>
+    row.kind === "pm" ? showPersonal : row.kind === "group" ? showGroups : work && (combined || contactOf(row.c)?.type === scope));
   const folderUnread = (f: string) => unreadChats(folderPool, ix, f, refOf, unreadOf);
   const menuOf = (r: Row): MenuChat => {
     if (r.kind === "pm") {
@@ -232,6 +238,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
 
   const {selection,setSelection,clearing,checked,toggleRow,clearSelected}=useChatSelection(refOf,reloadGroups);
   const [filters,setFilters] = useState(false);
+  const workUnread = countInboxes(ix, db, null, []);
   const quick = [
     {id:"all", label:"All chats", icon:InboxIcon}, {id:"unread", label:"Unread", icon:Mail},
     {id:"category:personal", label:"Personal", icon:UserIcon}, {id:"category:groups", label:"Groups", icon:Users},
@@ -249,7 +256,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
   const tabs: { id: Filter; label: string; count?: number }[] = [
     { id: "open", label: "Open", count: count((c) => c.status !== "resolved") },
     { id: "mine", label: "Mine", count: count((c) => c.assigneeId === me.id && c.status !== "resolved") },
-    { id: "unread", label: "Unread", count: unreadChats(allChats, ix, tab, refOf, unreadOf) },
+    { id: "unread", label: "Unread", count: unreadChats(allChats.filter(row => row.kind !== "conv"), ix, tab, refOf, unreadOf) },
     { id: "all", label: "All" },
     ...db.settings.labels.map((l) => ({ id: `label:${l.id}` as Filter, label: l.name })),
     ...(blockedCount || filter === "blocked" ? [{ id: "blocked" as Filter, label: "Blocked", count: blockedCount }] : []),
@@ -274,7 +281,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           </div>
           </>}
         </div>
-        {create && <ContactPicker chats={personal} db={db} close={()=>setCreate(false)}
+        {create && <ContactPicker chats={personal} db={{...db,directOnly:!work}} close={()=>setCreate(false)}
           group={()=>{setCreate(false);setNewGroup(true)}} community={()=>{setCreate(false);setNewCommunity(true)}}
           newContact={()=>{setCreate(false);setNewChat(true)}}
           openContact={entry=>{
@@ -305,6 +312,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
               {quick.map(({id,label,icon:Icon}) => <button key={id} aria-pressed={current === id} onClick={() => choose(id)}
                 className={"flex min-h-14 items-center gap-2 rounded-2xl border px-3 text-left text-sm font-medium " + (current === id ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "border-[var(--border)] hover:bg-[var(--hover)]")}>
                 <Icon size={18} className="shrink-0 text-[var(--accent-strong)]"/>{label}
+                {(id === "category:customer" || id === "category:business") && <span className="ml-auto tabular-nums">{workUnread[id === "category:customer" ? "customer" : "business"] || null}</span>}
                 {id === "unread" && <span className="ml-auto tabular-nums">{tabs.find(t=>t.id==="unread")?.count}</span>}
                 {current === id && <Check className="ml-auto shrink-0" size={16}/>}
               </button>)}
@@ -411,7 +419,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
                   </span>
                   <div className="min-w-0 flex-1 border-b border-[var(--border)] py-2.5">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span title={[ct.name,ct.designation,c.channel,assignee?.name ?? "Unassigned",CONV_STATUS[c.status].label].filter(Boolean).join(" · ")} className="truncate text-base font-semibold">{co ? co.name : ct.name}</span>
+                      <span title={[ct.name,ct.designation,c.channel,assignee?.name ?? "Unassigned",CONV_STATUS[c.status].label].filter(Boolean).join(" · ")} className="truncate text-base font-semibold">{co ? co.name : ct.name} · {c.channel}</span>
                       <span className={`shrink-0 text-xs ${c.unread || isMarkedUnread(ix, refOf(row)) ? "font-semibold text-[var(--accent-strong)]" : "text-[var(--muted)]"}`}>{listTime(c.lastMessageAt)}</span>
                     </div>
 
@@ -558,7 +566,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
             <button type="button" aria-label="Contact details" onClick={() => setDetails(!details)} className="block max-w-full truncate text-left font-semibold">{co ? `${co.name} · ${ct.name}` : ct.name}</button>
             <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--muted)]">
               {blocked && <BlockedPill />}
-              <span className="truncate">{channel} · {ct.phone} · Owner: <b className="font-medium text-[var(--text)]">{owner?.name ?? "Unassigned"}</b></span>
+              <span className="truncate">Team inbox · {channel} · {ct.phone} · Owner: <b className="font-medium text-[var(--text)]">{owner?.name ?? "Unassigned"}</b></span>
             </div>
           </div>
           <select aria-label="Conversation status" value={conv.status} onChange={(e) => act("conv.update", { id: conv.id, status: e.target.value }, "Status updated")} className="hidden rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-2.5 py-1.5 text-[13px] outline-none focus:border-[var(--accent)] @min-[740px]:block">

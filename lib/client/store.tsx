@@ -127,6 +127,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       });
       socket.on("ready", ({ version }: { version: number }) => {
         live = true;
+        setTypingSocket(socket);
         void peopleFeed.load(version);
         refresh();
         emitCallEvent({ type: "ready" });
@@ -142,8 +143,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       socket.on("call:update", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "update", call: p.call }); });
       socket.on("call:ended", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "ended", call: p.call }); });
       socket.on("typing", onTypingEvent); // "typing…" in one of my chats (lib/client/typing.ts)
-      setTypingSocket(socket);
-      socket.on("disconnect", () => { live = false; });
+      socket.on("disconnect", () => { live = false; setTypingSocket(null); });
       // (also sent when you sign out here: logout() is already going to /login — a second, client-side navigation would
       // be cut off by it and show "Failed to fetch RSC payload")
       socket.on("auth_error", () => { if (!signingOut) router.replace(loginPath()); });

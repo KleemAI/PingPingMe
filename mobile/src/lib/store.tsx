@@ -177,6 +177,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       socket = io(origin, { auth: { token }, transports: ["websocket"], reconnectionDelayMax: 10_000 });
       socket.on("ready", ({ version }: { version: number }) => {
         live = true;
+        setTypingSocket(socket);
         if (active) void peopleFeed.load(version);
         refresh();
         emitCallEvent({ type: "ready" });
@@ -192,8 +193,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       socket.on("call:update", (d: { call: CallView }) => emitCallEvent({ type: "update", call: d?.call }));
       socket.on("call:ended", (d: { call: CallView }) => emitCallEvent({ type: "ended", call: d?.call }));
       socket.on("typing", onTypingEvent); // "typing…" in one of my chats (lib/typing.ts)
-      setTypingSocket(socket);
-      socket.on("disconnect", () => { live = false; });
+      socket.on("disconnect", () => { live = false; setTypingSocket(null); });
       socket.on("auth_error", (e: { message?: string }) => { toast(e?.message ?? "Session expired — please sign in again", "error"); clearSession(); });
     }
     const sub = AppState.addEventListener("change", (s) => {

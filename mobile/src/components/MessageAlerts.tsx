@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePersonalChats } from "@/lib/people";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
-import { alertTracker, incomingMessages, type MessageAlert } from "@/shared/messageAlerts";
+import { openMessage, useE2E } from "@/lib/e2e";
+import { alertTracker, bannerPreview, incomingMessages, type MessageAlert } from "@/shared/messageAlerts";
 import { Ionicons } from "@expo/vector-icons";
 import { plain } from "@/lib/chatFormat";
 import { Avatar, T } from "./ui";
@@ -16,6 +17,7 @@ export function MessageAlerts() {
   const path = usePathname();
   const {c} = useTheme();
   const insets = useSafeAreaInsets();
+  const {me: device} = useE2E(state?.me.id, []);
   const [notice,setNotice] = useState<MessageAlert>();
   const [track] = useState(alertTracker);
   useEffect(() => {
@@ -32,7 +34,7 @@ export function MessageAlerts() {
     return () => clearTimeout(timer);
   }, [notice]);
   if (!state || !notice || path === notice.path) return null;
-  const preview = plain(notice.preview);
+  const preview = plain(bannerPreview(notice, chats, groups, (id, envelope) => openMessage(id, envelope, device)));
   const group = notice.key.startsWith("group:");
   return <View style={{position:"absolute",top:insets.top+8,left:10,right:10,zIndex:80,elevation:10,backgroundColor:c.card,borderColor:c.border,borderWidth:1,borderRadius:22,flexDirection:"row",alignItems:"center",boxShadow:"0 6px 24px rgba(0,0,0,0.18)"}}>
     <Pressable accessibilityRole="button" accessibilityLiveRegion="polite" accessibilityLabel={"New message from "+notice.name+". "+preview}

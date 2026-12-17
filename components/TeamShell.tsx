@@ -1,6 +1,7 @@
 "use client";
 
-import { alertTracker, incomingMessages, type MessageAlert } from "@/mobile/src/shared/messageAlerts";
+import { openMessage, useE2E } from "@/lib/client/e2e";
+import { alertTracker, bannerPreview, incomingMessages, type MessageAlert } from "@/mobile/src/shared/messageAlerts";
 import { plain } from "@/lib/chatFormat";
 import { countInboxes } from "@/lib/chatList";
 import { usePersonalChats } from "./People";
@@ -65,6 +66,7 @@ export default function TeamShell({ children }: { children: React.ReactNode }) {
 
   // Browser notification + tab title when new customer messages arrive
   const unreadTotal = team ? personalUnread + team.db.conversations.reduce((n, c) => n + (isBlockedConv(team.db, c.contactId) ? 0 : c.unread), 0) : 0;
+  const {me: device} = useE2E(team?.me.id, []);
   const [notice,setNotice] = useState<MessageAlert>();
   const track = useMemo(alertTracker,[team?.me.id]);
   useEffect(() => {
@@ -103,7 +105,7 @@ export default function TeamShell({ children }: { children: React.ReactNode }) {
   const db = team.db;
   const contactType = (id: string) => db.contacts.find((c) => c.id === id)?.type;
   const nav:Destination[] = [
-    { href:"/inbox/customer", label:"Chats", icon:MessageCircle, badge:counts ? counts.customer + counts.business : 0 },
+    { href:"/inbox/customer", label:"Chats", icon:MessageCircle, badge:counts ? counts.chats : 0 },
     { href:"/calls", label:"Calls", icon:Phone },
     { href:"/p2p", label:"Market", icon:Store },
     { section:"Work", href:"/", label:"Overview", icon:LayoutDashboard },
@@ -194,7 +196,7 @@ export default function TeamShell({ children }: { children: React.ReactNode }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2"><strong className="flex-1 truncate">{notice.name}</strong><span className="text-xs text-[var(--muted)]">{new Date(notice.at).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}</span></span>
-            <span className="line-clamp-2 text-sm break-words text-[var(--muted)]">{plain(notice.preview)}</span>
+            <span className="line-clamp-2 text-sm break-words text-[var(--muted)]">{plain(bannerPreview(notice, chats, groups, (id, envelope) => openMessage(id, envelope, device)))}</span>
           </span>
         </Link>
         <button aria-label="Dismiss notification" onClick={()=>setNotice(undefined)} className="grid size-11 place-items-center text-[var(--muted)]"><X size={18}/></button>

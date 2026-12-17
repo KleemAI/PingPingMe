@@ -1,6 +1,6 @@
 import { AndroidImportance, AndroidNotificationVisibility, AndroidNotificationPriority } from "expo-notifications";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
-import { Platform, Vibration } from "react-native";
+import { AppState, Platform, Vibration } from "react-native";
 import { router } from "expo-router";
 import * as Notifications from "expo-notifications";
 import type { Broadcast, Task } from "./types";
@@ -48,7 +48,7 @@ function setHandler() {
       const d = n.request.content.data ?? {};
       // an incoming call while the app is open: the full-screen incoming call rings instead
       // Chat updates are already shown by MessageAlerts while the app is active.
-      if (d.type === "call" || ["pm","group","conv","support"].includes(String(d.type))) return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
+      if (d.type === "call" || (AppState.currentState === "active" && ["pm","group","conv","support"].includes(String(d.type)))) return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
       const ours = typeof d.planId === "string" || !!d.voiceTest || !!d.snoozeOf;
       // a spoken one: the app plays the saved clip itself (received listener); it still goes in the notification list,
       // but silently (no sound + no vibration → expo posts it with setSilent), so the title isn't played twice

@@ -17,7 +17,7 @@ export default function TeamTabs() {
   const o = useMemo(() => overview(db, now, me.id), [db, now, me.id]);
   const { chats, groups } = usePersonalChats();
   const counts = countInboxes(useChatPrefs(), db, chats, groups);
-  const unread = counts.customer + counts.business;
+  const unread = counts.chats;
   const alerts = o.unanswered.length + o.resellerOverdue.length + o.overdueCases.length + o.failedSends.length + o.dueReminders.length;
 
   const icon = (name: keyof typeof Ionicons.glyphMap) => function TabIcon({ color, focused }: { color: import("react-native").ColorValue; focused: boolean }) {

@@ -1,16 +1,32 @@
-import type { AppState, GroupChat, PersonalChat } from "../lib/types";
+import type { AppState, E2EEnvelope, GroupChat, PersonalChat } from "../lib/types";
 
 export type MessageAlert = { quiet?: boolean; key: string; id: string; at: number; name: string; path: string; preview: string; photo?: string; webPath?: string };
 type Entry = {id: string; createdAt: number; authorId?: string; deleted?: boolean; system?: boolean; call?: unknown;
   text?: string; attachments?: {mime:string}[]; e2e?: unknown; viewOnce?: boolean; authorName?: string; audience?: string};
 
-function preview(m: Entry) {
+function preview(m: Pick<Entry, "text" | "attachments" | "viewOnce" | "e2e">) {
   if (m.viewOnce) return "View-once media";
-  if (m.e2e) return "Encrypted message";
+  if (m.e2e) return "New message";
   const body = m.text?.replace(/\s+/g, " ").trim();
   if (body) return body.length > 150 ? body.slice(0,147) + "…" : body;
-  const media = m.attachments?.[0]?.mime.split("/")[0];
+  const media = m.attachments?.[0]?.mime?.split("/")[0];
   return media === "audio" ? "Voice message" : media === "image" ? "Photo" : media === "video" ? "Video" : media ? "Attachment" : "New message";
+}
+
+// Decrypt only at display time. Never put plaintext into the remote push payload.
+export function bannerPreview(
+  notice: MessageAlert, chats: PersonalChat[] | null, groups: GroupChat[],
+  open: (id: string, envelope: E2EEnvelope) => {text:string; files:{mime:string}[]} | null,
+) {
+  const thread = notice.key.startsWith("pm:") ? chats?.find(c => "pm:"+c.id === notice.key)
+    : notice.key.startsWith("group:") ? groups.find(g => "group:"+g.id === notice.key) : undefined;
+  const m = thread?.messages.at(-1);
+  if (!m || m.id !== notice.id || !m.e2e || m.viewOnce || m.deleted ||
+      (m.expiresAt != null && m.expiresAt <= Date.now())) return notice.preview;
+  const body = open(m.id, m.e2e);
+  if (!body) return notice.preview;
+  const sender = "authorName" in m && m.authorName ? m.authorName + ": " : "";
+  return sender + preview({text:body.text, attachments:body.files});
 }
 
 export function incomingMessages(state: AppState, chats: PersonalChat[], groups: GroupChat[]) {

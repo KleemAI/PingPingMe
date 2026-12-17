@@ -115,7 +115,7 @@ export default function PersonalChatScreen() {
       <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
         {chat && !blocked && <DisappearingButton row value={chat.disappearSeconds}
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
-        {!chat && chatId && chats === null && !out.length
+        {(!chat && chatId && chats === null && !out.length) || (e2e.loadingDevice && chat?.messages.some(m=>m.e2e))
           ? <ThreadSkeleton /> /* loading, not "no messages" */
           : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open"
           onVote={blocked || !chat ? undefined : async (replyTo, text) => {

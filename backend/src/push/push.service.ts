@@ -31,7 +31,7 @@ type Ticket = { status: string; id?: string; message?: string; details?: { error
  * ttl (seconds): drop it if the phone can't be reached in time (an incoming call is worthless once it stopped ringing).
  */
 // silent: data only (no title, body or sound): the app's own code reads it and nothing is shown
-export type Push = { title: string; body: string; data: Record<string, string>; channelId?: string; sound?: string; ttl?: number; silent?: boolean };
+export type Push = { previewAt?: number; title: string; body: string; data: Record<string, string>; channelId?: string; sound?: string; ttl?: number; silent?: boolean };
 
 /** Short text for a notification: the message (folded to one line) or what was attached. */
 export function preview(text: string, attachments: Attachment[] = [], viewOnce = false) {
@@ -74,7 +74,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   async register(user: User, sid: string, token: unknown, platform: unknown) {
     const t = String(token ?? "").trim();
     if (!TOKEN_RE.test(t)) throw badRequest("Not an Expo push token");
-    const p = platform === "ios" ? "ios" : "android";
+    const p = platform === "ios" ? "ios" : platform === "android-p" ? "android-p" : "android";
     // one token belongs to one account: whoever signs in on this phone now gets its notifications
     await this.uow.manager.upsert(PushTokenEntity, { token: t, userId: user.id, sessionId: sid, platform: p, updatedAt: Date.now() }, ["token"]);
     return { ok: true };
@@ -150,9 +150,9 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   /** Sends now (used by notify after commit). Exported for tests. */
   async send(userIds: string[], push: Push) {
     for (let i = 0; i < userIds.length; i += TOKEN_PAGE) {
-      const rows: { token: string }[] = await this.uow.manager.query(
-        `SELECT token FROM push_tokens WHERE user_id = ANY($1::text[])`, [userIds.slice(i, i + TOKEN_PAGE)]);
-      await this.deliver(rows.map((r) => r.token), push);
+      const rows: { token: string; platform:string }[] = await this.uow.manager.query(
+        `SELECT token, platform FROM push_tokens WHERE user_id = ANY($1::text[])`, [userIds.slice(i, i + TOKEN_PAGE)]);
+      await this.deliverByPlatform(rows, push);
     }
   }
 
@@ -163,12 +163,24 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         `SELECT user_id FROM group_members WHERE group_id = $1 AND user_id > $2 ORDER BY user_id LIMIT ${TOKEN_PAGE}`, [groupId, after]);
       if (!page.length) return;
       const ids = await this.recipients(page.map((r) => r.user_id).filter((id) => id !== senderId), push);
-      const rows: { token: string }[] = ids.length
-        ? await this.uow.manager.query(`SELECT token FROM push_tokens WHERE user_id = ANY($1::text[])`, [ids]) : [];
-      await this.deliver(rows.map((r) => r.token), push);
+      const rows: { token: string; platform:string }[] = ids.length
+        ? await this.uow.manager.query(`SELECT token, platform FROM push_tokens WHERE user_id = ANY($1::text[])`, [ids]) : [];
+      await this.deliverByPlatform(rows, push);
       if (page.length < TOKEN_PAGE) return;
       after = page[page.length - 1].user_id;
     }
+  }
+
+  private async deliverByPlatform(rows: {token:string;platform:string}[], push:Push) {
+    const preview = rows.filter(r => push.previewAt && r.platform === "android-p");
+    if (!preview.length) return this.deliver(rows.map(r=>r.token),push);
+    // A single high-priority data packet lets the native service display one
+    // notification. Android would auto-display a title/body before decryption.
+    await Promise.all([
+      this.deliver(rows.filter(r=>r.platform!=="android-p").map(r=>r.token),push),
+      this.deliver(preview.map(r=>r.token), {...push,silent:true,
+        data:{...push.data,localPreview:"true",heading:push.title,at:String(push.previewAt)}}),
+    ]);
   }
 
   /** Waits for room under RATE notifications / second (shared by every send of this server). */

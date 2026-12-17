@@ -153,7 +153,7 @@ export function usePushNotifications() {
       try {
         const push = await getToken();
         if (cancelled) return;
-        const res = await api("/api/v1/push/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: push, platform: Platform.OS }) });
+        const res = await api("/api/v1/push/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: push, platform: Platform.OS === "android" && CallNotify?.enableMessagePreview ? "android-p" : Platform.OS }) });
         if (!res.ok) throw new Error(`server said ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
         setLastPushToken(push);
         // Pair a USB test installation with the local push relay without logging the token.

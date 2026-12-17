@@ -737,7 +737,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
               {chatOptions.picker}
             </header>
             {/* the chat list (and so this chat's messages) is still on the way; the header and message box already work */}
-            {!chats && !shown.length ? <BubblesSkeleton /> : <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open"
+            {(!chats && !shown.length) || (e2e.loadingDevice && chat?.messages.some(m=>m.e2e)) ? <BubblesSkeleton /> : <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open"
           onVote={isBlocked || !chat ? undefined : async (replyTo, text) => {
             const sealed = await sealFor(e2e, text, []);
             await act("pm.send", { chatId: chat.id, ...sealed, attachments: [], replyTo });
@@ -857,13 +857,13 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
       </header>
       {!group.announcement && <GroupCallBanner groupId={group.id} />}
         {(group.announcement || group.adminsOnly) && group.canSend && <div className="p-2 text-center text-xs text-[var(--muted)]">Only {group.announcement ? "community admins" : "admins"} can send messages</div>}
-      <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open"
+      {e2e.loadingDevice && group.messages.some(m=>m.e2e) ? <BubblesSkeleton /> : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open"
           onVote={group.canSend === false ? undefined : async (replyTo, text) => {
             const sealed = await sealFor(e2e, text, []);
             await act("group.send", { groupId: group.id, plain: "text" in sealed || undefined, ...sealed, attachments: [], replyTo });
             await reload();
           }} tools={tools}
-        onCallClick={!group.announcement && liveCall ? () => { void calls.joinGroup(liveCall.id); } : undefined} />
+        onCallClick={!group.announcement && liveCall ? () => { void calls.joinGroup(liveCall.id); } : undefined} />}
       {group.canSend !== false && <ScheduledBar items={scheduled.items} textOf={schedTools.textOf} onSave={schedTools.onSave} />}
       <Composer draftId={outKey}
         allowViewOnce

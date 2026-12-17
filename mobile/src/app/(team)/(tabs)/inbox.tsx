@@ -1,5 +1,5 @@
 import { callLogText } from "@/lib/calls/format";
-import { attachmentLabel } from "@/shared/chatList";
+import { attachmentLabel, countInboxes } from "@/shared/chatList";
 import { useChatSelection } from "@/components/useChatSelection";
 import { createdContact } from "@/shared/invitations";
 import { NewChatButton, ContactPicker } from "@/components/ContactPicker";
@@ -8,6 +8,7 @@ import { indexMessages } from "@/shared/inbox";
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { router, Tabs, useLocalSearchParams } from "expo-router";
+import { teamInbox, directSearch } from "@/shared/contactPicker";
 import { validPhone, indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
 import { membersLabel, usePersonalChats } from "@/lib/people";
 import { Ionicons } from "@expo/vector-icons";
@@ -37,8 +38,6 @@ export default function Inbox() {
   const [scope, setKind] = useState<ContactType | "all" | "personal" | "groups">(params.kind ?? "all");
   const combined = scope === "all";
   const kind = scope === "business" ? "business" : "customer";
-  const showPersonal = combined || scope === "personal";
-  const showGroups = combined || scope === "groups";
   const [filter, setFilter] = useState<F>(params.filter ?? "all");
   const [q, setQ] = useState("");
   const [create, setCreate] = useState(false);
@@ -77,7 +76,12 @@ export default function Inbox() {
   };
   const term = useMemo(() => searchTerm(q), [q]);
   const customerByContact = useMemo(() => indexCustomerAccounts(db.customers), [db.customers]);
+  const [stype, setStype] = useState<SearchType>("all");
+  const work = teamInbox(scope, filter, term.text, stype);
+  const showPersonal = !work && (combined || scope === "personal");
+  const showGroups = !work && (combined || scope === "groups");
   const list = useMemo(() => {
+    if (!work) return [];
     // a search looks through every chat of this inbox, like WhatsApp — the filter chips apply only without a search
     const pool = term.text ? db.conversations.filter((cv) => combined || contact(cv)?.type === scope) : base.filter((cv) => match(cv, filter));
     return pool.filter((cv) => {
@@ -87,9 +91,11 @@ export default function Inbox() {
       const contactMatch = matches(term, { name: ct.name, phone: ct.phone, email: ct.email, company: company(cv)?.name });
       return customerMatch || contactMatch || db.messages.some((m) => m.conversationId === cv.id && m.text.toLowerCase().includes(term.text));
     }).sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-  }, [db, scope, combined, filter, term, now, customerByContact, ix]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [work, db, scope, combined, filter, term, now, customerByContact, ix]); // eslint-disable-line react-hooks/exhaustive-deps
   // people found by the search who have no chat yet (contacts and app customers)
-  const fresh = useMemo(() => [...newChatCandidates(db, kind, term), ...(combined ? newChatCandidates(db, "business", term) : [])], [db, kind, term, combined]);
+  const fresh = useMemo(() => work
+    ? [...newChatCandidates(db, kind, term), ...(combined ? newChatCandidates(db, "business", term) : [])]
+    : [], [work, db, kind, term, combined]);
   // group chats live in the Customer inbox too (customers and the team together)
   const { chats: personal, groups, reload } = usePersonalChats();
   const typingByChat = useTypingAll();
@@ -98,16 +104,16 @@ export default function Inbox() {
   useEffect(() => { const t = setTimeout(() => setGaveUp(true), 8000); return () => clearTimeout(t); }, []);
   const { me: myDev } = useE2E(me.id, []); // last line of encrypted groups
   // search filter chips: All · Business · Personal · Groups · Community · P2P
-  const [stype, setStype] = useState<SearchType>("all");
   const searchingNow = term.text.replace(/\s/g, "").length >= 2;
   const { hits, searching, error: searchError } = useGlobalSearch(q, stype);
   const serverOnly = searchingNow && stype !== "all" && stype !== "business";
+  const localPeople = useMemo(() => showPersonal && term.text && stype === "all"
+    ? directSearch(personal, db, term.text, hits) : [], [showPersonal, term.text, stype, personal, db, hits]);
   const matchedConversations = new Set(list.map((cv) => cv.id));
-  const matchedCustomers = new Set([...list.map((cv) => customerByContact.get(cv.contactId)?.id), ...fresh.map((cv) => cv.userId)]);
-  const extra = searchingNow ? (hits ?? []).filter((h) => {
-    if (h.type === "business") return (combined || h.target.inbox === kind) && !matchedConversations.has(h.target.conversationId);
-    if (stype !== "all") return false;
-    if (h.type === "person") return !matchedCustomers.has(h.target.userId);
+  const extra = searchingNow ? [...(hits ?? []), ...localPeople].filter((h) => {
+    if (h.type === "business") return work && (combined || h.target.inbox === kind) && !matchedConversations.has(h.target.conversationId);
+    if (stype !== "all" || work) return false;
+    if (h.type === "person") return true;
     return h.type === "personal" || h.type === "community" || h.type === "p2p" || (h.type === "group" && h.id.startsWith("m:"));
   }) : [];
   const shownGroups = !showGroups || (searchingNow && stype === "business") ? [] : groups.filter((g) => term.text
@@ -135,8 +141,8 @@ export default function Inbox() {
     ...groups.map((g) => ({ id: g.id, at: g.lastMessageAt, g })),
     ...(personal ?? []).filter((pc) => pc.messages.length > 0).map((pc) => ({ id: pc.id, at: pc.lastMessageAt, pc })),
   ];
-  const folderPool = combined ? allChats : allChats.filter(row =>
-    row.pc ? showPersonal : row.g ? showGroups : contact(row.cv!)?.type === scope);
+  const folderPool = allChats.filter(row =>
+    row.pc ? showPersonal : row.g ? showGroups : work && (combined || contact(row.cv!)?.type === scope));
   const folderUnread = (f: string) => unreadChats(folderPool, ix, f, refOf, unreadOf);
   const blockPerson = (p: Person, off: boolean) => ({
     blocked: off,
@@ -177,10 +183,11 @@ export default function Inbox() {
   const [businessForm, setBusinessForm] = useState(false);
   const chips: { id: F; label: string; count?: number }[] = (["open", "mine", "unassigned", "unread", "unanswered", "waiting_customer", "waiting_reseller", "resolved", "failed", "all", "blocked"] as F[]).map((id) => ({
     id, label: { open: "Open", mine: "Mine", unassigned: "Unassigned", unread: "Unread", unanswered: "Unanswered", waiting_customer: "Waiting on customer", waiting_reseller: "Waiting on reseller", resolved: "Resolved", failed: "Failed sends", all: "All", blocked: "Blocked" }[id],
-    count: id === "unread" ? unreadChats(allChats, ix, tab, refOf, unreadOf) : ["open", "mine", "blocked"].includes(id) ? db.conversations.filter((cv) => match(cv, id)).length : undefined,
+    count: id === "unread" ? unreadChats(allChats.filter(row => !row.cv), ix, tab, refOf, unreadOf) : ["open", "mine", "blocked"].includes(id) ? db.conversations.filter((cv) => match(cv, id)).length : undefined,
   }));
   const [more,setMore] = useState(false);
   const current = combined ? filter : scope;
+  const workUnread = countInboxes(ix, db, null, []);
   const quick = [
     {id:"all",label:"All chats",icon:"chatbubbles-outline"}, {id:"unread",label:"Unread",icon:"mail-unread-outline"},
     {id:"personal",label:"Personal",icon:"person-outline"}, {id:"groups",label:"Groups",icon:"people-outline"},
@@ -222,6 +229,7 @@ export default function Inbox() {
               onPress={()=>choose(id)} style={{flexBasis:"46%",flexGrow:1,minHeight:58,paddingHorizontal:10,alignItems:"center",flexDirection:"row",gap:6,borderWidth:1,borderRadius:16,borderColor:active?c.accent:c.border,backgroundColor:active?c.accentSoft:c.card}}>
               <Ionicons name={icon} size={19} color={c.accentStrong}/>
               <T style={{flex:1}} size={14} weight="600" color={active?c.accentStrong:c.text}>{label}</T>
+              {(id==="customer" || id==="business") && <Badge n={workUnread[id]}/>}
               {id==="unread" && <Badge n={chips.find(t=>t.id==="unread")?.count ?? 0}/>}
               {active && <Ionicons name="checkmark" size={16} color={c.accentStrong}/>}
             </Pressable>
@@ -239,7 +247,7 @@ export default function Inbox() {
           </Pressable>
         ))}
       </Sheet>
-      {create && <ContactPicker chats={personal} db={db} close={()=>setCreate(false)}
+      {create && <ContactPicker chats={personal} db={{...db,directOnly:!work}} close={()=>setCreate(false)}
         newContact={()=>{setCreate(false);setAdding(true)}}
         openContact={entry=>{
           setCreate(false);
@@ -358,7 +366,7 @@ export default function Inbox() {
               <View><Avatar name={co?.name ?? ct.name} size={50} /><View style={{position:"absolute",right:-3,bottom:-1,backgroundColor:c.card,borderRadius:12,padding:3}}><Ionicons name={ct.type==="business"?"business-outline":"person-outline"} color={c.accentStrong} size={14}/></View>{selected(item) && <SelectedTick />}</View>
               <View style={styles.chatContent}>
                 <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-                  <T size={16} weight={cv.unread ? "700" : "600"} numberOfLines={1} style={{ flex: 1 }}>{co ? co.name : ct.name}</T>
+                  <T size={16} weight={cv.unread ? "700" : "600"} numberOfLines={1} style={{ flex: 1 }}>{co ? co.name : ct.name} · {cv.channel}</T>
                   <T size={12} color={cv.unread || isMarkedUnread(ix, refOf(item)) ? c.accentStrong : c.muted} weight={cv.unread ? "600" : "400"}>{listTime(cv.lastMessageAt)}</T>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -415,7 +423,7 @@ function NewContactSheet({ open, onClose, kind, phone, onCreated }: { open: bool
       <Input label="Email (optional)" value={f.email} onChangeText={(v) => setF({ ...f, email: v })} keyboardType="email-address" autoCapitalize="none" />
       <Input label="City (optional)" value={f.city} onChangeText={(v) => setF({ ...f, city: v })} />
       <T muted size={12}>On WhatsApp, the first message to a new contact must use an approved template and the contact’s consent.</T>
-      <Button title="Create and open chat" disabled={!f.name.trim() || !validPhone(f.phone)} onPress={async () => {
+      <Button title="Create and open team inbox" disabled={!f.name.trim() || !validPhone(f.phone)} onPress={async () => {
         const id = createdContact(await act("contact.create", { ...f, type: kind, reportInvitation: true }).catch(() => null), toast);
         if (id) { onClose(); onCreated(id); }
       }} />

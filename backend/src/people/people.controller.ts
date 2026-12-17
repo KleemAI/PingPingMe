@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from "@nestjs/common";
+import { Controller, Get, Header, Param, Query } from "@nestjs/common";
 import type { User } from "../common/contract";
 import { AllowCustomer, CurrentSession, CurrentUser } from "../auth/decorators";
 import { PeopleService } from "./people.service";
@@ -14,6 +14,23 @@ export class PeopleController {
   @Get() async list(@CurrentUser() u: User, @CurrentSession() sid?: string) {
     const [{ chats, blocked }, groups, communities, starred] = await Promise.all([this.people.list(u), this.groups.list(u, sid), this.communities.list(u), this.people.starred(u)]);
     return { chats, groups, communities, blocked, starred };
+  }
+
+  // Reuse the same visibility rules as /people. Never return another device's key box.
+  @Get("preview") @Header("Cache-Control", "no-store")
+  async preview(@CurrentUser() user: User, @CurrentSession() session: string,
+    @Query("type") type: string, @Query("id") id: string, @Query("at") at: string) {
+    if (!session || !["pm","group"].includes(type) || !id || !/^\d{13}$/.test(at)) return {};
+    const thread = type === "pm"
+      ? (await this.people.list(user)).chats.find(c => c.id === id && !c.blocked)
+      : (await this.groups.list(user,session)).find(g => g.id === id);
+    const m = thread?.messages.at(-1);
+    if (!thread?.unread || !m || m.authorId === user.id || m.createdAt !== Number(at) ||
+        m.deleted || m.viewOnce || (m.expiresAt && m.expiresAt <= Date.now())) return {};
+    const e = m.e2e;
+    if (!e?.keys[session]) return {};
+    const prefix = "authorName" in m && m.authorName ? m.authorName + ": " : "";
+    return {session, box:e.keys[session], fromKey:e.fromKey, nonce:e.nonce, ct:e.ct, prefix};
   }
 
   @Get("directory") directory(@CurrentUser() u: User, @Query("offset") offset?: string) {

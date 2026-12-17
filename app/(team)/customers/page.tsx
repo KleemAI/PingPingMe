@@ -40,13 +40,8 @@ export default function CustomersPage() {
   };
 
   const router = useRouter();
-  /** opens (or starts) the customer's app chat in the Customer inbox */
-  const openChat = async (id: string) => {
-    setBusy(id);
-    try {
-      const convId = (await act("customer.chat", { id })) as string;
-      router.push(`/inbox/customer?c=${convId}`);
-    } catch { /* toast shown */ } finally { setBusy(null); }
+  const openChat = (id: string, name: string) => {
+    router.push("/people?" + new URLSearchParams({u:id, name, role:"customer"}));
   };
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
@@ -70,7 +65,7 @@ export default function CustomersPage() {
             {c.verified
               ? <Pill tone="green"><BadgeCheck size={12} /> Verified · can sell</Pill>
               : <Pill tone="amber"><ShieldAlert size={12} /> Not verified · buy only</Pill>}
-            <Button variant="outline" size="sm" disabled={busy === c.id} onClick={() => openChat(c.id)} title="Chat with this customer in their app">
+            <Button variant="outline" size="sm" disabled={busy === c.id} onClick={() => openChat(c.id,c.name)} title="Private chat with this customer">
               <MessageCircle size={14} /> Message
             </Button>
             {c.verified

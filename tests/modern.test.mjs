@@ -19,8 +19,8 @@ test("manual unread marks match filters and folder badges across chat types", ()
   rows[2].unread = 5;
   assert.equal(unreadChats(rows, ix, "work", r => r, r => r.unread), 3);
   assert.equal(unreadChats(rows, ix, "other", r => r, r => r.unread), 0);
-  assert.deepEqual(countInboxes(ix, db, [{...rows[1], messages: [{}]}], [rows[2]]), {customer: 3, business: 1});
-  assert.deepEqual(countInboxes(ix, db, [{...rows[1], messages: []}], []), {customer: 1, business: 1});
+  assert.deepEqual(countInboxes(ix, db, [{...rows[1], messages: [{}]}], [rows[2]]), {chats: 2, customer: 1, business: 1});
+  assert.deepEqual(countInboxes(ix, db, [{...rows[1], messages: []}], []), {chats: 0, customer: 1, business: 1});
 });
 
 test("folder pins respect chat type and deleted folders fall back to All", () => {
@@ -216,4 +216,24 @@ test("customer picker loads every page and keeps one row per eligible account", 
   assert.equal(list[1].chatId,"old");
   assert.equal(contactChoices(chats,undefined,people,"@ALICE",true)[0].person.id,"a");
   assert.deepEqual(contactChoices(chats,undefined,[],"",true),[]);
+});
+
+test("Private Chats keep one entry per account, independent of team channels and names",async()=>{
+  const {teamInbox,contactChoices,directSearch}=await import("../mobile/src/shared/contactPicker.ts");
+  for(const f of ["all","unread"]) assert.equal(teamInbox("all",f,"","all"),false);
+  assert.equal(teamInbox("all","all","Rahul","all"),false);
+  assert.equal(teamInbox("all","all","Rahul","business"),true);
+  assert.equal(teamInbox("customer","all","","all"),true);
+  const peer={id:"u1",name:"Rahul",role:"customer"};
+  const chats=[{id:"private",with:peer}];
+  const db={directOnly:true,customers:[{...peer,active:true,contactId:"ct"}],
+    contacts:[{id:"ct",type:"customer",name:"Rahul",phone:"+91 555 123"},
+      {id:"other",type:"customer",name:"Rahul",phone:"555999"}],
+    conversations:["web","whatsapp"].map(id=>({id,contactId:"ct"}))};
+  assert.deepEqual(contactChoices(chats,db,[peer]).map(c=>c.chatId),["private"]);
+  assert.equal(contactChoices(chats,db,[{...peer,id:"another"}]).length,2);
+  assert.equal(directSearch(chats,db,"555123",[])[0].target.chatId,"private");
+  assert.equal(directSearch([],db,"555123",[])[0].target.userId,"u1");
+  assert.deepEqual(directSearch(chats,db,"Rahul",[{type:"personal",id:"private",target:{userId:"u1"}}]),[]);
+  assert.deepEqual(directSearch(chats,db,"555999",[]),[]);
 });

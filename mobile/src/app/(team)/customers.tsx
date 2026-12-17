@@ -54,9 +54,9 @@ export default function Customers() {
                 {!!u.createdAt && <T muted size={11.5}>Joined {dateTime(u.createdAt)}</T>}
               </View>
             </View>
-            <Button small variant="outline" icon="chatbubble-outline" title="Chat" onPress={async () => {
-              try { router.push(`/chat/${(await act("customer.chat", { id: u.id })) as string}`); } catch { /* toast shown */ }
-            }} />
+            <Button small variant="outline" icon="chatbubble-outline" title="Chat" onPress={() => router.push({
+              pathname:"/people/[id]", params:{id:"new",userId:u.id,name:u.name,role:"customer"}
+            })} />
             {u.verified
               ? <Button small variant="outline" title="Remove" onPress={() => setVerified(u, false)} />
               : <Button small icon="lock-open-outline" title="Unlock" onPress={() => setVerified(u, true)} />}
