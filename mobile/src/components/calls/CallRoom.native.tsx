@@ -434,7 +434,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
       <View style={{marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:28,borderColor:"#2b3a45",borderWidth:1,backgroundColor:"#142029",paddingVertical:short?8:14,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
         {control("volume-high","Speaker",()=>route(!speaker),speaker)}
         {control(isCameraEnabled?"videocam-off":"videocam",isCameraEnabled?"Stop video":"Video",()=>perform(localParticipant.setCameraEnabled(!isCameraEnabled)),isCameraEnabled)}
-        {control(isMicrophoneEnabled?"mic-off":"mic",isMicrophoneEnabled?"Mute":"Unmute",()=>perform(localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)),!isMicrophoneEnabled)}
+        {control(isMicrophoneEnabled?"mic":"mic-off",isMicrophoneEnabled?"Mute":"Unmute",()=>perform(localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)),!isMicrophoneEnabled)}
         {control("ellipsis-horizontal","More",()=>setMore(true))}
         {control(sharing?"stop-circle":"share-outline",sharing?"Stop share":"Share",share,sharing)}
         {control("call",group?"Leave":"End",onHangUp,false,true)}
