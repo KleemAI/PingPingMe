@@ -154,8 +154,8 @@ export function AttachmentChip({ a }: { a: Attachment }) {
 function EncryptedChip({ a }: { a: Attachment }) {
   const url = useFileUrl(a);
   // a photo with a blurred stand-in shows it (in the photo's shape) while it is downloaded and decrypted
-  if (url === undefined && isPhotoMime(a.mime) && shapeOf(a).preview && frameOf(a)) return <PhotoFrame a={a} />;
-  if (url === undefined) return <span className="mt-1 flex items-center gap-2 rounded-md bg-black/5 px-2 py-1.5 text-[12.5px] text-[var(--muted)] dark:bg-white/5"><Lock size={13} /> Opening {a.name}…</span>;
+  if (url === undefined && isPhotoMime(a.mime) && frameOf(a)) return <PhotoFrame a={a} />;
+  if (url === undefined) return <span className="mt-1 flex items-center gap-2 rounded-md bg-black/5 px-2 py-1.5 text-[12.5px] text-[var(--muted)] dark:bg-white/5"><Loader2 role="status" aria-label="Downloading" size={16} className="shrink-0 motion-safe:animate-spin" /><span className="truncate">{a.name}</span><span className="shrink-0">{(a.size / 1024 / 1024).toFixed(1)} MB</span></span>;
   if (!url) return <span className="mt-1 flex items-center gap-2 rounded-md bg-black/5 px-2 py-1.5 text-[12.5px] text-[var(--muted)] dark:bg-white/5"><Lock size={13} /> Couldn&apos;t open {a.name}</span>;
   return <FileChip a={a} url={url} />;
 }
@@ -173,7 +173,7 @@ function frameOf(a: Attachment): React.CSSProperties | null {
 
 /**
  * A photo in its own shape, so nothing jumps when it loads. Its blurred stand-in (if any) shows underneath and the real
- * photo fades in over it once loaded. Without `url` (still decrypting) only the stand-in shows, with a lock and a spinner.
+ * photo fades in over it once loaded. Without `url` (still decrypting) only the stand-in shows, with a small spinner.
  */
 function PhotoFrame({ a, url }: { a: Attachment; url?: string }) {
   const img = useRef<HTMLImageElement>(null);
@@ -188,7 +188,8 @@ function PhotoFrame({ a, url }: { a: Attachment; url?: string }) {
       {url
         // eslint-disable-next-line @next/next/no-img-element
         ? <img ref={img} src={url} alt={a.name} loading="lazy" onLoad={() => setLoaded(true)} onError={() => setLoaded(true)} className={`absolute inset-0 h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-300 ${loaded ? "opacity-100" : "opacity-0"}`} />
-        : <span role="status" aria-label={`Opening ${a.name}…`} className="absolute inset-0 flex items-center justify-center"><span className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-1 text-white"><Lock size={12} /><Loader2 size={12} className="motion-safe:animate-spin" /></span></span>}
+        : null}
+      {!loaded && <span role="status" aria-label={`Opening ${a.name}…`} className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="rounded-full bg-black/60 p-2 text-white"><Loader2 size={18} className="motion-safe:animate-spin" /></span></span>}
     </>
   );
   const cls = "relative mt-1 block overflow-hidden rounded-md bg-black/5 dark:bg-white/5";

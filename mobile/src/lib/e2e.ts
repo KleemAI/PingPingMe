@@ -133,7 +133,7 @@ export async function uploadEncrypted(picked: Picked, api: Api): Promise<Attachm
 
 const local = new Map<string, Promise<string | null>>();
 /** A local file (or, in the web preview, a blob address) holding the decrypted content. */
-export function decryptedUri(a: Attachment, server: string, token: string | null): Promise<string | null> {
+export function decryptedUri(a: Attachment, server: string, token: string | null, report?: (percent: number) => void): Promise<string | null> {
   if (!a.e2e) return Promise.resolve(null);
   let p = local.get(a.id);
   if (!p) {
@@ -147,7 +147,12 @@ export function decryptedUri(a: Attachment, server: string, token: string | null
       } else {
         const enc = new File(Paths.cache, `enc-${a.id}.bin`);
         if (enc.exists) enc.delete();
-        const got = await File.createDownloadTask(url, enc, { headers: { Authorization: `Bearer ${token ?? ""}` } }).downloadAsync();
+        const got = await File.createDownloadTask(url, enc, {
+          headers: { Authorization: `Bearer ${token ?? ""}` },
+          onProgress: report && (({ bytesWritten, totalBytes }) => {
+            if (totalBytes > 0) report(Math.min(99, Math.floor(bytesWritten * 100 / totalBytes)));
+          }),
+        }).downloadAsync();
         if (!got) return null;
         data = await enc.bytes();
         enc.delete();
@@ -166,13 +171,14 @@ export function decryptedUri(a: Attachment, server: string, token: string | null
   return p;
 }
 /** undefined while opening, null if it can't be opened, else a local uri. */
-export function useDecryptedUri(a: Attachment): string | null | undefined {
+export function useDecryptedUri(a: Attachment, report?: (percent: number) => void): string | null | undefined {
   const { server, token } = useStore();
   const key = JSON.stringify([server, token, a.id, a.e2e?.key]);
   const [opened, setOpened] = useState<{ key: string; uri: string | null }>();
   useEffect(() => {
     let live = true;
-    decryptedUri(a, server, token).then((u) => { if (live) setOpened({ key, uri: u }); });
+    decryptedUri(a, server, token, report && (percent => { if (live) report(percent); }))
+      .then((u) => { if (live) setOpened({ key, uri: u }); });
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return opened?.key === key ? opened.uri : undefined;
