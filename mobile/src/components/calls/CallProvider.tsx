@@ -27,6 +27,8 @@ type Ctx = {
   meId?: string;
   /** Ringing for me right now (the full-screen incoming overlay). */
   incoming: CallView | null;
+  cameraOffFor: string | null;
+  setCameraOffFor: (id: string | null) => void;
   current: CurrentCall | null;
   /** The call this phone was in, once it ended (the call screen shows how it ended before closing). */
   ended: CallView | null;
@@ -89,6 +91,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const enabled = !!token && Platform.OS !== "web" && canUsePeople(me?.role);
   const calls = useMemo(() => callsApi(api), [api]);
   const [incoming, setIncoming] = useState<CallView | null>(null);
+  const [cameraOffFor, setCameraOffFor] = useState<string | null>(null);
   const [current, setCurrent] = useState<CurrentCall | null>(null);
   const [minimized,setMinimized] = useState(false);
   const [groupCalls, setGroupCalls] = useState<CallView[]>([]);
@@ -325,7 +328,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const inc = incomingRef.current;
     if (!inc) return;
     if (!callsAvailable) return;
-    const perm = await askPermissions(inc.media === "video" && !asVoice);
+    const perm = await askPermissions(inc.media === "video" && !asVoice && cameraOffFor !== inc.id);
+    if (incomingRef.current?.id !== inc.id) return;
     if (!perm.ok) { toast("Allow the microphone to answer calls", "error"); return; }
     try {
       const r = await calls.accept(inc.id);
@@ -335,7 +339,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       putIncoming(null);
       fail(e);
     }
-  }), [calls, fail, toast, putIncoming]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [calls, fail, toast, putIncoming, cameraOffFor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => { acceptRef.current = accept; });
 
@@ -419,7 +423,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     : incoming ? "incoming" : "idle";
 
   return (
-    <CallCtx.Provider value={{ minimized, setMinimized, phase, meId, incoming, current, ended, groupCalls, startCall, accept, decline, joinGroup, leave, end, rejoin, settle, refreshActive }}>
+    <CallCtx.Provider value={{ minimized, setMinimized, phase, meId, incoming, cameraOffFor, setCameraOffFor, current, ended, groupCalls, startCall, accept, decline, joinGroup, leave, end, rejoin, settle, refreshActive }}>
       <StartCtx.Provider value={startCall}>{children}</StartCtx.Provider>
     </CallCtx.Provider>
   );

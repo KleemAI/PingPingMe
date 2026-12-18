@@ -79,6 +79,7 @@ export default function CallRoom(props: CallRoomProps) {
   const stage = useRef<HTMLDivElement>(null);
   const audioHost = useRef<HTMLDivElement>(null);
   const gone = useRef(false);
+  const closeRoom = useRef<(() => void) | undefined>(undefined);
   const retries = useRef(0);
   const droppedFor = useRef<string | null>(null);
   const token = useRef(current.join.token);
@@ -216,7 +217,10 @@ export default function CallRoom(props: CallRoomProps) {
     }, failure, current.initialKeys);
 
     const unsubscribeKeys = subscribeCallEvents(event => {
-      if (event.type === "ended" && event.call.id === call.id) stopKeys();
+      if (event.type === "ended" && event.call.id === call.id) {
+        gone.current = true;
+        dispose();
+      }
       if (event.type === "update" && event.call.id === current.call.id && event.call.state === "active") stopKeys.refresh();
     });
     async function publishMedia() {
@@ -247,7 +251,7 @@ export default function CallRoom(props: CallRoomProps) {
         const name = (e as { name?: string })?.name;
         if (!disposed) setMicError(name === "NotAllowedError" ? "Microphone blocked — allow it for this site in your browser" : "Couldn't turn on the microphone");
       }
-      if (wantCam.current) {
+      if (!disposed && wantCam.current) {
         // camera refused / busy: the call goes on as voice
         await r.localParticipant.setCameraEnabled(true).catch(() => { wantCam.current = false; });
       }
@@ -255,8 +259,12 @@ export default function CallRoom(props: CallRoomProps) {
       bump();
     }
 
-    return () => {
+    // End locally on the socket event or button press, before React unmounts
+    // the screen and before the server closes the publisher's data channels.
+    function dispose() {
+      if (disposed) return;
       disposed = true;
+      if (closeRoom.current === dispose) closeRoom.current = undefined;
       current.microphone?.cancel();
       preparedTrack?.stop();
       clearTimeout(reactionTimer);
@@ -270,7 +278,9 @@ export default function CallRoom(props: CallRoomProps) {
       } else {
         void r.disconnect();
       }
-    };
+    }
+    closeRoom.current = dispose;
+    return dispose;
   }
 
   // leaving the screen for good (hang up, call ended): never treat the closing room as a drop
@@ -327,8 +337,8 @@ export default function CallRoom(props: CallRoomProps) {
     const next = cams[(i + 1) % cams.length];
     room.switchActiveDevice("videoinput", next.deviceId).catch(() => {});
   };
-  const hangUp = () => { gone.current = true; latest.current.onHangUp(); };
-  const endForAll = () => { gone.current = true; latest.current.onEndForAll(); };
+  const hangUp = () => { gone.current = true; closeRoom.current?.(); latest.current.onHangUp(); };
+  const endForAll = () => { gone.current = true; closeRoom.current?.(); latest.current.onEndForAll(); };
 
   const started = call.answeredAt ?? firstJoin;
   const status = conn === ConnectionState.Reconnecting || conn === ConnectionState.SignalReconnecting ? "Reconnecting…"

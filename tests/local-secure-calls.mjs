@@ -1,4 +1,4 @@
-// Local demo accounts only. Run with --meeting for the video and moderation path.
+// Local demo accounts only. Use --video for direct video or --meeting for moderation.
 if (process.env.LOCAL_WEB_ORIGIN !== "http://127.0.0.1:3000") throw Error("Local development only");
 import {createRequire} from "node:module";
 import assert from 'node:assert/strict';
@@ -9,6 +9,12 @@ const pages=[];let failure=false;
 try{
 const login=async(email,route)=>{const p=await browser.newPage({baseURL:'http://127.0.0.1:3000',viewport:{width:1060,height:790}});pages.push(p);p.setDefaultTimeout(85000);
 p.on('response',r=>{if(r.status()>=400 && /calls|worker|e2e/.test(r.url())) console.log(r.status(),'API response')});p.on('pageerror',e=>{console.log('page error',e.name,e.message.slice(0,140));failure=true});p.on('console',m=>{if(/cannot send signal request before connected|Received leave request while trying/.test(m.text())){console.log("early leave");failure=true}});
+p.on("console", m => {
+  if (/DataChannel error on|publisher data channel .*closed unexpectedly/i.test(m.text())) {
+    console.log("LiveKit data channel error", m.text().slice(0, 120));
+    failure = true;
+  }
+});
 assert.ok((await p.request.post('/api/auth/login',{data:{email,password:'demo123'}})).ok());
 await p.goto(route,{waitUntil:"domcontentloaded",timeout:90000});await button(p,'Filter chats').waitFor();
 const me=await p.evaluate(async()=> (await (await fetch('/api/state?v=0')).json()).state.me);assert.equal(me.email,email);return [p,me.id]};
@@ -71,19 +77,30 @@ if (await callback.count()) {
   await prompt.waitFor({state:'hidden'});
   console.log('call history cancellation OK');
 }
-await button(admin,'Voice call').click();
+const video = process.argv.includes("--video");
+await button(admin,video ? 'Video call' : 'Voice call').click();
 await prompt.waitFor();
 assert.equal(starts,0);
 await button(prompt,'Call').click();
 await button(customer,"Accept").waitFor({timeout:24000});
 assert.equal(starts,1);
+if (video) {
+  await button(customer,"Preview").click();
+  await customer.waitForFunction(()=>document.querySelector("video")?.videoWidth>0,null,{timeout:12000});
+  const preview = await customer.evaluateHandle(()=>document.querySelector("video").srcObject.getVideoTracks()[0]);
+  await button(customer,"Turn off your video").click();
+  await customer.waitForFunction(track=>track.readyState==="ended",preview,{timeout:5000});
+  await button(customer,"Turn on your video").click();
+}
 const start=Date.now();
 await button(customer,"Accept").click({timeout:24000});console.log("accepted");
 await Promise.all(pages.map(async p=>{
 await p.waitForFunction(()=>[...document.querySelectorAll("audio")].some(a=>a.srcObject&&a.currentTime>0&&!a.paused&&!a.muted&&a.srcObject.getAudioTracks().some(t=>t.readyState==='live')),{},{timeout:48000});
 console.log("remote audio playing",pages.indexOf(p),Date.now()-start,"ms after Accept");
 }));
-for(const p of pages){for(const name of ["Speaker","Start video","Mute","More","Share","End"])await button(p,name).waitFor();
+for(const p of pages){
+if(video) await p.waitForFunction(()=>[...document.querySelectorAll("video")].filter(v=>v.srcObject&&v.videoWidth>0&&v.currentTime>0).length>=2,null,{timeout:40000});
+for(const name of ["Speaker",video?"Stop video":"Start video","Mute","More","Share","End"])await button(p,name).waitFor();
 const energy=await p.evaluate(async()=>{const a=Array.from(document.querySelectorAll("audio")).find(a=>a.srcObject);const ctx=new AudioContext();await ctx.resume();const n=ctx.createAnalyser();ctx.createMediaStreamSource(a.srcObject).connect(n);const data=new Float32Array(n.fftSize);let peak=0;for(let i=0;i<20;i++){n.getFloatTimeDomainData(data);peak=Math.max(peak,...data);await new Promise(r=>setTimeout(r,100))}await ctx.close();return peak});console.log('received audio peak',energy);assert.ok(energy>0.0001);}
 for (const p of pages) {
 await button(p,'Participants and add people').click();
@@ -109,7 +126,9 @@ await button(p,"Close options").click();
 }
 await admin.getByRole("button",{name:"More",exact:true}).last().click();await button(admin,"React 👍").click();await customer.locator('[role="status"]').filter({hasText:"👍"}).first().waitFor({timeout:12000});console.log("reaction OK");await button(admin,"Mute").click();await button(admin,"Unmute").click();await button(admin,"Mute").waitFor();
 await admin.getByRole("button",{name:"More",exact:true}).last().click();await button(admin,"Close options").click();console.log("mute and more passed");
-await button(admin,'End').click();await admin.waitForTimeout(1300);assert.equal(failure,false);console.log("call ended without early leave");
+await button(admin,'End').click();
+await Promise.all(pages.map(p=>button(p,"End").waitFor({state:"hidden",timeout:12000})));
+await admin.waitForTimeout(1300);assert.equal(failure,false);console.log("both sides ended without early leave or data channel errors");
 
 }
 } finally {

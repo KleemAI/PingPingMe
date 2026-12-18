@@ -693,7 +693,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Ends a call (same transaction): ringing rows become missed, everyone in it leaves, the call log goes into the chat.
-   * After the commit the room is closed and the people in it hear "call:ended"; whoever missed it gets a push.
+   * After the commit notify the clients before closing the room so they can disconnect cleanly.
    */
   private async finish(tx: Tx, call: CallEntity, reason: CallEndReason) {
     const now = Date.now();
@@ -713,13 +713,20 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     if (call.kind !== "meeting") await this.writeLog(tx, call, parts);
     await tx.em.delete(CallMeetingEntity, {callId:call.id});
     await tx.em.save(call);
+    this.tell(tx, call.id, "call:ended", parts.filter((p) => p.rung).map((p) => p.userId));
     tx.afterCommit(async () => {
       this.packets.delete(call.id);
       this.unschedule(call.id);
       for (const k of this.absent.keys()) if (k.startsWith(`${call.id}:`)) this.absent.delete(k);
-      void this.rooms.remove(call.id);
+      // The socket event is queued, not acknowledged. Give connected peers a
+      // short window to close SCTP themselves, without blocking the end request.
+      // Expulsions still use the immediate kick path.
+      if (reason === "completed" && call.answeredAt) {
+        setTimeout(() => void this.rooms.remove(call.id), 300).unref();
+      } else {
+        void this.rooms.remove(call.id);
+      }
     });
-    this.tell(tx, call.id, "call:ended", parts.filter((p) => p.rung).map((p) => p.userId));
     this.missedPush(tx, call, missed.filter((id) => id !== call.createdBy));
   }
 

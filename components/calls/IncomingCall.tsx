@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Phone, PhoneOff, Video } from "lucide-react";
+import { useEffect, useState, useRef } from "react";
+import { Phone, PhoneOff, Video, VideoOff } from "lucide-react";
 import { Avatar } from "@/components/ui";
 import { INSECURE_TEXT, mediaSupported } from "@/lib/client/calls/format";
 import { useCalls } from "./CallProvider";
@@ -18,6 +18,7 @@ const RING_URL = "/sounds/new-order.wav";
 export function IncomingCall() {
   const { incoming, accept: acceptCall, decline } = useCalls();
   const [answering, setAnswering] = useState(false);
+  const [cameraOffFor, setCameraOffFor] = useState<string | null>(null);
   async function accept(voiceOnly = false) {
     if (answering) return;
     setAnswering(true);
@@ -64,8 +65,33 @@ export function IncomingCall() {
     return () => clearTimeout(t);
   }, [id, decline, ringStart, ringDuration]);
 
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [failedId, setFailedId] = useState<string | null>(null);
+  const previewEl = useRef<HTMLVideoElement>(null);
+  const preview = !!id && previewId === id && !answering && cameraOffFor !== id && incoming?.media === "video";
+  useEffect(() => {
+    if (!preview || !id) return;
+    let closed = false;
+    let stream: MediaStream | undefined;
+    const stop = () => {
+      closed = true;
+      stream?.getTracks().forEach(track => track.stop());
+    };
+    const hide = () => { if (document.hidden) { stop(); setPreviewId(null); } };
+    document.addEventListener("visibilitychange", hide);
+    void navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user" } }).then(result => {
+      stream = result;
+      if (closed || !previewEl.current) { stop(); return; }
+      previewEl.current.srcObject = result;
+    }).catch(() => {
+      if (!closed) { setFailedId(id); setCameraOffFor(id); setPreviewId(null); }
+    });
+    return () => { stop(); document.removeEventListener("visibilitychange", hide); };
+  }, [id, preview]);
+
   if (!incoming) return null;
   const video = incoming.media === "video";
+  const cameraOff = video && cameraOffFor === incoming.id;
   const group = incoming.kind === "group";
   const who = incoming.createdBy.name;
   const name = group ? incoming.groupName ?? "Group call" : who;
@@ -77,10 +103,43 @@ export function IncomingCall() {
     </div>
   );
 
+  if (video) return (
+    <div role="alertdialog" aria-label="Incoming video call" className="fixed inset-0 z-[210] overflow-auto bg-[#10232d] text-center text-white"
+      style={{ backgroundImage: "linear-gradient(155deg,#133c43,#142634 48%,#081219)" }}>
+      {preview && <video ref={previewEl} autoPlay muted playsInline className="absolute inset-0 size-full -scale-x-100 object-cover" />}
+      <div className="relative flex min-h-full flex-col items-center justify-between gap-8 px-5 py-10"
+        style={{ backgroundImage: preview ? "linear-gradient(#000b,transparent 42%,#000d)" : undefined }}>
+        <div className="max-w-full">
+          <h2 className="truncate text-3xl font-semibold">{name}</h2>
+          <p className="mt-3 flex items-center justify-center gap-2 text-lg"><Video size={21} /> Incoming video call</p>
+          {group && <p className="mt-2">{who} is calling</p>}
+        </div>
+        {!preview && <div className="flex flex-col items-center gap-6">
+          <div className="rounded-full bg-white/10 p-3 ring-1 ring-white/15 motion-safe:animate-pulse"><Avatar name={name} size={144} group={group} /></div>
+          {canMedia && !cameraOff && <button disabled={answering} className="flex min-h-12 items-center gap-2 rounded-full px-5 hover:bg-white/10" onClick={() => setPreviewId(incoming.id)}><Video size={20}/>Preview</button>}
+        </div>}
+        <div className="w-full max-w-sm">
+          {canMedia ? <>
+            <p aria-live="polite" className="text-sm">{cameraOff ? (failedId === incoming.id ? "Camera unavailable. You’ll answer with video off." : "You’ll answer with your camera off") : preview ? "Only you can see this preview" : "Video starts when you answer"}</p>
+            <button disabled={answering} onClick={() => { setPreviewId(null); setFailedId(null); setCameraOffFor(cameraOff ? null : incoming.id); }}
+              className={"mx-auto mt-3 flex min-h-12 items-center gap-2 rounded-full border border-white/20 px-5 py-3 font-semibold hover:brightness-110 " + (cameraOff ? "bg-white text-slate-900" : "bg-[#24343d]")}>
+              {cameraOff ? <Video size={21}/> : <VideoOff size={21}/>}
+              {cameraOff ? "Turn on your video" : "Turn off your video"}
+            </button>
+          </> : <p>{INSECURE_TEXT}. Answer on your phone instead.</p>}
+          <div className="mt-7 flex justify-around">
+            {round("bg-[#e93648]", <PhoneOff size={28}/>, "Decline", () => { setPreviewId(null); decline(); })}
+            {canMedia && round("bg-[#0cab65]", cameraOff ? <VideoOff size={28}/> : <Video size={28}/>, "Accept", () => { setPreviewId(null); void accept(cameraOff); })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]" role="alertdialog" aria-label={video ? "Incoming video call" : "Incoming voice call"}>
-      <div className="animate-pop w-full max-w-sm rounded-3xl border border-[var(--border)] bg-[var(--panel-solid)] p-6 text-center shadow-2xl" style={{ backgroundImage: "var(--sheen)" }}>
-        <p className="text-[13px] font-semibold tracking-wide text-[var(--muted)]">{video ? "Incoming video call" : "Incoming voice call"}</p>
+    <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]" role="alertdialog" aria-label="Incoming voice call">
+      <div className="animate-pop max-h-full w-full max-w-sm overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--panel-solid)] p-6 text-center shadow-2xl" style={{ backgroundImage: "var(--sheen)" }}>
+        <p className="text-[13px] font-semibold tracking-wide text-[var(--muted)]">Incoming voice call</p>
         <div className="relative mx-auto my-5 flex h-[104px] w-[104px] items-center justify-center">
           <span className="absolute inset-0 animate-ping rounded-full bg-[var(--accent)]/25" />
           <span className="relative"><Avatar name={name} size={96} group={group} /></span>
@@ -92,13 +151,8 @@ export function IncomingCall() {
           <>
             <div className="mt-6 flex justify-around">
               {round("bg-[#e5484d]", <PhoneOff size={28} />, "Decline", decline)}
-              {round("bg-[#16a34a]", video ? <Video size={28} /> : <Phone size={28} />, "Accept", () => accept())}
+              {round("bg-[#16a34a]", <Phone size={28} />, "Accept", () => accept())}
             </div>
-            {video && (
-              <button onClick={() => accept(true)} className="mx-auto mt-4 flex items-center gap-1.5 rounded-full px-4 py-2 text-[14px] font-medium hover:bg-[var(--hover)]">
-                <Phone size={16} /> Accept as voice
-              </button>
-            )}
           </>
         ) : (
           <div className="mt-5 space-y-4">

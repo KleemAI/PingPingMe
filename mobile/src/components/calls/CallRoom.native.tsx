@@ -92,7 +92,7 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
   // call audio mode (echo cancelling, earpiece / speaker routing) for as long as this screen is up
   useEffect(() => {
     let live = true;
-    startCallAudio(current.media === "video").catch(() => { if (live) Alert.alert("Audio unavailable","Check your audio device and rejoin the call."); }).finally(() => { if (live) setAudioReady(true); });
+    startCallAudio(current.call.media === "video").catch(() => { if (live) Alert.alert("Audio unavailable","Check your audio device and rejoin the call."); }).finally(() => { if (live) setAudioReady(true); });
     return () => {
       live = false;
       gone.current = true;
@@ -184,7 +184,7 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
     <LiveKitRoom key={current.join.token} serverUrl={current.join.url} connectOptions={usbConnectOptions(current.join.url, __DEV__)} token={current.join.token} connect
       audio={MIC} video={current.media === "video"} room={secured.room}
       onDisconnected={(reason?: DisconnectReason) => { dropped(current.join.token, reason); }}>
-      <InCall code={secured.code} call={current.call} media={current.media} meId={meId} canEndForAll={canEndForAll} onHangUp={() => { gone.current = true; onHangUp(); }}
+      <InCall code={secured.code} call={current.call} media={current.call.media} meId={meId} canEndForAll={canEndForAll} onHangUp={() => { gone.current = true; onHangUp(); }}
         onEndForAll={() => { gone.current = true; onEndForAll(); }} />
     </LiveKitRoom>
   );
