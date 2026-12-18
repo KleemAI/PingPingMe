@@ -5,10 +5,17 @@ import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const browser=await chromium.launch({executablePath:process.env.UI_CHROME,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
 const button=(p,name)=>p.getByRole("button",{name,exact:true}).first();
+const reveal = async p => {
+  const show=button(p,"Show call controls");
+  if(await show.isVisible()) await show.click({timeout:3000});
+};
 const pages=[];let failure=false;
 try{
 const login=async(email,route)=>{const p=await browser.newPage({baseURL:'http://127.0.0.1:3000',viewport:{width:1060,height:790}});pages.push(p);p.setDefaultTimeout(85000);
 p.on('response',r=>{if(r.status()>=400 && /calls|worker|e2e/.test(r.url())) console.log(r.status(),'API response')});p.on('pageerror',e=>{console.log('page error',e.name,e.message.slice(0,140));failure=true});p.on('console',m=>{if(/cannot send signal request before connected|Received leave request while trying/.test(m.text())){console.log("early leave");failure=true}});
+p.on("response", r => {
+  if (r.status() === 403) console.log("Forbidden", r.request().method(), new URL(r.url()).pathname.replace(/call_[a-f0-9]+/g,"call_id"));
+});
 p.on("console", m => {
   if (/DataChannel error on|publisher data channel .*closed unexpectedly/i.test(m.text())) {
     console.log("LiveKit data channel error", m.text().slice(0, 120));
@@ -40,11 +47,12 @@ for(const p of pages){
  await p.waitForFunction(()=>[...document.querySelectorAll("video")].filter(v=>v.srcObject&&v.videoWidth>0&&v.currentTime>0).length>=2,null,{timeout:40000});
  console.log("two moving video tiles");
 }
+await reveal(admin);
 await button(admin,"Minimize call").click();await admin.waitForFunction(()=>[...document.querySelectorAll('video')].some(v=>v.videoWidth>0&&v.currentTime>0));
 await admin.getByText("Return to call",{exact:false}).click();
 await button(admin,"Participants and add people").click();
 await button(admin,"Mute for me").click();await button(admin,"Listen").click();
-await button(admin,"Mute mic").click();await button(customer,"Unmute").waitFor({timeout:14000});
+await button(admin,"Mute mic").click();await reveal(customer);await button(customer,"Unmute").waitFor({timeout:14000});
 console.log("floating video, local mute, host mute OK");
 await button(customer,"Unmute").click();
 admin.once("dialog",d=>d.accept());await button(admin,"Remove").click();
@@ -100,12 +108,28 @@ console.log("remote audio playing",pages.indexOf(p),Date.now()-start,"ms after A
 }));
 for(const p of pages){
 if(video) await p.waitForFunction(()=>[...document.querySelectorAll("video")].filter(v=>v.srcObject&&v.videoWidth>0&&v.currentTime>0).length>=2,null,{timeout:40000});
+if(video) {
+  await button(p,"Show call controls").waitFor({timeout:10000});
+  assert.equal(await button(p,"End").count(),0);
+  await reveal(p);
+  await button(p,"Mute").waitFor({timeout:3000});
+  await button(p,"Hide call controls").click();
+  await reveal(p);
+  console.log("auto-hide and tap toggle OK");
+}
 for(const name of ["Speaker",video?"Stop video":"Start video","Mute","More","Share","End"])await button(p,name).waitFor();
 const energy=await p.evaluate(async()=>{const a=Array.from(document.querySelectorAll("audio")).find(a=>a.srcObject);const ctx=new AudioContext();await ctx.resume();const n=ctx.createAnalyser();ctx.createMediaStreamSource(a.srcObject).connect(n);const data=new Float32Array(n.fftSize);let peak=0;for(let i=0;i<20;i++){n.getFloatTimeDomainData(data);peak=Math.max(peak,...data);await new Promise(r=>setTimeout(r,100))}await ctx.close();return peak});console.log('received audio peak',energy);assert.ok(energy>0.0001);}
 for (const p of pages) {
+await reveal(p);
 await button(p,'Participants and add people').click();
 const search=p.getByLabel("Search people");
 await search.waitFor({timeout:12000});
+if(video && p===admin) {
+  await p.waitForTimeout(4200);
+  assert.ok(await button(p,"Close options").isVisible());
+  assert.ok(await button(p,"End").isVisible());
+  console.log("menu stays visible OK");
+}
 const options=p.locator('button[aria-pressed][aria-label^="Select "]');
 await options.nth(1).waitFor({timeout:12000});
 // Select two rows without sending any invitations.
@@ -124,6 +148,7 @@ assert.equal(await button(p,"Add to call (1)").count(),0);
 console.log("participant search OK");
 await button(p,"Close options").click();
 }
+await reveal(admin);
 await admin.getByRole("button",{name:"More",exact:true}).last().click();await button(admin,"React 👍").click();await customer.locator('[role="status"]').filter({hasText:"👍"}).first().waitFor({timeout:12000});console.log("reaction OK");await button(admin,"Mute").click();await button(admin,"Unmute").click();await button(admin,"Mute").waitFor();
 await admin.getByRole("button",{name:"More",exact:true}).last().click();await button(admin,"Close options").click();console.log("mute and more passed");
 await button(admin,'End').click();
@@ -133,6 +158,7 @@ await admin.waitForTimeout(1300);assert.equal(failure,false);console.log("both s
 }
 } finally {
   for(const p of pages) {
+    await reveal(p).catch(()=>{});
     for(const name of ["Leave","End"]) if(await button(p,name).isVisible().catch(()=>false)) await button(p,name).click({timeout:3000}).catch(()=>{});
   }
   await browser.close();

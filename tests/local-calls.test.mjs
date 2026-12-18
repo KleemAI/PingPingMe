@@ -1,5 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createVideoControls } from "../mobile/src/shared/videoControls.ts";
+
+test("video buttons hide after four idle seconds, toggle on tap and stay visible during menus", t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const controls = createVideoControls();
+  const stop = controls.run(true);
+  t.mock.timers.tick(3999);
+  assert.equal(controls.snapshot(), true);
+  t.mock.timers.tick(1);
+  assert.equal(controls.snapshot(), false);
+  controls.toggle();
+  assert.equal(controls.snapshot(), true);
+  controls.toggle();
+  assert.equal(controls.snapshot(), false);
+  controls.toggle();
+  t.mock.timers.tick(3500);
+  controls.reset();
+  t.mock.timers.tick(3500);
+  assert.equal(controls.snapshot(), true);
+  stop();
+  controls.run(false);
+  controls.toggle();
+  t.mock.timers.tick(10000);
+  assert.equal(controls.snapshot(), true);
+});
 import { availableOutputs, defaultOutput } from "../mobile/src/shared/callOutputs.ts";
 
 test("video starts on speaker, voice keeps headset and earpiece priority", () => {

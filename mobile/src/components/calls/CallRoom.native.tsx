@@ -1,4 +1,5 @@
 import { useCallOutput } from "./CallOutput.native";
+import { createVideoControls } from "@/shared/videoControls";
 import { outputOptions } from "@/shared/callOutputs";
 import { callsApi } from "@/lib/calls/api";
 import { Meetings } from "./Meetings";
@@ -11,8 +12,8 @@ import { useCalls } from "./CallProvider";
 import { callAudioPublishing, usbConnectOptions } from "@/shared/localCalls";
 import { startCallTone } from "@/lib/callTone";
 import { shouldRingBack } from "@/shared/callTones";
-import { memo, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, Text, useWindowDimensions, View } from "react-native";
+import { memo, useLayoutEffect, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, Text, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { TrackReferenceOrPlaceholder } from "@livekit/react-native";
@@ -370,7 +371,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
     void action.catch(()=>Alert.alert("Call control unavailable","Check permissions and the connection, then try again."));
   };
   const control = (icon: React.ComponentProps<typeof Ionicons>["name"], label:string, press:()=>void, active=false, end=false, menu=false) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={menu ? "Choose where to hear the call" : undefined} onPress={press}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={menu ? "Choose where to hear the call" : undefined} onPress={() => { controls.reset(); press(); }}
       style={({pressed})=>({width:singleRow?"16.66%":"33.33%",alignItems:"center",gap:4,opacity:pressed?0.65:1})}>
       <View style={{width:size,height:size,borderRadius:size/2,justifyContent:"center",alignItems:"center",backgroundColor:end?"#ed2349":active?"#cde7ff":"#26353f"}}>
         <Ionicons name={icon} size={short?21:25} color={active?"#101719":"#fff"} style={end?{transform:[{rotate:"135deg"}]}:undefined}/>
@@ -421,6 +422,20 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
     const check = setInterval(()=>{if(!CallNotify?.isFloatingVideo?.()) setFloating(false)},400);
     return ()=>clearInterval(check);
   },[floating]);
+  const [controls] = useState(createVideoControls);
+  const visible = useSyncExternalStore(controls.subscribe, controls.snapshot, controls.snapshot);
+  const [reader, setReader] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void AccessibilityInfo.isScreenReaderEnabled().then(value => { if (live) setReader(value); });
+    const listener = AccessibilityInfo.addEventListener("screenReaderChanged", setReader);
+    return () => { live = false; listener.remove(); };
+  }, []);
+  const videoStage = cameraLive && !shared;
+  const autoHide = videoStage && connected && !alone && !ringing && !reader && !floating && !minimized &&
+    !more && !peopleOpen && !shareOpen && !output.picker;
+  useEffect(() => controls.run(autoHide), [controls, autoHide]);
+  const showControls = !autoHide || visible;
   if (floating) {
     const preview = shared ?? remoteCams.find(live) ?? localCam;
     return <View style={{flex:1,backgroundColor:BG,justifyContent:"center"}}>
@@ -438,17 +453,18 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
     <View style={{flex:1,backgroundColor:"#0c141e"}}>
       {!!reaction && <Text style={{position:"absolute",top:insets.top+90,zIndex:9,alignSelf:"center",color:"white",backgroundColor:"#000b",padding:12,borderRadius:20,fontSize:18}}>{reaction}</Text>}
       {!anyVideo && <CallPattern/>}
-      <View style={{flex:1,marginTop:anyVideo?0:insets.top+70}}>{body}</View>
+      <Pressable accessible={false} onPress={autoHide ? controls.toggle : undefined} style={{flex:1,marginTop:anyVideo?0:insets.top+70}}>{body}</Pressable>
+      {showControls && <>
       <View style={{position:"absolute",top:insets.top+12,left:14,right:14,flexDirection:"row",alignItems:"center",gap:8}}>
         {headerButton("contract-outline","Minimize call",()=>setMinimized(true))}
         <View style={{flex:1,alignItems:"center"}}>
           <Text numberOfLines={1} style={{fontSize:20,fontWeight:"600",color:"#fff",textShadowColor:"#000",textShadowRadius:5}}>{title}</Text>
           <Text style={{fontSize:14,color:"#c9d4df",marginTop:3,textShadowColor:"#000",textShadowRadius:5}}>🔒 {status}{sharing?(mixing?" · Screen + audio":" · Sharing screen"):""}</Text>
         </View>
-        {isCameraEnabled && headerButton("camera-reverse-outline", "Switch camera", () => void flip())}
+        {isCameraEnabled && headerButton("camera-reverse-outline", "Switch camera", () => { controls.reset(); void flip(); })}
         {headerButton("person-add-outline","Participants and add people",()=>setPeopleOpen(true))}
       </View>
-      <View style={{marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:28,borderColor:"#2b3a45",borderWidth:1,backgroundColor:"#142029",paddingVertical:short?8:14,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
+      <View style={{...(videoStage ? {position:"absolute" as const,left:0,right:0,bottom:0}:{}),marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:28,borderColor:"#2b3a45",borderWidth:1,backgroundColor:"#142029",paddingVertical:short?8:14,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
         {control(audioDevice?.icon ?? "volume-high", audioDevice?.shortLabel ?? "Speaker",
           ()=>void output.press(videoAudio), output.selected === "speaker", false, videoAudio)}
         {control(isCameraEnabled ? "videocam" : "videocam-off", isCameraEnabled ? "Stop video" : "Start video", () => perform(localParticipant.setCameraEnabled(!isCameraEnabled)), !isCameraEnabled)}
@@ -457,6 +473,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
         {control(sharing?"stop-circle":"share-outline",sharing?"Stop share":"Share",share,sharing)}
         {control("call",group?"Leave":"End",onHangUp,false,true)}
       </View>
+      </>}
       {output.picker}
       <Modal visible={shareOpen} transparent animationType="fade" onRequestClose={()=>setShareOpen(false)}>
         <Pressable accessibilityLabel="Cancel screen sharing" style={{flex:1,backgroundColor:"#0009"}} onPress={()=>setShareOpen(false)}/>

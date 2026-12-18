@@ -13,8 +13,9 @@ import { Meetings } from "./Meetings";
 import { callsApi } from "@/lib/client/calls/api";
 import { InvitePeople } from "./InvitePeople";
 import { callAudioPublishing, webConnectOptions, webSignal } from "../../mobile/src/shared/localCalls";
+import { createVideoControls } from "../../mobile/src/shared/videoControls";
 import { shouldRingBack } from "../../mobile/src/shared/callTones";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, UserPlus, X, Ellipsis, ScreenShare, SwitchCamera, Video, VideoOff, Volume2,
 } from "lucide-react";
@@ -355,6 +356,16 @@ export default function CallRoom(props: CallRoomProps) {
   const shared = remotes.find(p=>p.getTrackPublication(Track.Source.ScreenShare)?.track);
   const anyVideo = !hidden && (!!shared || remoteCams.length > 0 || (!!local && camLive(local)));
 
+  const [participants,setParticipants]=useState(false);
+  const [more,setMore]=useState(false);
+  const [sharePrompt, setSharePrompt] = useState(false);
+  const [controls] = useState(createVideoControls);
+  const visible = useSyncExternalStore(controls.subscribe, controls.snapshot, controls.snapshot);
+  const autoHide = anyVideo && !shared && connected && !alone && !ringing && !!verification &&
+    !participants && !more && !settings && !sharePrompt && !micError && canPlay;
+  useEffect(() => controls.run(autoHide), [controls, autoHide]);
+  const showControls = !autoHide || visible;
+
   let body: React.ReactNode;
   if (shared && !hidden) { body=<Tile p={shared} name={nameOf(shared)} screen className="absolute inset-x-0 top-20 bottom-[255px]" fit="contain"/>; } else if (anyVideo && remotes.length <= 1) {
     // 1:1 video: the other person big, me small in the corner
@@ -382,7 +393,7 @@ export default function CallRoom(props: CallRoomProps) {
           {shown.map((x) => <Tile key={x.identity} p={x} name={nameOf(x)} className="rounded-[16px]" />)}
         </div>
         {pages > 1 && (
-          <div className="mt-2 flex items-center justify-center gap-4 text-[13px]">
+          <div className="relative z-20 mt-2 flex items-center justify-center gap-4 text-[13px]">
             <button onClick={() => setPage(Math.max(0, p - 1))} disabled={p === 0} aria-label="Previous page" className="rounded-full p-1.5 hover:bg-white/10 disabled:opacity-30"><ChevronLeft size={20} /></button>
             <span>{p + 1} / {pages}</span>
             <button onClick={() => setPage(Math.min(pages - 1, p + 1))} disabled={p >= pages - 1} aria-label="Next page" className="rounded-full p-1.5 hover:bg-white/10 disabled:opacity-30"><ChevronRight size={20} /></button>
@@ -413,8 +424,6 @@ export default function CallRoom(props: CallRoomProps) {
     );
   }
 
-  const [participants,setParticipants]=useState(false);
-  const [more,setMore]=useState(false);
   const sharing=!!local?.isScreenShareEnabled;
   const toggleShare=async()=>{
     try {
@@ -432,8 +441,8 @@ export default function CallRoom(props: CallRoomProps) {
     </button>
   );
   return (
-    <div ref={stage} className="relative h-full w-full overflow-hidden bg-[#0c141e] text-white select-none">
-      <dialog ref={shareDialog} aria-labelledby="screen-share-title" className="m-auto w-[min(92vw,400px)] rounded-3xl border border-white/10 bg-[#142029] p-6 text-center text-white shadow-2xl backdrop:bg-black/65">
+    <div ref={stage} onClickCapture={e => { if ((e.target as Element).closest("button:not([data-video-toggle])")) controls.reset(); }} onKeyDownCapture={e => { if (e.key === "Tab") controls.reset(); }} className="relative h-full w-full overflow-hidden bg-[#0c141e] text-white select-none">
+      <dialog ref={shareDialog} onClose={() => setSharePrompt(false)} aria-labelledby="screen-share-title" className="m-auto w-[min(92vw,400px)] rounded-3xl border border-white/10 bg-[#142029] p-6 text-center text-white shadow-2xl backdrop:bg-black/65">
         <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#203d58] text-[#9ed3ff]"><ScreenShare size={28}/></div>
         <h2 id="screen-share-title" className="mt-4 text-xl font-semibold">Share your screen?</h2>
         <p className="mt-2 text-sm leading-5 text-slate-300">Choose a tab, window or screen next. Everyone on this call can see anything visible in the area you share.</p>
@@ -449,8 +458,11 @@ export default function CallRoom(props: CallRoomProps) {
       <div ref={audioHost} className="hidden" aria-hidden />
       {!anyVideo && <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.065]" style={{backgroundImage:"url(/call-pattern.svg)"}}/>}
       {body}
+      {autoHide && <button type="button" data-video-toggle aria-label={visible ? "Hide call controls" : "Show call controls"}
+        onClick={controls.toggle} className="absolute inset-0 z-[11] cursor-pointer focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white" />}
       {hidden && (shared || remoteCams[0]) && <Tile p={shared || remoteCams[0]} screen={!!shared} name={nameOf(shared || remoteCams[0])} className="absolute inset-0 z-40 bg-black" fit="contain"/>}
       {reaction && <div role="status" className="absolute top-24 inset-x-0 z-30 mx-auto w-fit rounded-full bg-black/80 px-5 py-3">{reaction}</div>}
+      {showControls && <>
       <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/50 to-transparent pt-5 pb-6 text-center ${canSwitchCamera ? "pl-16 pr-28 sm:pl-28" : "px-16"}`}>
         <div className="truncate text-xl font-semibold">{title}</div>
         <div className="mt-1 text-sm text-white/75">{verification ? "🔒 " + status : "Connecting…"}{group&&!alone?" · "+(remotes.length+1)+" in call":""}{sharing?" · Sharing screen":""}</div>
@@ -491,10 +503,11 @@ export default function CallRoom(props: CallRoomProps) {
         {control(camOn ? <Video size={24}/> : <VideoOff size={24}/>, camOn ? "Stop video" : "Start video", toggleCam, !camOn)}
         {control(micOn?<Mic size={24}/>:<MicOff size={24}/>,micOn?"Mute":"Unmute",toggleMic,!micOn)}
         {control(<Ellipsis size={24}/>,"More",()=>{setMore(!more);setSettings(false);setParticipants(false)},more)}
-        {control(<ScreenShare size={24}/>,sharing?"Stop share":"Share",()=>{if(sharing) void toggleShare(); else {setShareSound(false); shareDialog.current?.showModal()}},sharing)}
+        {control(<ScreenShare size={24}/>,sharing?"Stop share":"Share",()=>{if(sharing) void toggleShare(); else {setShareSound(false); setSharePrompt(true); shareDialog.current?.showModal()}},sharing)}
         {control(<PhoneOff size={24}/>,group?"Leave":"End",hangUp,false,true)}
         {settings&&room&&<div className="absolute bottom-full left-1/2"><DevicePicker room={room} onClose={()=>setSettings(false)}/></div>}
       </div>
+      </>}
     </div>
   );
 }
