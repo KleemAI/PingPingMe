@@ -332,6 +332,31 @@ export class PeopleService {
    */
   async remove(tx: Tx, p: Payload) {
     if (!canUsePersonalChats(tx.user)) throw forbidden("Personal chats are unavailable for your account");
+    if (p.callLogIds !== undefined) {
+      if (p.forEveryone !== false || !Array.isArray(p.callLogIds) || !p.callLogIds.length || p.callLogIds.length > 10) {
+        throw badRequest("Select up to 10 calls to delete for yourself");
+      }
+      const ids = [...new Set(p.callLogIds.map(id => str(id, "messageId", 40)))];
+      // Only hide call rows visible to this account. Reject the whole batch
+      // on a mismatch so the client can roll back the selection as a unit.
+      const hidden: unknown[] = await tx.em.query(`
+        INSERT INTO message_hides (user_id, message_id, hidden_at)
+        SELECT $1, visible.id, NOW() FROM (
+          SELECT m.id FROM personal_messages m JOIN personal_chats c ON c.id = m.chat_id
+          WHERE m.id = ANY($2::varchar[]) AND m.call IS NOT NULL
+            AND (c.user_a = $1 OR c.user_b = $1) AND (NOT m.hidden_for_recipient OR m.author_id = $1)
+          UNION ALL
+          SELECT m.id FROM group_messages m JOIN group_members g ON g.group_id = m.group_id
+          WHERE m.id = ANY($2::varchar[]) AND m.call IS NOT NULL
+            AND g.user_id = $1 AND m.created_at >= g.joined_at
+        ) visible
+        ON CONFLICT (user_id, message_id) DO UPDATE SET hidden_at = EXCLUDED.hidden_at
+        RETURNING message_id`, [tx.user.id, ids]);
+      if (hidden.length !== ids.length) throw notFound("Call entry");
+      await tx.em.delete(StarredMessageEntity, { userId: tx.user.id, messageId: In(ids) });
+      tx.onlyUsers(tx.user.id);
+      return true;
+    }
     const found = await this.findMessage(tx, str(p.messageId, "messageId", 40));
     if (!found) return undefined;
     const { m } = found;

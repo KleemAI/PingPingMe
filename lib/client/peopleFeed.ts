@@ -1,4 +1,5 @@
 import type { PeoplePayload } from "../types";
+import { callHistoryView } from "../../mobile/src/lib/peopleFeed";
 
 type PeopleSnapshot = Omit<PeoplePayload, "starred"> & { starred: Set<string> };
 
@@ -10,6 +11,7 @@ export function createPeopleFeed() {
   let loadedVersion = -1;
   let dirty = false;
   const listeners = new Set<() => void>();
+  const history = callHistoryView(() => snapshot, () => listeners.forEach(listener => listener()));
 
   async function drain() {
     while (dirty) {
@@ -46,7 +48,7 @@ export function createPeopleFeed() {
 
   return {
     load,
-    snapshot: () => snapshot,
+    ...history,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

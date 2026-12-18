@@ -2,7 +2,17 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import palette from "../mobile/src/shared/palette.json" with { type: "json" };
-import { callDirectory, callRows } from "../mobile/src/shared/calls.ts";
+import { callDeletion, callDirectory, callRows } from "../mobile/src/shared/calls.ts";
+
+test("call deletion distinguishes personal, group and mixed selections from messages", () => {
+  const entry = {call:{media:"audio"}};
+  const group = {system:true, call:{media:"video"}};
+  assert.equal(callDeletion([{text:"hello"}]), null);
+  assert.equal(callDeletion([entry]).title, "Delete call entry?");
+  assert.equal(callDeletion([entry,group]).title, "Delete 2 call entries?");
+  assert.equal(callDeletion([group,{text:"hello"}]).title, "Delete 2 items?");
+  assert.match(callDeletion([group]).description, /Calls list/);
+});
 import { arrange, chatTabs, countInboxes, hasUnread, indexPrefs, liveTab, unreadChats } from "../mobile/src/shared/chatList.ts";
 
 test("manual unread marks match filters and folder badges across chat types", () => {

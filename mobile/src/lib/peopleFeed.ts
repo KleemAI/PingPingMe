@@ -8,6 +8,52 @@ export type PeopleSnapshot = {
   starred: Set<string>;
 };
 
+type CallThread = { messages: { id: string }[] };
+
+// Both clients read the same feed for Chats, the open thread and Calls.
+// Keep pending hides separate from server data so rollback preserves new arrivals.
+export function callHistoryView<S extends { chats: CallThread[]; groups: CallThread[] }>(
+  source: () => S | null, notify: () => void,
+) {
+  const pending = new Set<string>();
+  const confirmed = new Set<string>();
+  let last: S | null = null;
+  let visible: S | null = null;
+  function snapshot() {
+    const data = source();
+    if (!data || (!pending.size && !confirmed.size)) return data;
+    if (last === data) return visible;
+    const remaining = new Set<string>();
+    function filter(thread: CallThread) {
+      const messages = thread.messages.filter(({ id }) => {
+        if (confirmed.has(id)) remaining.add(id);
+        return !pending.has(id) && !confirmed.has(id);
+      });
+      return messages.length === thread.messages.length ? thread : { ...thread, messages };
+    }
+    const chats = data.chats.map(filter);
+    const groups = data.groups.map(filter);
+    for (const id of confirmed) if (!remaining.has(id)) confirmed.delete(id);
+    last = data;
+    visible = pending.size || confirmed.size ? { ...data, chats, groups } : data;
+    return visible;
+  }
+  async function hideCalls(ids: string[], save: () => Promise<unknown>) {
+    ids.forEach(id => pending.add(id));
+    last = null;
+    notify();
+    try {
+      await save();
+      ids.forEach(id => confirmed.add(id));
+    } finally {
+      ids.forEach(id => pending.delete(id));
+      last = null;
+      notify();
+    }
+  }
+  return { snapshot, hideCalls };
+}
+
 /** Share one snapshot and one request queue across all chat screens for this session. */
 export function createPeopleFeed(server: string, token: string | null) {
   let snapshot: PeopleSnapshot | null = null;
@@ -18,6 +64,7 @@ export function createPeopleFeed(server: string, token: string | null) {
   let manual = false;
   let revision = -1;
   const listeners = new Set<() => void>();
+  const history = callHistoryView(() => snapshot, () => listeners.forEach(listener => listener()));
 
   async function drain() {
     while (dirty) {
@@ -68,7 +115,7 @@ export function createPeopleFeed(server: string, token: string | null) {
       snapshot = value;
       listeners.forEach(listener => listener());
     },
-    snapshot: () => snapshot,
+    ...history,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

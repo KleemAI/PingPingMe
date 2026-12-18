@@ -48,7 +48,7 @@ export function GroupCallBanner({ groupId }: { groupId: string }) {
 }
 
 /** The compact row a finished call leaves in a chat. Tap = call back (personal) or join (a group call still going on). */
-export function CallLogRow({ log, mine, group, time, onPress }: { log: CallLog; mine: boolean; group: boolean; time: string; onPress?: () => void }) {
+export function CallLogRow({ log, mine, group, time, onPress, onLongPress, selected }: { log: CallLog; mine: boolean; group: boolean; time: string; onPress?: () => void; onLongPress?: () => void; selected?: boolean }) {
   const { c } = useTheme();
   const red = callMissed(log.outcome);
   const color = red ? c.danger : c.text;
@@ -56,11 +56,13 @@ export function CallLogRow({ log, mine, group, time, onPress }: { log: CallLog; 
   const text = callLogText(log, mine, group);
   return (
     <View style={{ alignItems: group ? "center" : mine ? "flex-end" : "flex-start", marginVertical: 4 }}>
-      <Pressable onPress={onPress} disabled={!onPress || !showCallUI} accessibilityRole="button" accessibilityLabel={text}
+      <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} disabled={!onLongPress && (!onPress || !showCallUI)}
+        accessibilityRole="button" accessibilityLabel={text} accessibilityState={{ selected }}
+        accessibilityHint={selected !== undefined ? "Toggle selection" : onLongPress ? "Long press to select for deletion" : undefined}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, maxWidth: "85%", borderRadius: 12, paddingVertical: 8, paddingHorizontal: 12,
           backgroundColor: group ? c.bubbleIn : mine ? c.bubbleOut : c.bubbleIn, opacity: pressed ? 0.75 : 1 })}>
         <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: red ? c.danger + "1f" : c.accentSoft }}>
-          <Ionicons name={icon} size={18} color={red ? c.danger : c.accent} />
+          <Ionicons name={selected ? "checkmark-circle" : icon} size={selected ? 25 : 18} color={selected ? c.accentStrong : red ? c.danger : c.accent} />
         </View>
         <View style={{ flexShrink: 1 }}>
           <T size={14} weight="600" color={color} numberOfLines={1}>{text}</T>

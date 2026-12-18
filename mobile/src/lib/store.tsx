@@ -378,6 +378,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ...current, todoNotes: [note, ...notes.filter((item) => item.id !== note.id)] };
       });
     }
+    if (type === "msg.delete" && Array.isArray(payload.callLogIds)) {
+      // No delivery receipts or app-wide state change for a private call hide.
+      return data.result;
+    }
     if (okText) toast(okText);
     if (type.startsWith("scheduled.")) {
       // nothing on screen waits for the whole app state here: answer now, reload it in the background (the database is

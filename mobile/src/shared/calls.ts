@@ -3,6 +3,18 @@ type Thread = { id: string; messages: { authorId: string; call?: Log; deleted?: 
 type Contact = Thread & { with: { id: string; name: string; photo?: string }; blocked?: boolean };
 type Group = Thread & { name: string; photo?: string; announcement?: boolean; canSend: boolean };
 
+export function callDeletion(items: readonly { call?: unknown }[]) {
+  const count = items.filter(item => item.call).length;
+  if (!count) return null;
+  const mixed = count !== items.length;
+  return {
+    title: mixed ? `Delete ${items.length} items?` : count === 1 ? "Delete call entry?" : `Delete ${count} call entries?`,
+    description: mixed
+      ? "Only you will lose these messages and call entries. The calls will also disappear from your Calls list."
+      : "This removes the selected history from your chat and Calls list only. Other participants keep their copies.",
+  };
+}
+
 export function callConfirmation(media: Log["media"], name: string, group: boolean, photo?: string) {
   const kind = media === "video" ? "video" : "voice";
   return {

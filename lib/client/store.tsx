@@ -174,6 +174,10 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
         if (!opts.silent) toast(data.error ?? "Something went wrong", "error");
         throw new Error(data.error ?? "Something went wrong");
       }
+      if (type === "msg.delete" && Array.isArray(payload.callLogIds)) {
+        // No delivery receipts or app-wide state change for a private call hide.
+        return data.result;
+      }
       if (okText) toast(okText);
       if (type.startsWith("scheduled.")) {
         // nothing on screen waits for the whole app state here: answer now, reload it in the background

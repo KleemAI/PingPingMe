@@ -146,7 +146,7 @@ export function useMessageTools({ starred, pinned, canPin, pin, reload, onReply,
   /** after deleting: the screen drops an edit / reply that points at these */
   onDeleted?: (ids: string[]) => void;
 }): MessageTools {
-  const { act, toast } = useStore();
+  const { act, toast, peopleFeed } = useStore();
   const ok = (m: Message) => !editable || editable(m);
   return {
     starred, pinned: pinned ?? [], canPin, onReply, onForward, meId,
@@ -155,6 +155,16 @@ export function useMessageTools({ starred, pinned, canPin, pin, reload, onReply,
     deleteForMe,
     canDeleteForEveryone: (m) => ok(m) && canDeleteOwn(m, mine(m)),
     onDelete: async (ms, forEveryone) => {
+      if (!forEveryone && ms.length && ms.every(m => m.call)) {
+        const callLogIds = ms.map(m => m.id);
+        try {
+          await peopleFeed.hideCalls(callLogIds, () =>
+            act("msg.delete", { callLogIds, forEveryone: false }, undefined, { quiet: true }));
+          onDeleted?.(callLogIds);
+          toast(ms.length === 1 ? "Call entry deleted" : ms.length + " call entries deleted");
+        } catch { /* The feed restored the entries and act displayed the error. */ }
+        return;
+      }
       let done = 0;
       const gone: string[] = [];
       for (const m of ms) { try { await act("msg.delete", { messageId: m.id, forEveryone }); done++; gone.push(m.id); } catch { /* the error was shown */ } }

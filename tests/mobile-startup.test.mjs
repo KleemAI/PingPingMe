@@ -1,6 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPeopleFeed } from "../mobile/src/lib/peopleFeed.ts";
+import { callHistoryView, createPeopleFeed } from "../mobile/src/lib/peopleFeed.ts";
+
+test("call rows disappear before the request settles and stay hidden through a stale refresh", async () => {
+  const save = Promise.withResolvers();
+  let data = { chats: [{ messages: [{id:"call1"}, {id:"call2"}, {id:"text"}] }], groups: [] };
+  const view = callHistoryView(() => data, () => {});
+  const pending = view.hideCalls(["call1","call2"], () => save.promise);
+  assert.deepEqual(view.snapshot().chats[0].messages, [{id:"text"}]);
+  assert.equal(view.snapshot(), view.snapshot());
+  save.resolve();
+  await pending;
+  data = {...data};
+  assert.deepEqual(view.snapshot().chats[0].messages, [{id:"text"}]);
+  data = {chats:[{messages:[{id:"text"}]}],groups:[]};
+  assert.equal(view.snapshot(), data);
+});
+
+test("a failed group call deletion restores only its own selection and keeps incoming messages", async () => {
+  const save = Promise.withResolvers();
+  let data = { chats: [], groups: [{ messages: [{id:"a"}, {id:"b"}] }] };
+  const view = callHistoryView(() => data, () => {});
+  const failed = view.hideCalls(["a"], () => save.promise);
+  await view.hideCalls(["b"], async () => true);
+  assert.deepEqual(view.snapshot().groups[0].messages, []);
+  data = {chats:[], groups:[{messages:[{id:"a"},{id:"new"}]}]};
+  save.reject(new Error("offline"));
+  await assert.rejects(failed, /offline/);
+  assert.equal(view.snapshot(), data);
+});
 
 function setup(t) {
   const first = Promise.withResolvers();

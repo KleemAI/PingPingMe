@@ -17,6 +17,7 @@ import * as Sharing from "expo-sharing";
 import { EmojiPanel, FormatBar, RichText, isBare } from "./RichText";
 import { MAX_MESSAGE, plain, wrapSelection } from "@/lib/chatFormat";
 import { useGlass } from "./p2p/glass";
+import { callDeletion } from "@/shared/calls";
 import { CallLogRow } from "./calls/CallButtons";
 import { callLogText } from "@/lib/calls/format";
 import { SchedulePicker, repeatBlocked } from "./Scheduled";
@@ -204,7 +205,7 @@ export const DELETED_TEXT = "This message was deleted";
 export const canEditOwn = (m: Message, mine: boolean) =>
   mine && !isPollText(m.text) && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
 /** Your own message you may delete for everyone (any time — only editing has the 50-minute limit). */
-export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system;
+export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system && !m.call;
 const canDelete = (tools: MessageTools, m: Message) => !!tools.onDelete && (!!tools.deleteForMe || !!tools.canDeleteForEveryone?.(m));
 
 /** Admins get the content of an inbox message deleted for everyone (audit); everyone else gets nothing of it. */
@@ -396,11 +397,12 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
     {viewing && <ViewOnceViewer items={viewing} onClose={() => setViewing(null)} />}
     {tools && (() => {
       const ms = deleting ?? [];
-      const everyone = ms.length > 0 && ms.every((m) => !m.deleted && tools.canDeleteForEveryone?.(m));
+      const callInfo = callDeletion(ms);
+      const everyone = !callInfo && ms.length > 0 && ms.every((m) => !m.deleted && tools.canDeleteForEveryone?.(m));
       const run = (forEveryone: boolean) => { runDelete(ms, forEveryone); setDeleting(null); setSel([]); };
       return (
-        <Sheet open={!!deleting} onClose={() => setDeleting(null)} title={`Delete ${ms.length > 1 ? `${ms.length} messages` : "message"}?`}>
-          <T size={13} muted>{everyone ? "Delete for everyone removes it from the chat for all, and they see \u201cThis message was deleted\u201d." : tools.deleteForMe ? "It leaves this chat only for you." : "Only your own messages can be deleted for everyone."}</T>
+        <Sheet open={!!deleting} onClose={() => setDeleting(null)} title={callInfo?.title ?? `Delete ${ms.length > 1 ? `${ms.length} messages` : "message"}?`}>
+          <T size={13} muted>{callInfo ? callInfo.description : everyone ? "Delete for everyone removes it from the chat for all, and they see \u201cThis message was deleted\u201d." : tools.deleteForMe ? "It leaves this chat only for you." : "Only your own messages can be deleted for everyone."}</T>
           {everyone && <Button variant="danger" icon="trash-outline" title="Delete for everyone" disabled={deleteBusy} onPress={() => run(true)} />}
           {tools.deleteForMe && <Button variant="outline" icon="eye-off-outline" title="Delete for me" disabled={deleteBusy} onPress={() => run(false)} />}
           <Button variant="ghost" title="Cancel" disabled={deleteBusy} onPress={() => setDeleting(null)} />
@@ -418,7 +420,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
         {barBtn("close", "Cancel selection", () => setSel([]))}
         <T weight="600">{picked.length}</T>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end" }}>
-        {!picked.some((m) => m.deleted) && <>
+        {!picked.some((m) => m.deleted || m.call) && <>
           {one && barBtn("arrow-undo-outline", "Reply", () => { tools.onReply(one); setSel([]); })}
           {picked.every(canShareMessage) && barBtn("share-social-outline", "Share", () => {
             if (files.length > 1 || (files.length && shareText)) setChoosingShare(true);
@@ -469,13 +471,18 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
             <View style={{ backgroundColor: c.bubbleIn, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}><T size={12} muted>{dayDivider(m.createdAt)}</T></View>
           </View>
         );
-        if (m.call) {
+        if (m.call && !m.deleted) {
+          const selectable = !!tools?.deleteForMe && !!tools.onDelete;
+          const selected = sel.includes(m.id);
           // a finished call: a compact row (group rows are system rows, centred)
           return (
             <Fragment key={m.id}>
               {divider}
-              <View onLayout={(e) => { ys.current.set(m.id, e.nativeEvent.layout.y); }}>
-                <CallLogRow log={m.call} mine={m.direction === "out"} group={!!m.system} time={time(m.createdAt)} onPress={onCallPress ? () => onCallPress(m) : undefined} />
+              <View style={selected ? { backgroundColor: c.accentSoft } : undefined} onLayout={(e) => { ys.current.set(m.id, e.nativeEvent.layout.y); }}>
+                <CallLogRow log={m.call} mine={m.direction === "out"} group={!!m.system} time={time(m.createdAt)}
+                  selected={sel.length ? selected : undefined}
+                  onLongPress={selectable ? () => toggle(m.id) : undefined}
+                  onPress={sel.length ? (selectable ? () => toggle(m.id) : undefined) : onCallPress ? () => onCallPress(m) : undefined} />
               </View>
             </Fragment>
           );

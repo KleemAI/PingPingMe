@@ -11,6 +11,7 @@ import { AttachmentChip, useClickAway } from "./ui";
 import { useStore } from "@/lib/client/store";
 import { decryptedUrl, uploadEncrypted, useFileUrl } from "@/lib/client/e2e";
 import { VoiceRecorder } from "./VoiceRecorder";
+import { callDeletion } from "@/mobile/src/shared/calls";
 import { CallLogRow } from "./calls/CallButtons";
 import { EmojiPanel, FormatBar, RichText, isBare } from "./RichText";
 import { MAX_MESSAGE, plain, wrapSelection } from "@/lib/chatFormat";
@@ -159,7 +160,7 @@ export const DELETED_TEXT = "This message was deleted";
 export const canEditOwn = (m: Message, mine: boolean) =>
   mine && !isPollText(m.text) && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
 /** Your own message you may delete for everyone (any time — only editing has the 50-minute limit). */
-export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system;
+export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system && !m.call;
 const isMine = (m: Pick<Message, "direction" | "authorId">, meId?: string) => (meId ? m.authorId === meId : m.direction === "out");
 
 /** One line about a message, for reply quotes and the pinned bar. */
@@ -191,15 +192,16 @@ const canDelete = (tools: MessageTools, m: Message) => !!tools.onDelete && (!!to
 /** "Delete message?": for everyone (your own, within 50 minutes) and / or for me. */
 function DeleteDialog({ ms, tools, onClose, onRun }: { ms: Message[]; tools: MessageTools; onClose: () => void; onRun: (forEveryone: boolean) => void }) {
   const busy = false;
-  const everyone = ms.every((m) => !m.deleted && tools.canDeleteForEveryone?.(m));
+  const callInfo = callDeletion(ms);
+  const everyone = !callInfo && ms.every((m) => !m.deleted && tools.canDeleteForEveryone?.(m));
   const run = (forEveryone: boolean) => { onRun(forEveryone); onClose(); };
   const btn = "w-full rounded-full px-4 py-2 text-[14px] font-medium transition disabled:opacity-50";
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div role="dialog" aria-label="Delete message" onClick={(e) => e.stopPropagation()} className="animate-pop w-full max-w-[340px] rounded-[20px] border border-[var(--border)] bg-[var(--panel-solid)] p-5 shadow-2xl">
-        <div className="mb-1 text-[16px] font-semibold">Delete {ms.length > 1 ? `${ms.length} messages` : "message"}?</div>
+      <div role="dialog" aria-label={callInfo?.title ?? "Delete message"} onClick={(e) => e.stopPropagation()} className="animate-pop w-full max-w-[340px] rounded-[20px] border border-[var(--border)] bg-[var(--panel-solid)] p-5 shadow-2xl">
+        <div className="mb-1 text-[16px] font-semibold">{callInfo?.title ?? `Delete ${ms.length > 1 ? ms.length + " messages" : "message"}?`}</div>
         <p className="mb-4 text-[13px] text-[var(--muted)]">
-          {everyone ? "Delete for everyone removes it from the chat for all, and they see \u201cThis message was deleted\u201d." : tools.deleteForMe ? "It leaves this chat only for you." : "Only your own messages can be deleted for everyone."}
+          {callInfo ? callInfo.description : everyone ? "Delete for everyone removes it from the chat for all, and they see \u201cThis message was deleted\u201d." : tools.deleteForMe ? "It leaves this chat only for you." : "Only your own messages can be deleted for everyone."}
         </p>
         <div className="flex flex-col gap-2">
           {everyone && <button disabled={busy} onClick={() => run(true)} className={`${btn} bg-[var(--danger)] text-white hover:opacity-90`}>Delete for everyone</button>}
@@ -261,7 +263,7 @@ function BubbleMenu({ m, tools, mine, up, onSelect, onClose, onDelete }: { m: Me
   );
   return (
     <div ref={ref} className={`animate-pop absolute ${up ? "bottom-6" : "top-6"} z-30 min-w-[170px] overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 text-[var(--text)] shadow-xl ${mine ? "right-1" : "left-1"}`}>
-      {!m.deleted && <>
+      {!m.deleted && !m.call && <>
         {item(Reply, "Reply", () => tools.onReply(m))}
         {!m.viewOnce && m.audience !== "internal" && item(Forward, "Forward", () => tools.onForward([m]))}
         {canShareMessage(m) && item(Share2, "Share", () => shareMessages([m], toast))}
@@ -368,7 +370,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = 
         <div className="glass-bar z-10 flex shrink-0 items-center gap-1 border-b border-[var(--border)] px-2 py-1.5 text-[14px]">
           <button onClick={() => setSel([])} aria-label="Cancel selection" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><X size={18} /></button>
           <span className="min-w-0 flex-1 truncate font-medium">{picked.length} selected <span className="text-[12px] font-normal text-[var(--muted)]">· up to {MAX_SELECT}</span></span>
-          {!picked.some((m) => m.deleted) && <>
+          {!picked.some((m) => m.deleted || m.call) && <>
             <button onClick={async () => { await tools.onStar(picked, !allStarred); setSel([]); }} title={allStarred ? "Unstar" : "Star"} aria-label={allStarred ? "Unstar" : "Star"} className="rounded-full p-2 hover:bg-[var(--hover)]">{allStarred ? <StarOff size={18} /> : <Star size={18} />}</button>
             {picked.some((m) => m.text) && <button onClick={() => copy(picked.filter((m) => m.text).map((m) => m.text).join("\n"), () => setSel([]))} title="Copy" aria-label="Copy" className="rounded-full p-2 hover:bg-[var(--hover)]"><Copy size={18} /></button>}
             {picked.every(canShareMessage) && <button onClick={() => void shareMessages(picked, toast)} title="Share" aria-label="Share" className="rounded-full p-2 hover:bg-[var(--hover)]"><Share2 size={18} /></button>}
@@ -396,12 +398,31 @@ export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = 
         const s = side(m);
         const tail = newDay || !prev || side(prev) !== s || prev.audience !== m.audience || prev.authorId !== m.authorId || prev.authorName !== m.authorName || m.createdAt - prev.createdAt > 300000;
         if (m.call && !m.deleted) {
+          const selectable = !!tools?.deleteForMe && !!tools.onDelete;
+          const selected = sel.includes(m.id);
+          const menuOpen = menuFor === m.id;
           // a call log line ("Missed voice call", "Video call · 3 people · 25:03"): group ones centred like notices
           return (
             <Fragment key={m.id}>
               {newDay && <DayDivider ts={m.createdAt} />}
-              <div data-msg={m.id} className={flash === m.id ? "bg-[var(--accent)]/10" : ""}>
-                <CallLogRow messageId={m.id} log={m.call} mine={s === "right"} group={!!m.system} time={time(m.createdAt)} onClick={onCallClick ? callBack : undefined} />
+              <div data-msg={m.id}
+                onContextMenu={selectable && !sel.length ? e => { e.preventDefault(); setMenuFor(m.id); } : undefined}
+                className={selected ? "bg-[var(--accent)]/15" : flash === m.id ? "bg-[var(--accent)]/10" : ""}>
+                <CallLogRow messageId={m.id} log={m.call} mine={s === "right"} group={!!m.system} time={time(m.createdAt)}
+                  selected={sel.length ? selected : undefined}
+                  onClick={sel.length ? (selectable ? toggle : undefined) : onCallClick ? callBack : undefined}
+                  actions={selectable && (sel.length ? (
+                    <button type="button" aria-label="Select call entry" aria-pressed={selected} onClick={() => toggle(m.id)}
+                      className="grid size-9 place-items-center text-[var(--accent-strong)]">{selected ? <Check size={19}/> : <CheckSquare size={18}/>}</button>
+                  ) : (
+                    <div className="relative">
+                      <button type="button" aria-label="Call entry menu" aria-expanded={menuOpen} title="Call entry menu"
+                        className="grid size-9 place-items-center rounded-full text-[var(--muted)] hover:bg-[var(--hover)]"
+                        onClick={() => setMenuFor(menuOpen ? null : m.id)}><ChevronDown size={18}/></button>
+                      {menuOpen && <BubbleMenu m={m} tools={tools!} mine={!!m.system || s !== "right"} up={i >= messages.length - 3 && i > 1}
+                        onSelect={() => toggle(m.id)} onClose={() => setMenuFor(null)} onDelete={() => setDeleting([m])} />}
+                    </div>
+                  ))} />
               </div>
             </Fragment>
           );
