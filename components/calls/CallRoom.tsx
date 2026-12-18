@@ -13,7 +13,7 @@ import { callAudioPublishing, webConnectOptions, webSignal } from "../../mobile/
 import { shouldRingBack } from "../../mobile/src/shared/callTones";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, UserPlus, X, Ellipsis, ScreenShare, SwitchCamera, Video, Volume2,
+  ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, UserPlus, X, Ellipsis, ScreenShare, SwitchCamera, Video, VideoOff, Volume2,
 } from "lucide-react";
 import {
   ConnectionState, DisconnectReason, ExternalE2EEKeyProvider, Room, RoomEvent, Track, VideoPresets, supportsAudioOutputSelection,
@@ -424,7 +424,7 @@ export default function CallRoom(props: CallRoomProps) {
       </div>}
       <div className="absolute bottom-4 left-1/2 z-20 grid w-[min(92%,410px)] -translate-x-1/2 grid-cols-3 gap-y-5 rounded-[40px] border border-white/10 bg-[#11191d] px-3 py-5 shadow-xl [@media(max-height:560px)]:w-[min(98%,640px)] [@media(max-height:560px)]:grid-cols-6">
         {control(<Volume2 size={24}/>,"Speaker",()=>{setSettings(!settings);setParticipants(false);setMore(false)},settings)}
-        {control(<Video size={24}/>,camOn?"Stop video":"Video",toggleCam,camOn)}
+        {control(camOn ? <Video size={24}/> : <VideoOff size={24}/>, camOn ? "Stop video" : "Start video", toggleCam, !camOn)}
         {control(micOn?<Mic size={24}/>:<MicOff size={24}/>,micOn?"Mute":"Unmute",toggleMic,!micOn)}
         {control(<Ellipsis size={24}/>,"More",()=>{setMore(!more);setSettings(false);setParticipants(false)},more)}
         {control(<ScreenShare size={24}/>,sharing?"Stop share":"Share",()=>{if(sharing) void toggleShare(); else {setShareSound(false); shareDialog.current?.showModal()}},sharing)}
