@@ -107,7 +107,7 @@ export default function PersonalChatScreen() {
         ) : chats === null ? <HeaderSkeleton /> : null,
         headerRight: () => person ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
-            <CallHeaderButtons target={{ type: "personal", userId: person.id }} blockedText={blocked ? `Unblock ${person.name} to call` : undefined} />
+            <CallHeaderButtons photo={person.photo} name={person.name} target={{ type: "personal", userId: person.id }} blockedText={blocked ? `Unblock ${person.name} to call` : undefined} />
             <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Chat options"><Ionicons name="ellipsis-vertical" size={22} color={c.text} /></Pressable>
           </View>
         ) : null,
@@ -123,7 +123,7 @@ export default function PersonalChatScreen() {
             await act("pm.send", { chatId: chat.id, ...sealed, attachments: [], replyTo });
             await reload();
           }} tools={chat ? tools : undefined}
-              onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio") : undefined} />}
+              onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio", person.name, person.photo) : undefined} />}
         {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         {person && (
           <Composer draftId={outKey}

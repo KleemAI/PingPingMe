@@ -14,11 +14,11 @@ export const showCallUI = Platform.OS !== "web";
  * Voice + video icons for a chat header. `blockedText` = why calling isn't possible right now (e.g. you blocked them).
  * On app builds without call support the call manager says to install the latest version instead.
  */
-export function CallHeaderButtons({ target, blockedText, mediaOnly }: { mediaOnly?: CallMedia; target: CallTarget; blockedText?: string }) {
+export function CallHeaderButtons({ target, name, photo, blockedText, mediaOnly }: { name: string; photo?: string; mediaOnly?: CallMedia; target: CallTarget; blockedText?: string }) {
   const { c } = useTheme();
   const { startCall } = useCalls();
   if (!showCallUI) return null;
-  const go = (media: CallMedia) => (blockedText ? notice(blockedText, undefined, "call-outline") : startCall(target, media));
+  const go = (media: CallMedia) => (blockedText ? notice(blockedText, undefined, "call-outline") : startCall(target, media, name, photo));
   return (
     <>
       {mediaOnly !== "audio" && <Pressable onPress={() => go("video")} hitSlop={mediaOnly?0:8} style={mediaOnly?{width:44,height:44,alignItems:"center",justifyContent:"center",backgroundColor:c.accentSoft,borderRadius:22}:undefined} accessibilityLabel="Video call"><Ionicons name="videocam-outline" size={24} color={mediaOnly?c.accentStrong:c.text} /></Pressable>}

@@ -42,12 +42,12 @@ export default function Calls() {
     </ScrollView>
   </>} data={rows} style={screenSurface(c, c.card)} keyExtractor={p => p.key}
     ListEmptyComponent={<T muted style={{padding:24,textAlign:"center"}}>{!chats?"Loading calls…":query?"No matching names":tab==="Missed"?"No missed calls":tab==="Contacts"?"Start a personal or group chat to call here.":"No calls here yet. Open Contacts to start a call."}</T>}
-    renderItem={({item:{id,name,target,heading,time,detail,media,missed,direction}})=><>
+    renderItem={({item:{id,name,photo,target,heading,time,detail,media,missed,direction}})=><>
       {!!heading && <T muted size={13} weight="600" style={{paddingHorizontal:16,paddingTop:10,paddingBottom:4}}>{heading}</T>}
       <View style={{flexDirection:"row",alignItems:"center",gap:12,paddingHorizontal:14,paddingVertical:10}}>
         <Pressable accessibilityRole="button" style={{flex:1,flexDirection:"row",alignItems:"center",gap:12}}
           onPress={()=>router.push(target.type==="group"?"/people/group/"+id:"/people/"+id)}>
-          <Avatar name={name} size={46} icon={target.type==="group"?"people":undefined}/>
+          <Avatar photo={photo} name={name} size={46} icon={target.type==="group"?"people":undefined}/>
           <View style={{flex:1,gap:5}}>
             <View style={{flexDirection:"row",alignItems:"center",gap:4}}>
               <T size={16} weight="600" numberOfLines={1} style={{flex:1}} color={missed?c.danger:c.text}>{name}</T>
@@ -59,7 +59,7 @@ export default function Calls() {
             </View>
           </View>
         </Pressable>
-        <CallHeaderButtons target={target} mediaOnly={media}/>
+        <CallHeaderButtons photo={photo} name={name} target={target} mediaOnly={media}/>
       </View>
     </>}/>;
 }

@@ -718,7 +718,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
                   : <div className="truncate text-[12px] text-[var(--muted)]">{header.sub}</div>}
               </div>
               {e2e.enabled && <span title="End-to-end encrypted: only the two of you can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
-              <CallHeaderButtons target={{ type: "personal", userId: pmPerson?.id ?? "" }} blockedText={isBlocked ? `Unblock ${header.name} to call` : undefined} />
+              <CallHeaderButtons photo={chat?.with.photo} name={header.name} target={{ type: "personal", userId: pmPerson?.id ?? "" }} blockedText={isBlocked ? `Unblock ${header.name} to call` : undefined} />
               {chat && !isBlocked && <DisappearingPicker value={chat.disappearSeconds} onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
               <div ref={menuRef} className="relative">
                 <button onClick={() => setMenu((x) => !x)} title="More" aria-label="More" aria-expanded={menu} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MoreVertical size={19} /></button>
@@ -746,7 +746,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
               onCallClick={calls.available ? (m) => {
                 if (!m.call || !pmPerson) return;
                 if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }
-                void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media);
+                void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media, pmPerson.name, chat?.with.photo);
               } : undefined} />}
             {!isBlocked && <ScheduledBar items={pmScheduled.items} textOf={pmSchedTools.textOf} onSave={pmSchedTools.onSave} />}
             <Composer draftId={pmKey}
@@ -839,7 +839,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
         {group.canSend !== false && <DisappearingPicker value={group.disappearSeconds} onChange={(v) => act("group.disappearing", { groupId: group.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {large && <span title={LARGE_GROUP_TEXT} className="shrink-0 rounded-full bg-[var(--panel-2)] px-2 py-1 text-[11.5px] text-[var(--muted)]">Large group · not encrypted</span>}
         {e2e.enabled && <span title="End-to-end encrypted: only the members can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
-        {!group.announcement && group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
+        {!group.announcement && group.canSend !== false && <CallHeaderButtons photo={group.photo} name={group.name} target={{ type: "group", groupId: group.id }} />}
         <button onClick={openInfo} title="Group info" aria-label="Group info" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><Info size={19} /></button>
         <div ref={optRef} className="relative">
           <button onClick={() => setOpts((x) => !x)} title="More" aria-label="More" aria-expanded={opts} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MoreVertical size={19} /></button>

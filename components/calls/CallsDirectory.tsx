@@ -35,19 +35,19 @@ export default function Calls() {
     </div>
     <div className="mt-3">
       {!rows.length && <p className="p-6 text-center text-[var(--muted)]">{!chats ? "Loading calls…" : query ? "No matching names" : tab==="Missed" ? "No missed calls" : tab==="Contacts" ? "Start a personal or group chat to call here." : "No calls here yet. Open Contacts to start a call."}</p>}
-      {rows.map(({ id, name, target, time, heading, detail, key, direction, missed, media }) => (
+      {rows.map(({ id, name, photo, target, time, heading, detail, key, direction, missed, media }) => (
         <div key={key}>
           {heading && <h2 className="px-2 pt-4 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)]">{heading}</h2>}
           <div className="flex items-center gap-3 rounded-2xl px-2 py-3 hover:bg-[var(--hover)]">
           <Link className="flex min-w-0 flex-1 items-center gap-3" href={(customer ? "/c/people?" : "/inbox/customer?") + (target.type === "group" ? "g=" + id : (customer ? "u=" : "p=") + target.userId)}>
-            <Avatar name={name} group={target.type === "group"} size={46} />
+            <Avatar photo={photo} name={name} group={target.type === "group"} size={46} />
             <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className={missed?"truncate font-semibold text-[var(--danger)]":"truncate font-semibold"}>{name}</span>{time && <time className="ml-auto shrink-0 text-xs text-[var(--muted)]">{time}</time>}</div>
               <div className={missed ? "text-sm text-[var(--danger)]" : "text-sm text-[var(--muted)]"}>
                 {missed ? <PhoneMissed size={15} className="inline"/> : direction && (direction==="Incoming" ? <ArrowDownLeft size={16} className="inline"/> : <ArrowUpRight size={16} className="inline"/>)} {detail}
               </div>
             </div>
           </Link>
-          <CallHeaderButtons target={target} mediaOnly={media} />
+          <CallHeaderButtons photo={photo} name={name} target={target} mediaOnly={media} />
           </div>
         </div>
       ))}

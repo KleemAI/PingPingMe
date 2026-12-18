@@ -1,5 +1,8 @@
 "use client";
 
+import { ask } from "@/components/Confirm";
+import { callConfirmation } from "@/mobile/src/shared/calls";
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "@/lib/client/store";
 import { CallApiError, callsApi, hangUpOnUnload } from "@/lib/client/calls/api";
@@ -33,7 +36,7 @@ type Ctx = {
   /** The call screen is folded into a small floating bar (the call goes on). */
   minimized: boolean;
   setMinimized: (on: boolean) => void;
-  startCall: (target: CallTarget, media: CallMedia) => Promise<void>;
+  startCall: (target: CallTarget, media: CallMedia, name: string, photo?: string) => Promise<void>;
   accept: (asVoice?: boolean) => Promise<void>;
   decline: () => Promise<void>;
   joinGroup: (callId: string, linkMedia?: CallMedia) => Promise<void>;
@@ -373,18 +376,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     return perm.video ? "video" as const : "audio" as const;
   };
 
-  const startCall = useCallback((target: CallTarget, want: CallMedia) => guard(async () => {
+  const startCall = useCallback(async (target: CallTarget, want: CallMedia, name: string, photo?: string) => {
     if (!enabled) return;
     if (currentRef.current) { setMinimized(false); toast("You're already in a call", "error"); return; }
     if (Object.keys(otherTabsRef.current).length) { toast("You're in a call in another tab", "error"); return; }
-    const m = await media(want);
-    if (!m) return;
-    const microphone = prepareMicrophone();
-    try {
-      const r = await callsApi.start(target, want);
-      open(r.call, r.join, m, microphone);
-    } catch (e) { microphone.cancel(); fail(e); }
-  }), [enabled, fail, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+    const caller = meRef.current;
+    if (!caller || incomingRef.current || busyAction.current) return;
+    const confirmed = await ask(callConfirmation(want, name, target.type === "group", photo));
+    if (!confirmed || caller !== meRef.current || incomingRef.current || currentRef.current || Object.keys(otherTabsRef.current).length) return;
+    return guard(async () => {
+      const m = await media(want);
+      if (!m) return;
+      const microphone = prepareMicrophone();
+      try {
+        const r = await callsApi.start(target, want);
+        open(r.call, r.join, m, microphone);
+      } catch (e) { microphone.cancel(); fail(e); }
+    });
+  }, [enabled, fail, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const accept = useCallback((asVoice?: boolean) => guard(async () => {
     const inc = incomingRef.current;

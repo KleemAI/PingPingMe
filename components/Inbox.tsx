@@ -572,7 +572,7 @@ function Chat({ conv, onBack, details, setDetails, meId, starred, reloadStars }:
           <select aria-label="Conversation status" value={conv.status} onChange={(e) => act("conv.update", { id: conv.id, status: e.target.value }, "Status updated")} className="hidden rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-2.5 py-1.5 text-[13px] outline-none focus:border-[var(--accent)] @min-[740px]:block">
             {Object.entries(CONV_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
-          <CallHeaderButtons target={{ type: "personal", userId: appCustomer?.id ?? "" }} blockedText={noCall} />
+          <CallHeaderButtons name={ct.name} target={{ type: "personal", userId: appCustomer?.id ?? "" }} blockedText={noCall} />
           {!blocked && <DisappearingPicker value={conv.disappearSeconds} onChange={(v) => act("conv.disappearing", { conversationId: conv.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
           <div ref={menuRef} className="relative">
             <button onClick={() => setMenu((x) => !x)} title="More" aria-label="More" aria-expanded={menu} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--active)]"><MoreVertical size={19} /></button>

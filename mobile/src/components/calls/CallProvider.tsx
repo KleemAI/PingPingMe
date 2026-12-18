@@ -12,7 +12,8 @@ import { dismissCallNotices } from "@/lib/push";
 import { CallNotify } from "../../../modules/call-notify";
 import type { CallJoin, CallMedia, CallTarget, CallView } from "@/lib/types";
 import { remainingRingMs } from "@/shared/callTones";
-import { notice } from "@/components/Confirm";
+import { callConfirmation } from "@/shared/calls";
+import { confirm, notice } from "@/components/Confirm";
 
 import { prepareCallKeys } from "@/shared/secureCall";
 
@@ -31,7 +32,7 @@ type Ctx = {
   ended: CallView | null;
   /** Calls going on in my groups (for the "Join call" banner). */
   groupCalls: CallView[];
-  startCall: (target: CallTarget, media: CallMedia) => Promise<void>;
+  startCall: (target: CallTarget, media: CallMedia, name: string, photo?: string) => Promise<void>;
   accept: (asVoice?: boolean) => Promise<void>;
   decline: () => Promise<void>;
   joinGroup: (callId: string, linkMedia?: CallMedia) => Promise<void>;
@@ -301,18 +302,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     try { await fn(); } finally { busyAction.current = false; }
   };
 
-  const startCall = useCallback((target: CallTarget, media: CallMedia) => guard(async () => {
+  const startCall = useCallback(async (target: CallTarget, media: CallMedia, name: string, photo?: string) => {
     if (Platform.OS === "web") return;
     if (!callsAvailable) { await notice("Calls need the new app", NO_CALLS_TEXT, "call-outline"); return; }
     if (currentRef.current) { toast("You're already in a call", "error"); return; }
-    if (meRef.current) void myDevice(meRef.current, api, token ?? "").catch(() => {});
-    const perm = await askPermissions(media === "video");
-    if (!perm.ok) { toast("Allow the microphone to make calls", "error"); return; }
-    try {
-      const r = await calls.start(target, media);
-      open(r.call, r.join, perm.video ? media : "audio");
-    } catch (e) { fail(e); }
-  }), [calls, fail, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+    const caller = meRef.current;
+    if (!caller || incomingRef.current || busyAction.current) return;
+    const confirmed = await confirm(callConfirmation(media, name, target.type === "group", photo));
+    if (!confirmed || caller !== meRef.current || incomingRef.current || currentRef.current) return;
+    return guard(async () => {
+      if (meRef.current) void myDevice(meRef.current, api, token ?? "").catch(() => {});
+      const perm = await askPermissions(media === "video");
+      if (!perm.ok) { toast("Allow the microphone to make calls", "error"); return; }
+      try {
+        const r = await calls.start(target, media);
+        open(r.call, r.join, perm.video ? media : "audio");
+      } catch (e) { fail(e); }
+    });
+  }, [calls, fail, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const accept = useCallback((asVoice?: boolean) => guard(async () => {
     const inc = incomingRef.current;

@@ -101,7 +101,7 @@ export default function GroupChatScreen() {
         ),
         headerRight: () => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
-            {!group.announcement && group.canSend !== false && <CallHeaderButtons target={{ type: "group", groupId: group.id }} />}
+            {!group.announcement && group.canSend !== false && <CallHeaderButtons photo={group.photo} name={group.name} target={{ type: "group", groupId: group.id }} />}
             <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Chat options"><Ionicons name="ellipsis-vertical" size={25} color={c.text} /></Pressable>
           </View>
         ),

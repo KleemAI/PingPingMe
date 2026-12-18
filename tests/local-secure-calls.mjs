@@ -51,8 +51,32 @@ assert.equal(failure,false);
 const chat=await admin.evaluate(async uid=>(await (await fetch('/api/people')).json()).chats.some(c=>c.with.id===uid),uid);assert.ok(chat);
 await admin.goto('/inbox/customer?p='+encodeURIComponent(uid),{waitUntil:'domcontentloaded',timeout:90000});
 await button(admin,'Voice call').waitFor();await customer.getByText("Nisha Mali",{exact:true}).first().waitFor();console.log('both demo accounts ready');
+const prompt = admin.getByRole('alertdialog');
+let starts = 0;
+admin.on('request', r => {
+  if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/calls') starts++;
+});
+for (const kind of ['Video call', 'Voice call']) {
+  await button(admin,kind).click();
+  await prompt.getByText(kind,{exact:true}).waitFor();
+  assert.match(await prompt.innerText(), /Rahul Verma/i);
+  await button(prompt,'Cancel').click();
+  await prompt.waitFor({state:'hidden'});
+}
+const callback = admin.getByTitle('Call back',{exact:true}).last();
+if (await callback.count()) {
+  await callback.click();
+  await prompt.waitFor();
+  await admin.keyboard.press('Escape');
+  await prompt.waitFor({state:'hidden'});
+  console.log('call history cancellation OK');
+}
 await button(admin,'Voice call').click();
+await prompt.waitFor();
+assert.equal(starts,0);
+await button(prompt,'Call').click();
 await button(customer,"Accept").waitFor({timeout:24000});
+assert.equal(starts,1);
 const start=Date.now();
 await button(customer,"Accept").click({timeout:24000});console.log("accepted");
 await Promise.all(pages.map(async p=>{

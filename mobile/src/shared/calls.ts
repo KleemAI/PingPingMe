@@ -1,7 +1,18 @@
 type Log = { callId: string; media: "audio" | "video"; durationMs: number; outcome: string };
 type Thread = { id: string; messages: { authorId: string; call?: Log; deleted?: boolean; createdAt: number }[] };
-type Contact = Thread & { with: { id: string; name: string }; blocked?: boolean };
-type Group = Thread & { name: string; announcement?: boolean; canSend: boolean };
+type Contact = Thread & { with: { id: string; name: string; photo?: string }; blocked?: boolean };
+type Group = Thread & { name: string; photo?: string; announcement?: boolean; canSend: boolean };
+
+export function callConfirmation(media: Log["media"], name: string, group: boolean, photo?: string) {
+  const kind = media === "video" ? "video" : "voice";
+  return {
+    call: { media, group, photo },
+    title: name,
+    message: group ? `Group ${kind} call` : media === "video" ? "Video call" : "Voice call",
+    ok: "Call",
+    cancel: "Cancel",
+  };
+}
 
 export const callTabs = ["All", "Incoming", "Outgoing", "Missed", "Contacts"] as const;
 export type CallTab = typeof callTabs[number];
@@ -9,11 +20,11 @@ export type CallTab = typeof callTabs[number];
 export function callDirectory(chats: Contact[] | null, groups: Group[], meId?: string, tab: CallTab = "Contacts") {
   const peers = [
     ...(chats ?? []).filter(chat => !chat.blocked).map(chat => ({
-      id: chat.id, name: chat.with.name, messages: chat.messages,
+      id: chat.id, name: chat.with.name, photo: chat.with.photo, messages: chat.messages,
       target: { type: "personal" as const, userId: chat.with.id },
     })),
     ...groups.filter(group => !group.announcement && group.canSend).map(group => ({
-      id: group.id, name: group.name, messages: group.messages,
+      id: group.id, name: group.name, photo: group.photo, messages: group.messages,
       target: { type: "group" as const, groupId: group.id },
     })),
   ];

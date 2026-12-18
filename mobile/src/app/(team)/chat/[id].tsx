@@ -92,7 +92,7 @@ export default function Chat() {
         ),
         headerRight: () => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-            <CallHeaderButtons target={{ type: "personal", userId: appCustomer?.id ?? "" }} blockedText={noCall} />
+            <CallHeaderButtons name={ct.name} target={{ type: "personal", userId: appCustomer?.id ?? "" }} blockedText={noCall} />
             {!blocked && <DisappearingButton value={conv.disappearSeconds}
               onChange={(v) => act("conv.disappearing", { conversationId: conv.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off")} />}
             <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Chat options">

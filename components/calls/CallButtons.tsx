@@ -18,7 +18,7 @@ function useMediaOk() {
  * Video + voice icons for a chat header. `blockedText` = why calling isn't possible right now (e.g. you blocked them).
  * Hidden when calls are unavailable.
  */
-export function CallHeaderButtons({ target, blockedText, mediaOnly }: { mediaOnly?: CallMedia; target: CallTarget; blockedText?: string }) {
+export function CallHeaderButtons({ target, name, photo, blockedText, mediaOnly }: { name: string; photo?: string; mediaOnly?: CallMedia; target: CallTarget; blockedText?: string }) {
   const { available, startCall } = useCalls();
   const { toast } = useStore();
   const mediaOk = useMediaOk();
@@ -26,7 +26,7 @@ export function CallHeaderButtons({ target, blockedText, mediaOnly }: { mediaOnl
   const go = (media: CallMedia) => {
     if (blockedText) { toast(blockedText, "error"); return; }
     if (!mediaOk) { toast(INSECURE_TEXT, "error"); return; }
-    void startCall(target, media);
+    void startCall(target, media, name, photo);
   };
   const cls = "shrink-0 rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]";
   const tip = !mediaOk ? INSECURE_TEXT : undefined;
