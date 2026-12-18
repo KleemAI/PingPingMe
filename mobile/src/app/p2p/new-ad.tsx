@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Image, Pressable, Switch, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, Switch, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -8,8 +8,9 @@ import { useTheme } from "@/lib/theme";
 import { useStore } from "@/lib/store";
 import { inr, METHODS, SELL_BLOCKED, useP2P } from "@/lib/p2p";
 import type { P2PAd, PaymentMethod } from "@/lib/p2p-types";
-import { Button, Chips, Empty, Input, Select, T } from "@/components/ui";
+import { Button, Chips, Empty, Input, Select, Sheet, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
+import { AdPictureEditor } from "@/components/p2p/AdPictureEditor";
 
 const CATEGORIES = ["Courses", "AI tools", "Clothing", "3D Models", "Games", "Subscriptions", "Electronics"];
 const num = (v: string) => Number(v.replace(/[^\d.]/g, ""));
@@ -128,6 +129,8 @@ function NewAd() {
   const [f, setF] = useState({ product: "", category: "", unit: "", price: "", qty: "", window: "30", terms: "" });
   const [plans, setPlans] = useState<Plan[]>([]);
   const [image, setImage] = useState<{ id: string; uri: string } | null>(null);
+  const [picture, setPicture] = useState<ImagePicker.ImagePickerAsset>();
+  const [choosing, setChoosing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [payments, setPayments] = useState<PaymentMethod[]>(["UPI"]);
   const [opts, setOpts] = useState<Opts>(() => optsOf());
@@ -139,20 +142,28 @@ function NewAd() {
   const usePlans = plans.length > 0;
   const prices = usePlans ? plans.filter((p) => num(p.price) > 0).map((p) => num(p.price)) : [num(f.price)].filter((x) => x > 0);
 
-  const pickImage = async () => {
+  const pickImage = async (camera = false) => {
+    setChoosing(false);
     let a: ImagePicker.ImagePickerAsset | undefined;
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return toast("Allow photos to add a picture", "error");
-      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85, allowsEditing: true, aspect: [1, 1] });
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        return toast("Allow camera access to take a picture", "error");
+      }
+      const launch = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+      const r = await launch({ mediaTypes: ["images"], quality: 1, allowsEditing: false });
       if (r.canceled || !r.assets[0]) return;
       a = r.assets[0];
     } catch (e) {
       return toast(`Couldn't open your photos${e instanceof Error && e.message ? ` (${e.message})` : ""}`, "error");
     }
+    if (Platform.OS === "web") return savePicture(a);
+    setPicture(a);
+  };
+
+  const savePicture = async (a: ImagePicker.ImagePickerAsset) => {
+    setPicture(undefined);
     setUploading(true);
     try {
-      // on the web the picked photo comes as a File; the upload needs it (the uri alone isn't a file there)
       const up = await upload({ uri: a.uri, name: a.fileName ?? `listing-${Date.now()}.jpg`, mimeType: a.mimeType ?? "image/jpeg", size: a.fileSize ?? undefined, file: a.file ?? undefined });
       setImage({ id: up.id, uri: a.uri });
     } catch { /* toast shown */ } finally { setUploading(false); }
@@ -185,10 +196,29 @@ function NewAd() {
         </Pressable>
       )}
 
-      <Pressable onPress={pickImage} accessibilityLabel="Add a picture"
+      {picture && <AdPictureEditor asset={picture} onCancel={() => setPicture(undefined)} onSave={savePicture} />}
+      <Sheet open={choosing} title={image ? "Change picture" : "Add a picture"} onClose={() => setChoosing(false)}>
+        <View style={{ flexDirection: "row", justifyContent: "space-evenly", paddingVertical: 16 }}>
+          {(["Camera", "Gallery"] as const).map(label => (
+            <Pressable key={label} accessibilityRole="button" onPress={() => pickImage(label === "Camera")}
+              style={{ alignItems: "center", gap: 8, minWidth: 84 }}>
+              <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name={label === "Camera" ? "camera-outline" : "images-outline"} size={26} color={c.accentStrong} />
+              </View>
+              <T weight="600">{label}</T>
+            </Pressable>
+          ))}
+        </View>
+      </Sheet>
+      <Pressable disabled={uploading} onPress={() => Platform.OS === "web" ? pickImage() : setChoosing(true)} accessibilityRole="button" accessibilityLabel={image ? "Change picture" : "Add a picture"}
         style={{ alignSelf: "center", width: 140, height: 140, borderRadius: 18, borderWidth: 1.5, borderStyle: image ? "solid" : "dashed", borderColor: c.borderStrong, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: c.card2 }}>
         {uploading ? <ActivityIndicator color={c.accentStrong} />
-          : image ? <Image source={{ uri: image.uri }} style={{ width: 140, height: 140 }} />
+          : image ? <>
+            <Image source={{ uri: image.uri }} style={{ width: 140, height: 140 }} />
+            <View style={{ position: "absolute", right: 6, bottom: 6, backgroundColor: c.primary, padding: 8, borderRadius: 22 }}>
+              <Ionicons name="camera" size={20} color={c.onPrimary} />
+            </View>
+          </>
           : <View style={{ alignItems: "center", gap: 4 }}><Ionicons name="image-outline" size={34} color={c.muted} /><T size={12.5} muted>Add a picture</T></View>}
       </Pressable>
 
