@@ -1,5 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { availableOutputs, defaultOutput } from "../mobile/src/shared/callOutputs.ts";
+
+test("video starts on speaker, voice keeps headset and earpiece priority", () => {
+  const devices = ["earpiece", "speaker", "headset", "bluetooth"];
+  assert.equal(defaultOutput(devices, true), "speaker");
+  assert.equal(defaultOutput(devices, false), "bluetooth");
+  assert.equal(defaultOutput(devices.slice(0, 3), false), "headset");
+  assert.equal(defaultOutput(devices.slice(0, 2), false), "earpiece");
+  assert.equal(defaultOutput(["headset"], true), "headset");
+  assert.equal(defaultOutput([], false), undefined);
+});
+
+test("the audio picker lists only currently available routes, once each", () => {
+  const options = devices => availableOutputs(devices).map(option => option.id);
+  assert.deepEqual(options(["speaker", "headset", "speaker", "unknown"]), ["speaker", "headset"]);
+  assert.deepEqual(options(["bluetooth", "speaker"]), ["speaker", "bluetooth"]);
+  assert.deepEqual(options(["speaker", "earpiece"]), ["speaker", "earpiece"]);
+  assert.deepEqual(options([]), []);
+});
 import { remainingRingMs, shouldRingBack } from "../mobile/src/shared/callTones.ts";
 
 test("ringback stops on answer or remote join and stays silent after a dropped track", () => {

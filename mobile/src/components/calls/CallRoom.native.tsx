@@ -1,3 +1,5 @@
+import { useCallOutput } from "./CallOutput.native";
+import { outputOptions } from "@/shared/callOutputs";
 import { callsApi } from "@/lib/calls/api";
 import { Meetings } from "./Meetings";
 import { InvitePeople } from "./InvitePeople";
@@ -65,7 +67,7 @@ export async function startCallAudio(loud: boolean) {
   if (Platform.OS === "android") {
     await AudioSession.configureAudio({
       android: {
-        preferredOutputList: loud ? ["bluetooth", "headset", "speaker", "earpiece"] : ["bluetooth", "headset", "earpiece", "speaker"],
+        preferredOutputList: loud ? ["speaker", "bluetooth", "headset", "earpiece"] : ["bluetooth", "headset", "earpiece", "speaker"],
         audioTypeOptions: AndroidAudioTypePresets.communication,
       },
     }).catch(() => {});
@@ -193,7 +195,7 @@ const userOf = (p: Participant) => p.identity.split(":")[0];
 function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }: {
   code:string; call: CallView; media: CurrentCall["media"]; meId?: string; canEndForAll: boolean; onHangUp: () => void; onEndForAll: () => void;
 }) {
-  const { AudioSession, VideoTrack, isTrackReference, useConnectionState, useLocalParticipant, useRemoteParticipants, useSpeakingParticipants, useTracks } = requireLiveKit();
+  const { VideoTrack, isTrackReference, useConnectionState, useLocalParticipant, useRemoteParticipants, useSpeakingParticipants, useTracks } = requireLiveKit();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const conn = useConnectionState();
@@ -216,7 +218,6 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const shares = useTracks([Track.Source.ScreenShare], { onlySubscribed: true });
   const cams = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }], { onlySubscribed: false });
-  const [speaker, setSpeaker] = useState(media === "video");
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [page, setPage] = useState(0);
   const [now, setNow] = useState(Date.now);
@@ -246,30 +247,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
   }, [ringing, connected]);
 
 
-  /** Android: the headset (Bluetooth first) when one is connected, null otherwise. */
-  const headset = async () => {
-    const outs = await AudioSession.getAudioOutputs();
-    return outs.includes("bluetooth") ? "bluetooth" : outs.includes("headset") ? "headset" : null;
-  };
-  const headsetOn = async () => !!(await headset());
-  const selectOutput = (loud: boolean) => {
-    if (Platform.OS === "ios") { AudioSession.selectAudioOutput(loud ? "force_speaker" : "default").catch(() => {}); return; }
-    if (loud) { AudioSession.selectAudioOutput("speaker").catch(() => {}); return; }
-    // "not the speaker" = the headset when there is one, else the earpiece
-    headset().then((h) => AudioSession.selectAudioOutput(h ?? "earpiece")).catch(() => {});
-  };
-
-  const route = (loud: boolean) => { setSpeaker(loud); selectOutput(loud); };
-  // video calls start on the speaker, voice calls at the ear (like a phone call) — once, so a reconnect doesn't undo
-  // the person's own pick. On Android picking "earpiece"/"speaker" overrides a headset, so with Bluetooth or a wired
-  // headset connected the call goes there instead.
-  const routed = useRef(false);
-  useEffect(() => {
-    if (!connected || routed.current) return;
-    routed.current = true;
-    if (Platform.OS !== "android") { selectOutput(media === "video"); return; }
-    headsetOn().then((on) => route(!on && media === "video")).catch(() => route(media === "video"));
-  }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
+  const output = useCallOutput(connected, media === "video");
   const flip = async () => {
     const track = localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;
     if (!track) return;
@@ -289,7 +267,11 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
   const remoteCams = cams.filter((t) => !t.participant.isLocal).sort((a,b)=>Number(b.participant.isSpeaking)-Number(a.participant.isSpeaking));
   const localCam = cams.find((t) => t.participant.isLocal);
   const shared = shares.find(t=>!t.participant.isLocal && live(t));
-  const anyVideo = !!shared || cams.some(live);
+  const cameraLive = cams.some(live);
+  const anyVideo = !!shared || cameraLive;
+  const videoAudio = media === "video" || isCameraEnabled || cameraLive;
+  const audioDevice = videoAudio && Platform.OS === "android"
+    ? outputOptions.find(device => device.id === output.selected) : undefined;
 
   const tile = (t: TrackReferenceOrPlaceholder, style: object, small?: boolean) => {
     const p = t.participant;
@@ -387,11 +369,15 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
   const perform = (action:Promise<unknown>) => {
     void action.catch(()=>Alert.alert("Call control unavailable","Check permissions and the connection, then try again."));
   };
-  const control = (icon: React.ComponentProps<typeof Ionicons>["name"], label:string, press:()=>void, active=false, end=false) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press}
+  const control = (icon: React.ComponentProps<typeof Ionicons>["name"], label:string, press:()=>void, active=false, end=false, menu=false) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={menu ? "Choose where to hear the call" : undefined} onPress={press}
       style={({pressed})=>({width:singleRow?"16.66%":"33.33%",alignItems:"center",gap:4,opacity:pressed?0.65:1})}>
       <View style={{width:size,height:size,borderRadius:size/2,justifyContent:"center",alignItems:"center",backgroundColor:end?"#ed2349":active?"#cde7ff":"#26353f"}}>
         <Ionicons name={icon} size={short?21:25} color={active?"#101719":"#fff"} style={end?{transform:[{rotate:"135deg"}]}:undefined}/>
+        {menu && <View style={{ position:"absolute", right:-3, bottom:-1, width:19, height:19, borderRadius:10,
+          borderWidth:2, borderColor:"#142029", backgroundColor:"#cde7ff", alignItems:"center", justifyContent:"center" }}>
+          <Ionicons name="chevron-up" size={12} color="#101719"/>
+        </View>}
       </View>
       {!iconOnly && <Text style={{fontSize:13,fontWeight:"500",textAlign:"center",color:active?"#a8d8ff":"#f7fafc"}}>{label}</Text>}
     </Pressable>
@@ -463,13 +449,15 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
         {headerButton("person-add-outline","Participants and add people",()=>setPeopleOpen(true))}
       </View>
       <View style={{marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:28,borderColor:"#2b3a45",borderWidth:1,backgroundColor:"#142029",paddingVertical:short?8:14,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
-        {control("volume-high","Speaker",()=>route(!speaker),speaker)}
+        {control(audioDevice?.icon ?? "volume-high", audioDevice?.shortLabel ?? "Speaker",
+          ()=>void output.press(videoAudio), output.selected === "speaker", false, videoAudio)}
         {control(isCameraEnabled ? "videocam" : "videocam-off", isCameraEnabled ? "Stop video" : "Start video", () => perform(localParticipant.setCameraEnabled(!isCameraEnabled)), !isCameraEnabled)}
         {control(isMicrophoneEnabled?"mic":"mic-off",isMicrophoneEnabled?"Mute":"Unmute",()=>perform(localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)),!isMicrophoneEnabled)}
         {control("ellipsis-horizontal","More",()=>setMore(true))}
         {control(sharing?"stop-circle":"share-outline",sharing?"Stop share":"Share",share,sharing)}
         {control("call",group?"Leave":"End",onHangUp,false,true)}
       </View>
+      {output.picker}
       <Modal visible={shareOpen} transparent animationType="fade" onRequestClose={()=>setShareOpen(false)}>
         <Pressable accessibilityLabel="Cancel screen sharing" style={{flex:1,backgroundColor:"#0009"}} onPress={()=>setShareOpen(false)}/>
         <ScrollView style={{flexGrow:0,maxHeight:"92%",backgroundColor:"#142029",borderTopLeftRadius:28,borderTopRightRadius:28}}
