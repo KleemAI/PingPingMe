@@ -6,6 +6,22 @@ import { sendUsb, usbMessage } from "../scripts/usb-push.mjs";
 const message = {to:"fixture", title:"Private", body:"Private", channelId:"messages", data:{type:"pm", id:"chat_1", name:"Private"}};
 const hash = createHash("sha256").update(message.to).digest("hex");
 
+test("caller names require separate paired-device consent and omit group and message details", () => {
+  const callId = "call_0123456789ab";
+  for (const media of ["audio", "video"]) {
+    const data = { type: "call", callId, media, ring: "40", from: "Nisha Mali · Private group" };
+    const call = { ...message, channelId: "calls_v2", data };
+    assert.equal(usbMessage(call, "other", false, true), null);
+    assert.equal(usbMessage(call, hash, true).data.from, media === "video" ? "Video call" : "Voice call");
+    assert.deepEqual(usbMessage(call, hash, false, true), {
+      to: "fixture", priority: "high", ttl: 40, data: { ...data, from: "Nisha Mali" },
+    });
+    for (const type of ["call_stop", "call_missed"]) {
+      assert.deepEqual(usbMessage({...call, data:{...data,type}},hash,true,true).data, { type, callId });
+    }
+  }
+});
+
 test("only the paired phone gets a bounded native call and its cancellation, without names", () => {
   const callId = "call_0123456789ab";
   for (const media of ["audio", "video"]) {
@@ -13,7 +29,7 @@ test("only the paired phone gets a bounded native call and its cancellation, wit
     const call = { ...message, channelId: "calls_v1", data, ttl: 45 };
     assert.equal(usbMessage(call, "wrong"), null);
     assert.deepEqual(usbMessage(call, hash, true), {
-      to: "fixture", priority: "high", ttl: 45, data: { type: "call", callId, media, ring: "45" },
+      to: "fixture", priority: "high", ttl: 45, data: { type: "call", callId, media, ring: "45", from: media === "video" ? "Video call" : "Voice call" },
     });
     assert.equal(usbMessage({...call, channelId:"calls_v2", ttl:12}, hash).data.ring, "12");
     assert.equal(usbMessage({...call, ttl:0}, hash), null);

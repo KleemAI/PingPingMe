@@ -147,7 +147,9 @@ try {
       const hash = req.url === relay && existsSync(pairing) ? readFileSync(pairing, "utf8").trim() : "";
       const optIn = join(dir, "usb-previews.sha256");
       const previews = !!hash && existsSync(optIn) && readFileSync(optIn, "utf8").trim() === hash;
-      const data = await sendUsb(messages, hash, false, previews);
+      const namesOptIn = join(dir, "usb-call-names.sha256");
+      const callerNames = !!hash && existsSync(namesOptIn) && readFileSync(namesOptIn, "utf8").trim() === hash;
+      const data = await sendUsb(messages, hash, false, previews, callerNames);
       const ids = data.map(ticket => ticket.id).filter(Boolean);
       console.log("USB alerts:", ids.length, "simulated:", data.length - ids.length);
       if (ids.length) setTimeout(() => usbReceipts(ids).catch(() => console.warn("USB receipt check failed")), 20000).unref();

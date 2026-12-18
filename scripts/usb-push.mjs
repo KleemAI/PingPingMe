@@ -5,7 +5,7 @@ const chatTypes = new Set(["pm", "group", "conv", "support"]);
 
 // Only an explicitly paired device gets real alerts from the local database.
 // Only use the backend's privacy-filtered title and body for a preview opt-in.
-export function usbMessage(message, fingerprint, previews = false) {
+export function usbMessage(message, fingerprint, previews = false, callerNames = false) {
   if (!fingerprint || typeof message?.to !== "string") return null;
   if (createHash("sha256").update(message.to).digest("hex") !== fingerprint) return null;
   const { type, id } = message.data ?? {};
@@ -22,7 +22,14 @@ export function usbMessage(message, fingerprint, previews = false) {
         !/^[1-9]\d{0,2}$/.test(ring) || Number(ring) > 120) return null;
     const ttl = Number.isInteger(message.ttl) ? Math.min(message.ttl, Number(ring)) : Number(ring);
     if (ttl < 3) return null;
-    return { ...base, data: { type, callId, media, ring: String(ttl) }, ttl };
+    // CallStyle uses the data-only "from" field as the caller, including on
+    // the lock screen. Never forward the group suffix, title or message body.
+    const raw = message.data.from;
+    const name = callerNames && typeof raw === "string"
+      ? raw.split(" · ", 1)[0].replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim()
+      : "";
+    const from = Array.from(name).slice(0, 64).join("") || (media === "video" ? "Video call" : "Voice call");
+    return { ...base, data: { type, callId, media, ring: String(ttl), from }, ttl };
   }
   if (type === "meeting" && message.channelId === "reminders") {
     if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) return null;
@@ -53,11 +60,11 @@ async function post(path, payload) {
   return (await response.json()).data;
 }
 
-export async function sendUsb(messages, hash, test = false, previews = false) {
+export async function sendUsb(messages, hash, test = false, previews = false, callerNames = false) {
   const data = messages.map(() => ({ status: "ok" }));
   const batch = [], indices = [];
   messages.forEach((message, i) => {
-    const payload = usbMessage(message, hash, previews && !test);
+    const payload = usbMessage(message, hash, previews && !test, callerNames && !test);
     if (!payload) return;
     if (test) {
       payload.body = "Module 2 test notification";
