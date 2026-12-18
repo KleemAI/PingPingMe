@@ -340,33 +340,34 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       for (const target of Object.keys(envelope.keys)) if (!packets.has(target)) packets.set(target, envelope);
       this.packets.set(id, packets);
     }
-    return { seed: !packets.size && user.id === call.createdBy, packet: packets.get(sid),
-      waiting: packets.has(sid) ? devices.filter(d => !packets.has(d.id)) : [] };
+    const seed = !packets.size && user.id === call.createdBy;
+    return { seed, packet: packets.get(sid),
+      waiting: seed || packets.has(sid) ? devices.filter(d => !packets.has(d.id)) : [] };
   }
 
-  private async inviting(em: EntityManager, user: User, sid: string, id: string) {
+  private async inviting(em: EntityManager, user: User, sid: string, id: string, preview = false) {
     const call = await this.visible(em, user, id);
     const parts = await this.parts(em, call.id);
-    if (call.state !== "active" || !parts.some(p => p.userId === user.id && p.sessionId === sid && p.state === "accepted"))
+    const canPreview = preview && call.state === "ringing" && call.createdBy === user.id;
+    if ((!canPreview && call.state !== "active") || !parts.some(p => p.userId === user.id && p.sessionId === sid && p.state === "accepted"))
       throw forbidden("Join the call before inviting people");
     return { call, parts };
   }
 
   async invitees(user: User, sid: string, id: string, q?: string) {
-    const { call, parts } = await this.inviting(this.uow.manager, user, sid, id);
+    const { call, parts } = await this.inviting(this.uow.manager, user, sid, id, true);
     await this.limiter.take("call-search:" + user.id, { limit: 60, windowMs: 60000 }, "Too many searches");
     const term = typeof q === "string" ? q.trim().replace(/^@/, "").toLowerCase().slice(0, 80) : "";
-    const excluded = parts.filter(p => p.state === "accepted" || p.state === "ringing").map(p => p.userId);
+    const excluded = parts.filter(p => ["accepted", "ringing", "removed"].includes(p.state)).map(p => p.userId);
     const people: { id: string; name: string; username?: string }[] = await this.uow.manager.query(
       "SELECT u.id, u.name, u.username FROM users u WHERE u.active AND u.role = ANY($1) AND NOT (u.id = ANY($2::text[])) " +
       "AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id=$3 AND m.user_id=u.id)) " +
-      "AND ($3::text IS NOT NULL OR length($4::text)>=2 OR EXISTS (SELECT 1 FROM personal_chats c WHERE (c.user_a=$5 AND c.user_b=u.id) OR (c.user_b=$5 AND c.user_a=u.id))) " +
       "AND (strpos(lower(u.name), $4)>0 OR strpos(u.username_key,$4)>0) " +
       "AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=$5 AND b.blocked_id=u.id) " +
       "AND (u.role <> 'reseller' OR EXISTS (SELECT 1 FROM resellers r WHERE r.id=u.reseller_id AND r.status='active')) " +
-      "ORDER BY lower(u.name), u.id LIMIT 30",
+      "ORDER BY (u.username_key=$4) DESC NULLS LAST, (lower(u.name)=$4) DESC, lower(u.name), u.id LIMIT 100",
       [personalPeerRoles(user), excluded, call.groupId, term, user.id]);
-    return { people };
+    return { people, canInvite: call.state === "active" };
   }
 
   async invite(user: User, sid: string, id: string, target?: string) {

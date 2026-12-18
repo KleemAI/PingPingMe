@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { meetingCode } from "@/mobile/src/shared/meetings";
 import { useRouter } from "next/navigation";
 import { io, type Socket } from "socket.io-client";
@@ -150,7 +150,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     }
     let tick = 0;
     const id = setInterval(() => {
-      setNow(Date.now());
+      startTransition(() => setNow(Date.now()));
       tick++;
       if (document.hidden) return;
       if (!live || tick % 5 === 0) refresh();

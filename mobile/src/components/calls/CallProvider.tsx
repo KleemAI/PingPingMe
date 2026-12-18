@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useStore } from "@/lib/store";
 import { canUsePeople } from "@/lib/people";
 import { callsAvailable } from "@/lib/calls/globals";
+import { myDevice } from "@/lib/e2e";
 import { CallApiError, callsApi } from "@/lib/calls/api";
 import { setCallBusy, subscribeCallEvents } from "@/lib/calls/events";
 import { callEndText } from "@/lib/calls/format";
@@ -13,8 +14,10 @@ import type { CallJoin, CallMedia, CallTarget, CallView } from "@/lib/types";
 import { remainingRingMs } from "@/shared/callTones";
 import { notice } from "@/components/Confirm";
 
+import { prepareCallKeys } from "@/shared/secureCall";
+
 /** The call this phone is in: the room to connect to and what we send (a video call answered as voice sends audio only). */
-export type CurrentCall = { call: CallView; join: CallJoin; media: CallMedia };
+export type CurrentCall = { initialKeys?: ReturnType<typeof prepareCallKeys>; call: CallView; join: CallJoin; media: CallMedia };
 export type CallPhase = "idle" | "outgoing" | "incoming" | "in_call";
 
 type Ctx = {
@@ -91,6 +94,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [ended, setEnded] = useState<CallView | null>(null);
   // events arrive in listeners set up once, so they read the latest values from refs
   const incomingRef = useRef(incoming);
+  const incomingId = incoming?.id;
+  useEffect(() => {
+    if (incomingId && meId && enabled) void myDevice(meId, api, token ?? "").catch(() => {});
+  }, [incomingId, meId, enabled, api, token]);
   const currentRef = useRef(current);
   const meRef = useRef(meId);
   useLayoutEffect(() => { meRef.current = meId; });
@@ -101,7 +108,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   const putIncoming = useCallback((v: CallView | null) => { incomingRef.current = v; setIncoming(v); }, []);
-  const putCurrent = useCallback((v: CurrentCall | null) => { currentRef.current = v; setCurrent(v); }, []);
+  const putCurrent = useCallback((v: CurrentCall | null) => {
+    const previous = currentRef.current;
+    if (previous?.initialKeys !== v?.initialKeys) previous?.initialKeys?.cancel();
+    currentRef.current = v;
+    setCurrent(v);
+  }, []);
 
   /** Keep the group banner list in step with what we hear. */
   const upsertGroup = useCallback((call: CallView) => {
@@ -135,6 +147,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     else if (inc?.id === call.id) putIncoming(call);
     const cur = currentRef.current;
     if (cur?.call.id === call.id) {
+      if (call.state === "active") cur.initialKeys?.refresh();
       if (call.state === "ended") setEnded(call);
       putCurrent(call.state === "ended" || myPart(call, meRef.current)?.state === "left" ? null : { ...cur, call });
     }
@@ -276,7 +289,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setEnded(null);
-    putCurrent({ call, join, media });
+    const initialKeys = meRef.current ? prepareCallKeys(call.id, myDevice(meRef.current, api, token ?? ""), (path, init) => api("/api/v1" + path, init), call.createdBy.id === meRef.current) : undefined;
+    putCurrent({ call, join, media, initialKeys });
     setMinimized(false);
   };
 
@@ -291,6 +305,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (Platform.OS === "web") return;
     if (!callsAvailable) { await notice("Calls need the new app", NO_CALLS_TEXT, "call-outline"); return; }
     if (currentRef.current) { toast("You're already in a call", "error"); return; }
+    if (meRef.current) void myDevice(meRef.current, api, token ?? "").catch(() => {});
     const perm = await askPermissions(media === "video");
     if (!perm.ok) { toast("Allow the microphone to make calls", "error"); return; }
     try {
@@ -378,7 +393,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const r = await calls.join(cur.call.id);
       if (currentRef.current?.call.id !== cur.call.id) return false;
       if (!r.join || r.call.state === "ended") { changed(r.call); return false; }
-      putCurrent({ ...cur, call: r.call, join: r.join });
+      putCurrent({ ...cur, call: r.call, join: r.join, initialKeys: undefined });
       return true;
     } catch {
       // "This call has ended" and the like: find out how it stands so the screen can say how it ended
@@ -398,9 +413,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <CallCtx.Provider value={{ minimized, setMinimized, phase, meId, incoming, current, ended, groupCalls, startCall, accept, decline, joinGroup, leave, end, rejoin, settle, refreshActive }}>
-      {children}
+      <StartCtx.Provider value={startCall}>{children}</StartCtx.Provider>
     </CallCtx.Provider>
   );
+}
+
+// Chat history only needs the action, not every ringing and participant update.
+const StartCtx = createContext<Ctx["startCall"] | null>(null);
+export function useStartCall() {
+  const startCall = useContext(StartCtx);
+  if (!startCall) throw new Error("CallProvider missing");
+  return startCall;
 }
 
 export function useCalls() {

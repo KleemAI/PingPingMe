@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import { Loader2, Maximize2, PhoneOff } from "lucide-react";
 import { callDuration, callEndText } from "@/lib/client/calls/format";
 import { useCalls } from "./CallProvider";
 import type { CallRoomProps } from "./CallRoom";
 
-/** LiveKit only ever loads in the browser (never during SSR / next build), and only once a call opens. */
-const CallRoom = dynamic<CallRoomProps>(() => import("./CallRoom"), {
-  ssr: false,
-  loading: () => <div className="flex h-full items-center justify-center text-white/80"><Loader2 className="animate-spin" size={30} /></div>,
-});
+type RoomComponent = React.ComponentType<CallRoomProps>;
+function RoomLoadError({onHangUp}: CallRoomProps) {
+  return <div className="flex h-full items-center justify-center gap-4">
+    Unable to load the call. <button onClick={onHangUp}>End call</button>
+  </div>;
+}
 
 /**
  * The in-page call screen: full-screen over the app while a call is on (it can be folded into a small floating bar so
@@ -23,6 +23,19 @@ export function CallScreen() {
   const callId = current?.call.id;
   const groupId = current?.call.kind === "group" ? current.call.groupId : undefined;
   const [admin, setAdmin] = useState(false);
+  const [CallRoom, setRoomComponent] = useState<RoomComponent | null>(null);
+  const needsRoom = !!callId || !!calls.incoming;
+  useEffect(() => {
+    if (CallRoom && CallRoom !== RoomLoadError) return;
+    if (CallRoom === RoomLoadError && needsRoom) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void import("./CallRoom").then(module => {
+        if (live) setRoomComponent(() => module.default);
+      }).catch(() => { if (live && needsRoom) setRoomComponent(() => RoomLoadError); });
+    }, needsRoom ? 0 : 1800);
+    return () => { live = false; clearTimeout(timer); };
+  }, [CallRoom, needsRoom]);
 
   // a group admin may end the call for everyone (as may whoever started it)
   useEffect(() => {
@@ -64,10 +77,11 @@ export function CallScreen() {
   return (
     <>
       <div className={minimized ? "fixed bottom-20 right-4 z-[149] h-36 w-56 overflow-hidden rounded-2xl shadow-lg pointer-events-none [&_button]:hidden [&_div.absolute:not(:has(video))]:hidden" : "fixed inset-0 z-[150] bg-[#0E1621] text-white"} aria-hidden={minimized}>
-        <CallRoom key={call.id} current={current} meId={meId} title={title} canEndForAll={canEndForAll} hidden={minimized}
+        {CallRoom ? <CallRoom key={call.id} current={current} meId={meId} title={title} canEndForAll={canEndForAll} hidden={minimized}
           onHangUp={() => { void calls.leave(); }}
           onEndForAll={() => { void calls.end(); }}
           onRejoin={calls.rejoin} onRoomClosed={calls.settle} onMovedAway={calls.movedAway} onMinimize={() => setMinimized(true)} />
+          : <div className="flex h-full items-center justify-center gap-4"><Loader2 className="animate-spin" size={30}/><button onClick={() => void calls.leave()}>End call</button></div>}
       </div>
       {minimized && (
         <div className="animate-pop fixed right-4 bottom-4 z-[150] flex items-center gap-2 rounded-full border border-white/10 bg-[#16a34a] py-1.5 pr-1.5 pl-4 text-white shadow-xl">

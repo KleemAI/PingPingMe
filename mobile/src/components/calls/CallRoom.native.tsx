@@ -10,14 +10,14 @@ import { callAudioPublishing, usbConnectOptions } from "@/shared/localCalls";
 import { startCallTone } from "@/lib/callTone";
 import { shouldRingBack } from "@/shared/callTones";
 import { memo, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Modal, Platform, Pressable, ScrollView, Switch, Text, useWindowDimensions, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, Text, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { TrackReferenceOrPlaceholder } from "@livekit/react-native";
 import { requireLiveKit } from "@/lib/calls/globals.native";
 import { Room, RoomEvent, ConnectionState, DisconnectReason, Track, type AudioCaptureOptions, type LocalVideoTrack, type Participant } from "livekit-client";
 import { callDuration } from "@/lib/calls/format";
-import { setCallScreenOpen } from "@/lib/calls/events";
+import { setCallScreenOpen, subscribeCallEvents } from "@/lib/calls/events";
 import type { CallView } from "@/lib/types";
 import { Avatar } from "@/components/ui";
 import type { CurrentCall } from "./CallProvider";
@@ -100,6 +100,8 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
 
   // this call's room is up: opening the call again (a group's "Join") goes back to this screen, not a second room
   const callId = current.call.id;
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   useEffect(() => {
     setCallScreenOpen(callId, true);
     return () => setCallScreenOpen(callId, false);
@@ -122,30 +124,58 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
     if (!gone.current) onHangUp();
   };
 
-  useEffect(() => {
-    if (!audioReady || !meId) return;
+  useLayoutEffect(() => {
+    if (!meId) return;
     let disposed = false;
-    let room: Room | undefined;
+    // Prepare the native room during the key exchange. Only mount LiveKitRoom
+    // (and therefore connect or publish media) after both steps succeed.
+    const failed = () => {
+      if (!disposed) { Alert.alert("Secure connection failed", "Please try calling again."); onHangUp(); }
+    };
+    let room: Room;
+    let installKey: (key: string) => Promise<void>;
+    try {
+      const { RNKeyProvider, RNE2EEManager } = requireLiveKit();
+      const provider = new RNKeyProvider({ sharedKey:true });
+      room = new Room({ adaptiveStream: true, dynacast: true, publishDefaults: callAudioPublishing, audioCaptureDefaults: MIC,
+        encryption: { e2eeManager: new RNE2EEManager(provider, true) } });
+      const encryption = room.setE2EEEnabled(true).then(() => true, () => false);
+      installKey = async key => {
+        await provider.setSharedKey(key);
+        if (!(await encryption)) throw new Error("Encryption unavailable");
+      };
+    } catch {
+      failed();
+      return;
+    }
     const stop = secureCall(callId, myDevice(meId, api, session ?? ""), (path, init) => api("/api/v1" + path, init),
       async (key, code) => {
-        const { RNKeyProvider, RNE2EEManager } = requireLiveKit();
-        const provider = new RNKeyProvider({ sharedKey:true });
-        await provider.setSharedKey(key);
-        if (disposed) return;
-        room = new Room({ adaptiveStream: true, dynacast: true, publishDefaults: callAudioPublishing, audioCaptureDefaults: MIC,
-          encryption: { e2eeManager: new RNE2EEManager(provider, true) } });
-        await room.setE2EEEnabled(true);
+        await installKey(key);
         if (!disposed) setSecured({ room, code, token: current.join.token });
-      }, () => {
-        if (!disposed) { Alert.alert("Secure connection failed", "Please try calling again."); onHangUp(); }
-      });
-    return () => { disposed = true; stop(); void room?.disconnect(); };
-  }, [audioReady, meId, callId, current.join.token]); // eslint-disable-line react-hooks/exhaustive-deps
+      }, failed, current.initialKeys);
+    const unsubscribeKeys = subscribeCallEvents(event => {
+      if (event.type === "ended" && event.call.id === callId) stop();
+      if (event.type === "update" && event.call.id === current.call.id && event.call.state === "active") stop.refresh();
+    });
+    return () => { disposed = true; unsubscribeKeys(); stop(); void room.disconnect(); };
+  }, [meId, callId, current.join.token]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!audioReady || !secured || secured.token !== current.join.token) return <View style={{ flex: 1, backgroundColor: BG, alignItems:"center",justifyContent:"center" }}>
-    <Text style={{color:"white"}}>Securing call…</Text>
-    <Pressable onPress={onHangUp}><Text style={{color:"#ff90a2",padding:24}}>End call</Text></Pressable>
-  </View>;
+  if (!audioReady || !secured || secured.token !== current.join.token) {
+    const call = current.call;
+    const title = call.kind === "group" ? call.groupName ?? "Group call" : call.peer?.name ?? call.participants.find(p => p.userId !== meId)?.name ?? "Call";
+    return <View style={{flex:1,backgroundColor:"#0c141e",alignItems:"center",paddingTop:insets.top+16,paddingBottom:insets.bottom+24}}>
+      <CallPattern/>
+      <Text numberOfLines={1} style={{fontSize:20,fontWeight:"600",color:"white",maxWidth:"80%"}}>{title}</Text>
+      <Text style={{fontSize:14,color:"#c9d4df",marginTop:3}}>Connecting…</Text>
+      <View style={{flex:1,justifyContent:"center"}}>
+        <Avatar name={title} icon="person" size={Math.max(76,Math.min(228,width*0.5,height*0.29))}/>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="End call" onPress={onHangUp}
+        style={{backgroundColor:"#e80043",borderRadius:32,padding:18}}>
+        <Ionicons name="call" size={26} color="white" style={{transform:[{rotate:"135deg"}]}}/>
+      </Pressable>
+    </View>;
+  }
   return (
     // a new token (rejoin) remounts the room so it connects again with it (the old room disconnects as it unmounts,
     // before the new one connects, so the other person is never heard twice)
@@ -472,17 +502,18 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
         </ScrollView>
       </Modal>
       <Modal visible={more||peopleOpen} transparent animationType="fade" onRequestClose={()=>{setMore(false);setPeopleOpen(false)}}>
+        <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==="ios"?"padding":undefined}>
         <Pressable accessibilityLabel="Close menu" style={{flex:1,backgroundColor:"#0007"}} onPress={()=>{setMore(false);setPeopleOpen(false)}}/>
-        <View style={{backgroundColor:"#172329",padding:22,paddingBottom:insets.bottom+20,borderTopLeftRadius:26,borderTopRightRadius:26,maxHeight:"65%"}}>
+        <View style={{backgroundColor:"#172329",padding:22,paddingBottom:insets.bottom+20,borderTopLeftRadius:26,borderTopRightRadius:26,maxHeight:peopleOpen?"92%":"65%",height:peopleOpen?"86%":undefined}}>
           <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
-            <Text style={{fontWeight:"600",fontSize:19,color:"#fff"}}>{peopleOpen?"In this call":"Call options"}</Text>
+            <Text style={{fontWeight:"600",fontSize:19,color:"#fff"}}>{peopleOpen?"Add participants":"Call options"}</Text>
             {headerButton("close","Close",()=>{setPeopleOpen(false);setMore(false)})}
           </View>
-          {peopleOpen ? <ScrollView keyboardShouldPersistTaps="handled">{[localParticipant,...remotes].map(p=><View key={p.identity} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:10}}>
+          {peopleOpen ? <InvitePeople key={call.id} call={call}>{[localParticipant,...remotes].map(p=><View key={p.identity} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:10}}>
             <Avatar name={nameOf(p)} size={38}/><Text style={{color:"#fff",flex:1}}>{nameOf(p)}</Text><Ionicons name={p.isMicrophoneEnabled?"mic":"mic-off"} color="#cedbe1" size={18}/>
             {!p.isLocal && <ListenButton person={p}/>}
             {canEndForAll && !p.isLocal && userOf(p)!==call.createdBy.id && <Pressable accessibilityLabel={"Manage "+nameOf(p)} onPress={()=>Alert.alert(nameOf(p),"Manage participant",[{text:"Mute mic",onPress:()=>perform(calls.moderate(call.id,userOf(p),"mute"))},{text:"Remove from call",style:"destructive",onPress:()=>perform(calls.moderate(call.id,userOf(p),"remove"))},{text:"Cancel",style:"cancel"}])}><Ionicons name="ellipsis-horizontal" size={24} color="white"/></Pressable>}
-          </View>)}{call.state === "active" && <InvitePeople call={call}/>}</ScrollView> : <ScrollView>
+          </View>)}</InvitePeople> : <ScrollView>
             <Text style={{color:"#afe0ff",paddingVertical:10}}>Compare this code · {code}</Text>
             <View style={{flexDirection:"row",justifyContent:"space-between"}}>{reactions.map((emoji,i)=><Pressable key={emoji} accessibilityLabel={"React "+emoji} onPress={()=>{setMore(false);perform(localParticipant.publishData(Uint8Array.of(i),{reliable:true,topic:reactionTopic}));setReaction("You "+emoji);setTimeout(()=>setReaction(""),3000)}}><Text style={{fontSize:22,paddingVertical:12}}>{emoji}</Text></Pressable>)}</View>
             {mine && call.state==="active" && <Meetings callId={call.id}/>}
@@ -497,6 +528,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
             {group && canEndForAll && <Pressable onPress={()=>{setMore(false);onEndForAll()}}><Text style={{color:"#ff8995",paddingVertical:16}}>End call for everyone</Text></Pressable>}
           </ScrollView>}
         </View>
+      </KeyboardAvoidingView>
       </Modal>
     </View>
   );

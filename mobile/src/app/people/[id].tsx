@@ -17,7 +17,7 @@ import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEd
 import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
 import { ForwardSheet, useMessageTools } from "@/components/MessageTools";
 import { CallHeaderButtons } from "@/components/calls/CallButtons";
-import { useCalls } from "@/components/calls/CallProvider";
+import { useStartCall } from "@/components/calls/CallProvider";
 import { ScheduledBar, repeatPayload, scheduledE2E, scheduledToast, useScheduled } from "@/components/Scheduled";
 import { sendNow, useOutbox, withOutbox } from "@/lib/outbox";
 import { typingText, useTyping } from "@/lib/typing";
@@ -35,7 +35,7 @@ export default function PersonalChatScreen() {
   const edits = usePendingEdits();
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
   const [menu, setMenu] = useState(false);
-  const { startCall } = useCalls();
+  const startCall = useStartCall();
   const [chatId, setChatId] = useState(params.id !== "new" ? params.id : undefined);
   const chat = chats?.find((c) => c.id === chatId || (!chatId && c.with.id === params.userId)) ?? null;
   const person: Person | null = chat?.with ?? (params.userId ? { id: params.userId, name: params.name ?? "", role: params.role === "team" || params.role === "reseller" ? params.role : "customer", hint: params.hint || undefined } : null);

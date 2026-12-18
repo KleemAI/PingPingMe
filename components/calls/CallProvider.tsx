@@ -8,9 +8,14 @@ import { INSECURE_TEXT, callEndText, mediaSupported } from "@/lib/client/calls/f
 import type { CallJoin, CallMedia, CallTarget, CallView } from "@/lib/types";
 import { IncomingCall } from "./IncomingCall";
 import { CallScreen } from "./CallScreen";
+import { warmCallWorker } from "./callWorker";
+import { prepareMicrophone } from "./microphone";
+import { myDevice } from "@/lib/client/e2e";
+
+import { prepareCallKeys } from "../../mobile/src/shared/secureCall";
 
 /** The call this tab is in: the room to connect to and what we send (a video call answered as voice sends audio only). */
-export type CurrentCall = { call: CallView; join: CallJoin; media: CallMedia };
+export type CurrentCall = { initialKeys?: ReturnType<typeof prepareCallKeys>; microphone?: ReturnType<typeof prepareMicrophone>; call: CallView; join: CallJoin; media: CallMedia };
 export type CallPhase = "idle" | "outgoing" | "incoming" | "in_call";
 
 type Ctx = {
@@ -83,6 +88,16 @@ type TabMsg = { t: "in"; tab: string; user: string; callId: string } | { t: "out
  */
 async function askMedia(video: boolean): Promise<{ ok: true; video: boolean } | { ok: false; error: string }> {
   if (!mediaSupported()) return { ok: false, error: INSECURE_TEXT };
+  // Don't open and immediately release the microphone on every repeat call.
+  // LiveKit still checks capture and reports unavailable hardware in the room.
+  try {
+    const mic = await navigator.permissions.query({ name: "microphone" as PermissionName });
+    if (mic.state === "granted") {
+      if (!video) return { ok: true, video: false };
+      const camera = await navigator.permissions.query({ name: "camera" as PermissionName });
+      if (camera.state !== "prompt") return { ok: true, video: camera.state === "granted" };
+    }
+  } catch { /* Browsers without device permission queries use the prompt below. */ }
   const stop = (s: MediaStream) => s.getTracks().forEach((t) => t.stop());
   if (video) {
     try { stop(await navigator.mediaDevices.getUserMedia({ audio: true, video: true })); return { ok: true, video: true }; }
@@ -122,6 +137,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   minimizedRef.current = minimized;
   // events arrive in listeners set up once, so they read the latest values from refs
   const incomingRef = useRef(incoming);
+  // Prepare the worker without opening the microphone, camera or room.
+  const incomingId = incoming?.id;
+  useEffect(() => {
+    if (!enabled || !meId || !incomingId) return;
+    warmCallWorker();
+    void myDevice(meId).catch(() => {});
+  }, [enabled, meId, incomingId]);
   const currentRef = useRef(current);
   const meRef = useRef(meId);
   incomingRef.current = incoming;
@@ -141,7 +163,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   const putIncoming = useCallback((v: CallView | null) => { incomingRef.current = v; setIncoming(v); }, []);
-  const putCurrent = useCallback((v: CurrentCall | null) => { currentRef.current = v; setCurrent(v); }, []);
+  const putCurrent = useCallback((v: CurrentCall | null) => {
+    const previous = currentRef.current;
+    if (previous?.initialKeys !== v?.initialKeys) previous?.initialKeys?.cancel();
+    if (previous?.microphone !== v?.microphone) previous?.microphone?.cancel();
+    currentRef.current = v;
+    setCurrent(v);
+  }, []);
 
   // the ended view closes by itself
   useEffect(() => {
@@ -189,6 +217,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     else if (inc?.id === call.id) putIncoming(call);
     const cur = currentRef.current;
     if (cur?.call.id === call.id) {
+      if (call.state === "active") cur.initialKeys?.refresh();
       if (call.state === "ended") setEnded(call);
       putCurrent(call.state === "ended" || myPart(call, meRef.current)?.state === "left" ? null : { ...cur, call });
     }
@@ -313,15 +342,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
    * Into the call screen with a room token. No token, or the call already over (the person called is busy on another
    * call): no room to open — say how it ended instead, and this tab isn't "in a call".
    */
-  const open = (call: CallView, join: CallJoin | undefined, media: CallMedia) => {
+  const open = (call: CallView, join: CallJoin | undefined, media: CallMedia, microphone: CurrentCall["microphone"]) => {
     upsertGroup(call);
     if (!join || call.state === "ended") {
+      microphone?.cancel();
       toast(callEndText(call.endReason, call.createdBy.id === meRef.current), "error");
       return;
     }
     setEnded(null);
     setMinimized(false);
-    putCurrent({ call, join, media });
+    const initialKeys = meRef.current ? prepareCallKeys(call.id, myDevice(meRef.current), (path, init) => fetch("/api" + path, init), call.createdBy.id === meRef.current) : undefined;
+    putCurrent({ call, join, media, initialKeys, microphone });
   };
 
   /** One call action at a time (a double click must not start two calls). */
@@ -333,6 +364,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   /** Mic (+ camera) for a call; says what's wrong and returns null when the call can't go ahead. */
   const media = async (want: CallMedia) => {
+    warmCallWorker();
+    void import("./CallRoom").catch(() => {});
+    if (meRef.current) void myDevice(meRef.current).catch(() => {});
     const perm = await askMedia(want === "video");
     if (!perm.ok) { toast(perm.error, "error"); return null; }
     if (want === "video" && !perm.video) toast("Camera not available — continuing as a voice call", "error");
@@ -345,10 +379,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (Object.keys(otherTabsRef.current).length) { toast("You're in a call in another tab", "error"); return; }
     const m = await media(want);
     if (!m) return;
+    const microphone = prepareMicrophone();
     try {
       const r = await callsApi.start(target, want);
-      open(r.call, r.join, m);
-    } catch (e) { fail(e); }
+      open(r.call, r.join, m, microphone);
+    } catch (e) { microphone.cancel(); fail(e); }
   }), [enabled, fail, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const accept = useCallback((asVoice?: boolean) => guard(async () => {
@@ -356,11 +391,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (!inc) return;
     const m = await media(inc.media === "video" && !asVoice ? "video" : "audio");
     if (!m) return; // still ringing: the person can allow the microphone and try again, or decline
+    if (incomingRef.current?.id !== inc.id) return;
+    const microphone = prepareMicrophone();
     try {
       const r = await callsApi.accept(inc.id);
       putIncoming(null);
-      open(r.call, r.join, m);
+      open(r.call, r.join, m, microphone);
     } catch (e) {
+      microphone.cancel();
       putIncoming(null);
       fail(e);
     }
@@ -384,11 +422,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const known = groupCalls.find((g) => g.id === callId) ?? (incomingRef.current?.id === callId ? incomingRef.current : null);
     const m = await media(linkMedia ?? known?.media ?? "audio");
     if (!m) return;
+    const microphone = prepareMicrophone();
     try {
       const r = await (linkMedia ? callsApi.joinMeeting(callId) : callsApi.join(callId));
       if (incomingRef.current?.id === callId) putIncoming(null);
-      open(r.call, r.join, r.call.media === "video" ? m : "audio");
-    } catch (e) { fail(e); refreshActive(); }
+      open(r.call, r.join, r.call.media === "video" ? m : "audio", microphone);
+    } catch (e) { microphone.cancel(); fail(e); refreshActive(); }
   }), [enabled, fail, toast, groupCalls, putIncoming, refreshActive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const leave = useCallback(async () => {
@@ -426,7 +465,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const r = await callsApi.join(cur.call.id);
       if (currentRef.current?.call.id !== cur.call.id) return false;
       if (!r.join || r.call.state === "ended") { changed(r.call); return false; }
-      putCurrent({ ...cur, call: r.call, join: r.join });
+      putCurrent({ ...cur, call: r.call, join: r.join, initialKeys: undefined, microphone: undefined });
       return true;
     } catch {
       // "This call has ended" and the like: find out how it stands so the screen can say how it ended
@@ -475,6 +514,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     ? (current.call.state === "ringing" && current.call.createdBy.id === meId ? "outgoing" : "in_call")
     : incoming ? "incoming" : "idle";
 
+  const starter = useMemo(() => ({ available: enabled, startCall }), [enabled, startCall]);
   const value = useMemo<Ctx>(() => ({
     // shown until the server says it has no /calls (404), so a slow or failed check never hides the buttons
     available: enabled, phase, meId, incoming, current, ended, groupCalls, minimized, setMinimized,
@@ -483,12 +523,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <CallCtx.Provider value={value}>
-      {children}
+      <StartCtx.Provider value={starter}>{children}</StartCtx.Provider>
       {enabled && <IncomingCall />}
       {enabled && <CallScreen />}
     </CallCtx.Provider>
   );
 }
+
+// Chat history only needs the action, not every ringing and participant update.
+const StartCtx = createContext<Pick<Ctx, "available" | "startCall">>(OFF);
+export function useCallStarter() { return useContext(StartCtx); }
 
 export function useCalls() {
   return useContext(CallCtx);

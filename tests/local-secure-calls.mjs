@@ -51,16 +51,35 @@ assert.equal(failure,false);
 const chat=await admin.evaluate(async uid=>(await (await fetch('/api/people')).json()).chats.some(c=>c.with.id===uid),uid);assert.ok(chat);
 await admin.goto('/inbox/customer?p='+encodeURIComponent(uid),{waitUntil:'domcontentloaded',timeout:90000});
 await button(admin,'Voice call').waitFor();await customer.getByText("Nisha Mali",{exact:true}).first().waitFor();console.log('both demo accounts ready');
-await button(admin,'Voice call').click();await button(customer,"Accept").click({timeout:24000});console.log("accepted");
-for(const p of pages){for(const name of ["Speaker","Video","Mute","More","Share","End"])await button(p,name).waitFor();
+await button(admin,'Voice call').click();
+await button(customer,"Accept").waitFor({timeout:24000});
+const start=Date.now();
+await button(customer,"Accept").click({timeout:24000});console.log("accepted");
+await Promise.all(pages.map(async p=>{
 await p.waitForFunction(()=>[...document.querySelectorAll("audio")].some(a=>a.srcObject&&a.currentTime>0&&!a.paused&&!a.muted&&a.srcObject.getAudioTracks().some(t=>t.readyState==='live')),{},{timeout:48000});
-console.log("remote audio element playing");
+console.log("remote audio playing",pages.indexOf(p),Date.now()-start,"ms after Accept");
+}));
+for(const p of pages){for(const name of ["Speaker","Start video","Mute","More","Share","End"])await button(p,name).waitFor();
 const energy=await p.evaluate(async()=>{const a=Array.from(document.querySelectorAll("audio")).find(a=>a.srcObject);const ctx=new AudioContext();await ctx.resume();const n=ctx.createAnalyser();ctx.createMediaStreamSource(a.srcObject).connect(n);const data=new Float32Array(n.fftSize);let peak=0;for(let i=0;i<20;i++){n.getFloatTimeDomainData(data);peak=Math.max(peak,...data);await new Promise(r=>setTimeout(r,100))}await ctx.close();return peak});console.log('received audio peak',energy);assert.ok(energy>0.0001);}
 for (const p of pages) {
 await button(p,'Participants and add people').click();
 const search=p.getByLabel("Search people");
+await search.waitFor({timeout:12000});
+const options=p.locator('button[aria-pressed][aria-label^="Select "]');
+await options.nth(1).waitFor({timeout:12000});
+// Select two rows without sending any invitations.
+await options.nth(0).click();
+await options.nth(1).click();
+await button(p,"Add to call (2)").waitFor({timeout:5000});
+await options.nth(1).click();
+await options.nth(0).click();
+await search.fill("Arjun Rao");
+await button(p,"Select Arjun Rao").click();
+await button(p,"Add to call (1)").waitFor();
 await search.fill("zz-nobody-99999");
 await p.getByText("No available matches").waitFor({timeout:12000});
+await button(p,"Deselect Arjun Rao").click();
+assert.equal(await button(p,"Add to call (1)").count(),0);
 console.log("participant search OK");
 await button(p,"Close options").click();
 }

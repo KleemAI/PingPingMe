@@ -80,6 +80,11 @@ async function bootstrap() {
   // several API servers: live updates go through Redis to the sockets on every server
   const redis = app.get(RedisService);
   if (redis.client) app.useWebSocketAdapter(new RedisIoAdapter(app, redis.client, redis.prefix));
+  // Let the local Next proxy retire idle sockets before our HTTPS listener
+  // closes them. Answering a ringing call often reuses an idle connection.
+  if (process.env.NODE_ENV === "development" && process.env.API_HOST === "127.0.0.1") {
+    app.getHttpServer().keepAliveTimeout = 30_000;
+  }
   await app.listen(env.port, process.env.API_HOST || "0.0.0.0");
   Logger.log(`API ready → ${httpsOptions ? "https" : "http"}://localhost:${env.port}/api/v1   (Socket.IO on the same port)`, "Bootstrap");
 }

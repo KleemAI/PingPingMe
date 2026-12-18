@@ -41,7 +41,7 @@ export const callsApi = {
     revoke: (code:string) => send<unknown>("/meetings/"+encodeURIComponent(code)+"/revoke","POST"),
   joinMeeting: (code:string) => send<CallWithJoin>("/meetings/"+encodeURIComponent(code)+"/join","POST"),
   moderate: (callId:string,userId:string,action:"mute"|"remove") => send<unknown>(id(callId)+"/moderate","POST",{userId,action}),
-  invitees: (callId: string, query: string) => send<{ people: { id: string; name: string; username?: string }[] }>(id(callId) + "/invitees?q=" + encodeURIComponent(query), "GET"),
+  invitees: (callId: string, query: string) => send<{ canInvite: boolean; people: { id: string; name: string; username?: string }[] }>(id(callId) + "/invitees?q=" + encodeURIComponent(query), "GET"),
   invite: (callId: string, userId: string) => send<{ invited: true }>(id(callId) + "/invite", "POST", { userId }),
   accept: (callId: string) => send<CallWithJoin>(`${id(callId)}/accept`, "POST"),
   decline: (callId: string) => send<{ call: CallView }>(`${id(callId)}/decline`, "POST"),

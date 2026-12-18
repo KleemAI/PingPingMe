@@ -1,10 +1,13 @@
 "use client";
 
 /**
- * The LiveKit side of a call in the browser. Loaded only through next/dynamic with ssr:false (CallScreen.tsx), so
+ * The LiveKit side of a call in the browser. Loaded only on the client (CallScreen.tsx), so
  * livekit-client and navigator.mediaDevices are never touched on the server or during next build.
  */
 import { myDevice } from "@/lib/client/e2e";
+import { takeCallWorker } from "./callWorker";
+import { microphoneOptions } from "./microphone";
+import { subscribeCallEvents } from "@/lib/client/calls/events";
 import { secureCall, reactions, reactionTopic } from "../../mobile/src/shared/secureCall";
 import { Meetings } from "./Meetings";
 import { callsApi } from "@/lib/client/calls/api";
@@ -16,7 +19,7 @@ import {
   ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, UserPlus, X, Ellipsis, ScreenShare, SwitchCamera, Video, VideoOff, Volume2,
 } from "lucide-react";
 import {
-  ConnectionState, DisconnectReason, ExternalE2EEKeyProvider, Room, RoomEvent, Track, VideoPresets, supportsAudioOutputSelection,
+  ConnectionState, DisconnectReason, ExternalE2EEKeyProvider, LocalAudioTrack, Room, RoomEvent, Track, VideoPresets, supportsAudioOutputSelection,
   type Participant, type RemoteTrack,
 } from "livekit-client";
 import { Avatar } from "@/components/ui";
@@ -112,18 +115,32 @@ export default function CallRoom(props: CallRoomProps) {
 
   // one Room per token: a rejoin (fresh token) connects a new one
   useEffect(() => {
+    // Strict Mode immediately disposes its probe mount. Don't allocate a second
+    // room or consume the warmed worker until the mount survives that probe.
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try { cleanup = openRoom(); }
+      catch { setMicError("Couldn't start the secure call. End the call and try again."); }
+    });
+    return () => { cancelled = true; cleanup?.(); };
+  }, [current.join.token]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function openRoom() {
     const tok = current.join.token;
     const provider = new ExternalE2EEKeyProvider();
-    const worker = new Worker("/call-worker.js");
+    const worker = takeCallWorker();
     const r = new Room({
       encryption: { keyProvider: provider, worker },
       adaptiveStream: true, dynacast: true, publishDefaults: callAudioPublishing,
-      audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 },
+      audioCaptureDefaults: microphoneOptions,
       videoCaptureDefaults: { resolution: VideoPresets.h720.resolution },
       // CallProvider hangs up on pagehide; a beforeunload that doesn't unload (a download, a tel:/mailto: link) must not drop the room
       disconnectOnPageLeave: false,
     });
     let disposed = false;
+    let preparedTrack: MediaStreamTrack | undefined;
     let reactionTimer: ReturnType<typeof setTimeout>;
     const flash = (text: string) => {
       clearTimeout(reactionTimer);
@@ -166,31 +183,65 @@ export default function CallRoom(props: CallRoomProps) {
     setVerification("");
     const failure = () => {
       if (disposed) return;
+      current.microphone?.cancel();
       setMicError("Secure connection failed. End the call and try again.");
       void r.disconnect();
     };
-    const stopKeys = secureCall(call.id, myDevice(meId!), (path, init) => fetch("/api" + path, init), async (key, code) => {
-      await provider.setKey(key);
-      if (disposed) return;
+    // Start signaling and ICE while the authenticated device exchange runs.
+    // No media subscriptions, publication or controls until both have finished.
+    async function connectTransport() {
       await r.setE2EEEnabled(true);
-      if (disposed) return;
-      setVerification(code);
+      if (disposed) return false;
+      const origin = window.location.origin;
+      const dev = process.env.NODE_ENV === "development";
       try {
-        // Strict Mode cleans up the first mount before this microtask runs.
-        await Promise.resolve();
-        if (disposed) return;
-        const origin = window.location.origin;
-        const dev = process.env.NODE_ENV === "development";
-        await r.connect(webSignal(current.join.url, origin, dev), tok, webConnectOptions(current.join.url, origin, dev));
+        await r.connect(webSignal(current.join.url, origin, dev), tok, {
+          ...webConnectOptions(current.join.url, origin, dev), autoSubscribe: false,
+        });
       } catch {
         if (!disposed) void dropped(tok);
-        return;
+        return false;
       }
-      if (disposed) { void r.disconnect(); return; }
+      if (disposed) { void r.disconnect(); return false; }
+      return true;
+    }
+    const transport = connectTransport().catch(() => { failure(); return false; });
+    const stopKeys = secureCall(call.id, myDevice(meId!), (path, init) => fetch("/api" + path, init), async (key, code) => {
+      await provider.setKey(key);
+      if (!(await transport) || disposed) return;
+      r.on(RoomEvent.TrackPublished, pub => { if (!disposed) pub.setSubscribed(true); });
+      r.remoteParticipants.forEach(p => p.trackPublications.forEach(pub => pub.setSubscribed(true)));
+      setVerification(code);
+      void publishMedia().catch(() => { if (!disposed) failure(); });
+    }, failure, current.initialKeys);
+
+    const unsubscribeKeys = subscribeCallEvents(event => {
+      if (event.type === "ended" && event.call.id === call.id) stopKeys();
+      if (event.type === "update" && event.call.id === current.call.id && event.call.state === "active") stopKeys.refresh();
+    });
+    async function publishMedia() {
       retries.current = 0; // each drop gets its own two tries, not two per call
       setCanPlay(r.canPlaybackAudio);
       try {
-        await r.localParticipant.setMicrophoneEnabled(wantMic.current);
+        preparedTrack = await current.microphone?.take();
+        if (disposed) { preparedTrack?.stop(); return; }
+        if (!wantMic.current) {
+          preparedTrack?.stop();
+        } else if (preparedTrack && !r.localParticipant.getTrackPublication(Track.Source.Microphone)) {
+          const audio = new LocalAudioTrack(preparedTrack, microphoneOptions, false);
+          audio.source = Track.Source.Microphone;
+          try {
+            await r.localParticipant.publishTrack(audio, { source: Track.Source.Microphone });
+          } catch {
+            audio.stop();
+            if (!disposed && wantMic.current) await r.localParticipant.setMicrophoneEnabled(true);
+          }
+        } else {
+          preparedTrack?.stop();
+          await r.localParticipant.setMicrophoneEnabled(true);
+        }
+        if (disposed) return;
+        if (!wantMic.current) await r.localParticipant.setMicrophoneEnabled(false);
         if (!disposed) setMicError(null);
       } catch (e) {
         const name = (e as { name?: string })?.name;
@@ -202,11 +253,14 @@ export default function CallRoom(props: CallRoomProps) {
       }
       Room.getLocalDevices("videoinput", false).then((d) => { if (!disposed) setCams(d); }).catch(() => {});
       bump();
-    }, failure);
+    }
 
     return () => {
       disposed = true;
+      current.microphone?.cancel();
+      preparedTrack?.stop();
       clearTimeout(reactionTimer);
+      unsubscribeKeys();
       stopKeys();
       worker.terminate();
       r.removeAllListeners();
@@ -217,7 +271,7 @@ export default function CallRoom(props: CallRoomProps) {
         void r.disconnect();
       }
     };
-  }, [current.join.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   // leaving the screen for good (hang up, call ended): never treat the closing room as a drop
   // (reset on mount: React Strict Mode in dev runs this cleanup once right after the first mount)
@@ -389,7 +443,7 @@ export default function CallRoom(props: CallRoomProps) {
       {reaction && <div role="status" className="absolute top-24 inset-x-0 z-30 mx-auto w-fit rounded-full bg-black/80 px-5 py-3">{reaction}</div>}
       <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/50 to-transparent pt-5 pb-6 text-center ${canSwitchCamera ? "pl-16 pr-28 sm:pl-28" : "px-16"}`}>
         <div className="truncate text-xl font-semibold">{title}</div>
-        <div className="mt-1 text-sm text-white/75">{verification ? "🔒 " + status : "Securing call…"}{group&&!alone?" · "+(remotes.length+1)+" in call":""}{sharing?" · Sharing screen":""}</div>
+        <div className="mt-1 text-sm text-white/75">{verification ? "🔒 " + status : "Connecting…"}{group&&!alone?" · "+(remotes.length+1)+" in call":""}{sharing?" · Sharing screen":""}</div>
       </div>
       <button onClick={latest.current.onMinimize} aria-label="Minimize call" className="absolute left-4 top-4 z-30 rounded-full bg-[#202b30] p-3 text-white hover:bg-[#344148]"><Minimize2 size={20}/></button>
       {canSwitchCamera && (
@@ -398,13 +452,13 @@ export default function CallRoom(props: CallRoomProps) {
         </button>
       )}
       <button onClick={()=>{setParticipants(!participants);setMore(false);setSettings(false)}} aria-label="Participants and add people" title="Participants and add people" className="absolute right-4 top-4 z-30 rounded-full bg-[#202b30] p-3 text-white hover:bg-[#344148]"><UserPlus size={20}/></button>
-      {(participants||more) && <div className="absolute right-4 top-16 z-40 max-h-[56%] w-[min(300px,90%)] overflow-auto rounded-3xl border border-white/10 bg-[#1b272d] p-4 text-sm shadow-xl">
-        <button className="float-right p-2" aria-label="Close options" onClick={()=>{setParticipants(false);setMore(false)}}><X size={18}/></button>
-        <h3 className="py-2 font-semibold">{participants?"In this call":"Call options"}</h3>
-        {participants ? <>{[...remotes,...(local?[local]:[])].map(p=><div key={p.identity} className="flex flex-wrap items-center gap-2 py-2"><Avatar name={nameOf(p)} size={34}/>{nameOf(p)}{!p.isMicrophoneEnabled&&<MicOff size={15}/>}{!p.isLocal && <ListenButton person={p}/>}{canEndForAll && !p.isLocal && userOf(p)!==call.createdBy.id && <div className="flex w-full gap-3 text-xs">
+      {(participants||more) && <div className={participants ? "absolute inset-y-3 right-3 z-40 flex w-[min(390px,94%)] flex-col rounded-3xl border border-white/10 bg-[#172329] p-4 text-sm shadow-xl sm:top-16 sm:max-h-[min(78%,680px)]" : "absolute right-4 top-16 z-40 max-h-[56%] w-[min(300px,90%)] overflow-auto rounded-3xl border border-white/10 bg-[#1b272d] p-4 text-sm shadow-xl"}>
+        <button className={participants?"absolute right-3 top-3 p-3":"float-right p-2"} aria-label="Close options" onClick={()=>{setParticipants(false);setMore(false)}}><X size={18}/></button>
+        <h3 className="pb-4 pt-2 text-lg font-semibold">{participants?"Add participants":"Call options"}</h3>
+        {participants ? <InvitePeople key={call.id} call={call}>{[...remotes,...(local?[local]:[])].map(p=><div key={p.identity} className="flex flex-wrap items-center gap-2 py-2"><Avatar name={nameOf(p)} size={34}/>{nameOf(p)}{!p.isMicrophoneEnabled&&<MicOff size={15}/>}{!p.isLocal && <ListenButton person={p}/>}{canEndForAll && !p.isLocal && userOf(p)!==call.createdBy.id && <div className="flex w-full gap-3 text-xs">
           <button className="py-3" onClick={()=>void callsApi.moderate(call.id,userOf(p),"mute").catch(e=>setMicError(e.message))}>Mute mic</button>
           <button className="py-3 text-rose-300" onClick={()=>{if(window.confirm("Remove "+nameOf(p)+" from this call?")) void callsApi.moderate(call.id,userOf(p),"remove").catch(e=>setMicError(e.message))}}>Remove</button>
-        </div>}</div>)}{call.state === "active" && <InvitePeople call={call}/>}</> : <>
+        </div>}</div>)}</InvitePeople> : <>
           <p className="my-2 text-xs text-blue-200">Compare this code with everyone · {verification}</p>
           <div className="flex justify-between">{reactions.map((emoji,index)=><button key={emoji} aria-label={"React "+emoji} className="py-3 text-xl" onClick={()=>{setMore(false);void local?.publishData(Uint8Array.of(index),{reliable:true,topic:reactionTopic}).then(()=>{setReaction("You "+emoji);setTimeout(()=>setReaction(""),3000)}).catch(()=>setMicError("Reaction unavailable"))}}>{emoji}</button>)}</div>
           {mine && call.state==="active" && <Meetings callId={call.id}/>}

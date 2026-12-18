@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Video, VideoOff } from "lucide-react";
 import { useStore } from "@/lib/client/store";
 import { INSECURE_TEXT, callLogText, callMissed, mediaSupported } from "@/lib/client/calls/format";
@@ -59,13 +59,13 @@ export function GroupCallBanner({ groupId }: { groupId: string }) {
 }
 
 /** The compact row a finished call leaves in a chat. Click = call back (personal) or join (a group call still going on). */
-export function CallLogRow({ log, mine, group, time, onClick }: { log: CallLog; mine: boolean; group: boolean; time: string; onClick?: () => void }) {
+export const CallLogRow = memo(function CallLogRow({ messageId, log, mine, group, time, onClick }: { messageId: string; log: CallLog; mine: boolean; group: boolean; time: string; onClick?: (id: string) => void }) {
   const red = callMissed(log.outcome);
   const text = callLogText(log, mine, group);
   const Icon = log.media === "video" ? (red ? VideoOff : Video) : red ? PhoneMissed : group ? Phone : mine ? PhoneOutgoing : PhoneIncoming;
   return (
     <div className={`my-1.5 flex px-[4%] ${group ? "justify-center" : mine ? "justify-end" : "justify-start"}`}>
-      <button type="button" onClick={onClick} disabled={!onClick} title={onClick ? (group ? "Join the call" : log.media === "video" ? "Video call back" : "Call back") : undefined}
+      <button type="button" onClick={onClick ? () => onClick(messageId) : undefined} disabled={!onClick} title={onClick ? (group ? "Join the call" : log.media === "video" ? "Video call back" : "Call back") : undefined}
         className={`flex max-w-[85%] items-center gap-2.5 rounded-2xl px-3 py-2 text-left shadow-[0_1px_2px_rgba(0,0,0,0.12)] transition enabled:hover:brightness-95 disabled:cursor-default ${group ? "glass" : mine ? "bg-[var(--bubble-out)]" : "bg-[var(--bubble-in)]"}`}>
         <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${red ? "bg-[var(--danger)]/12 text-[var(--danger)]" : "bg-[var(--accent-soft)] text-[var(--accent)]"}`}><Icon size={17} /></span>
         <span className="min-w-0">
@@ -75,4 +75,4 @@ export function CallLogRow({ log, mine, group, time, onClick }: { log: CallLog; 
       </button>
     </div>
   );
-}
+});

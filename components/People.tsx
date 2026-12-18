@@ -30,7 +30,7 @@ import { postingPrompt } from "../mobile/src/shared/posting";
 import { ask } from "@/components/Confirm";
 import { failedChatKeys, sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 import { CallHeaderButtons, GroupCallBanner } from "./calls/CallButtons";
-import { useCalls } from "./calls/CallProvider";
+import { useCalls, useCallStarter } from "./calls/CallProvider";
 import { callLogText } from "@/lib/client/calls/format";
 import type { CallLog, ScheduledMessage } from "@/lib/types";
 import { ScheduledBar, editToast, repeatEditPayload, repeatPayload, scheduledToast, useScheduled } from "./Scheduled";
@@ -614,7 +614,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
   onChatId?: (personId: string, chatId: string) => void;
 }) {
   const { state, act, toast } = useStore();
-  const calls = useCalls();
+  const calls = useCallStarter();
   const me = (state as { me?: { id: string; name: string } } | null)?.me;
   const { block, unblock } = useBlocking(reload);
   const [replyTo, setReplyTo] = useState<Message | null>(null);

@@ -2,8 +2,9 @@ import type { CaseStatus, ConversationStatus, OrderStatus, Priority, RequestStat
 
 export const rupees = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
 
+const clockFormat = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
 export function time(ts: number) {
-  return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return Number.isFinite(ts) ? clockFormat.format(ts) : "Invalid Date";
 }
 export function dateTime(ts: number) {
   return new Date(ts).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });

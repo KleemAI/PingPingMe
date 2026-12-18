@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
@@ -257,7 +257,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     let tick = 0;
     const id = setInterval(() => {
       if (!active) return;
-      setNow(Date.now());
+      startTransition(() => setNow(Date.now()));
       tick++;
       if (!live || tick % 5 === 0) {
         void peopleFeed.load(version.current);

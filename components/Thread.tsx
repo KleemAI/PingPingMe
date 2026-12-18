@@ -3,7 +3,7 @@
 import { saveDraft, readDraft } from "@/mobile/src/shared/chatList";
 import { collectPolls, isPollText, type Vote } from "@/mobile/src/shared/polls";
 import { PollEditor, PollCard } from "./ChatPoll";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { ChartNoAxesColumn, Images, FolderOpen, Camera, Music, Share2, Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
 import { dayDivider, time } from "@/lib/format";
@@ -343,6 +343,14 @@ export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = 
   }, [last]);
   const polls = useMemo(() => collectPolls(openAction === "pm.open" || openAction === "group.open" ? messages : []), [messages, openAction]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  // Keep old call rows stable while the overlay connects and live chat events arrive.
+  const callAction = useRef({ byId, onCallClick });
+  useLayoutEffect(() => { callAction.current = { byId, onCallClick }; }, [byId, onCallClick]);
+  const callBack = useCallback((id: string) => {
+    const { byId, onCallClick } = callAction.current;
+    const message = byId.get(id);
+    if (message?.call && !message.deleted) onCallClick?.(message);
+  }, []);
   // Share and forward in conversation order, regardless of tap order.
   const picked = useMemo(() => {
     if (!sel.length) return [];
@@ -393,7 +401,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = 
             <Fragment key={m.id}>
               {newDay && <DayDivider ts={m.createdAt} />}
               <div data-msg={m.id} className={flash === m.id ? "bg-[var(--accent)]/10" : ""}>
-                <CallLogRow log={m.call} mine={s === "right"} group={!!m.system} time={time(m.createdAt)} onClick={onCallClick ? () => onCallClick(m) : undefined} />
+                <CallLogRow messageId={m.id} log={m.call} mine={s === "right"} group={!!m.system} time={time(m.createdAt)} onClick={onCallClick ? callBack : undefined} />
               </div>
             </Fragment>
           );
