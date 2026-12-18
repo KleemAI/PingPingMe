@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import palette from "../mobile/src/shared/palette.json" with { type: "json" };
 import { callDirectory, callRows } from "../mobile/src/shared/calls.ts";
-import { arrange, countInboxes, hasUnread, indexPrefs, liveTab, unreadChats } from "../mobile/src/shared/chatList.ts";
+import { arrange, chatTabs, countInboxes, hasUnread, indexPrefs, liveTab, unreadChats } from "../mobile/src/shared/chatList.ts";
 
 test("manual unread marks match filters and folder badges across chat types", () => {
   const rows = ["conv", "pm", "group"].map(kind => ({ kind, id: "same", unread: 0 }));
@@ -114,13 +114,31 @@ test("customer filters classify visible chats and support without exposing agent
   const peer={id:"a",with:{id:"contact",role:"customer"},messages:[{authorId:"self"}]};
   const pm={kind:"pm",id:"a"}, support={kind:"conv",id:"support"};
   const matches=customerFilters(state,[peer],[],new Set(["pm:contact"]));
-  for(const key of ["Personal","Customers","Open","Mine","Unanswered","Failed sends"]) assert.ok(matches(pm,key),key);
-  for(const key of ["Support","Business","Open","Unassigned","Mine","Unanswered"]) assert.ok(matches(support,key),key);
-  assert.ok(!matches(pm,"Business") && !matches(pm,"Unassigned") && !matches(support,"Customers"));
+  for(const key of ["Personal","Open","Mine","Unanswered","Failed sends"]) assert.ok(matches(pm,key),key);
+  for(const key of ["Support","Open","Unassigned","Mine","Unanswered"]) assert.ok(matches(support,key),key);
+  assert.ok(!matches(pm,"Unassigned") && !matches(support,"Customers") && !matches(support,"Business"));
   assert.ok(!matches({kind:"conv",id:"other"},"Business"));
   for (const [status,label] of [["waiting_customer","Waiting on customer"],["waiting_reseller","Waiting on reseller"],["resolved","Resolved"]]) {
     const match=customerFilters({...state,supportFilter:{status,assigned:true}},[],[],new Set());
     assert.ok(match(support,label) && !match(support,"Unassigned") && !match(support,"Open"));
+  }
+});
+
+test("account roles never create categories or populate a custom folder", () => {
+  const chats = ["customer","customer","admin","reseller"].map((role,i)=>({
+    id:String(i), with:{id:"user"+i,role}, messages:[]
+  }));
+  const match=customerFilters({me:{id:"self"},messages:[]},chats,[],new Set());
+  const refs=chats.map(({id})=>({kind:"pm",id}));
+  for(const ref of refs) {
+    assert.ok(match(ref,"Personal"));
+    assert.ok(!match(ref,"Customers") && !match(ref,"Business"));
+  }
+  assert.deepEqual(chatTabs(indexPrefs(null)).map(t=>t.name),["All"]);
+  for (const name of ["Customers","Business"]) {
+    const ix=indexPrefs({folders:[{id:"custom",name}],chats:[{...refs[1],folders:["custom"]}]});
+    assert.deepEqual(arrange(refs,ix,"custom",r=>r,()=>1),[refs[1]]);
+    assert.equal(unreadChats(refs,ix,"custom",r=>r,()=>1),1);
   }
 });
 

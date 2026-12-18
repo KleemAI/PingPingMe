@@ -4,7 +4,7 @@ import { attachmentLabel } from "@/mobile/src/shared/chatList";
 import { useChatSelection } from "./useChatSelection";
 import ChatWelcome from "./layout/ChatWelcome";
 import { customerFilters, moreFilters } from "@/mobile/src/shared/customerFilters";
-import { Building2, ChevronDown, SquarePen, ListChecks, SlidersHorizontal, Headphones, UserRound, Inbox, Mail } from "lucide-react";
+import { ChevronDown, SquarePen, ListChecks, SlidersHorizontal, Headphones, UserRound, Inbox, Mail } from "lucide-react";
 import { usePeopleSearch } from "@/lib/client/usePeopleSearch";
 import { TodoButton } from "./Todo";
 import ThemePicker from "./layout/ThemePicker";
@@ -297,7 +297,7 @@ export default function People() {
   },[customer?.me.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [category,setCategory]=useState("All chats");
   const [more,setMore]=useState(false);
-  const options = [["All chats",Inbox],["Unread",Mail],["Personal",UserRound],["Groups",Users],["Customers",MessagesSquare],["Business",Building2],["Support",Headphones],["Communities",Megaphone]] as const;
+  const options = [["All chats",Inbox],["Unread",Mail],["Personal",UserRound],["Groups",Users],["Support",Headphones],["Communities",Megaphone]] as const;
   const {selection,setSelection,clearing,checked,toggleRow,clearSelected}=useChatSelection((r:ChatRef)=>r,reload);
   const [showBlocked, setShowBlocked] = useState(false);
   const [q, setQ] = useState("");
@@ -447,7 +447,7 @@ export default function People() {
         <Modal open={filters} onClose={()=>setFilters(false)} title="Filter chats">
             {me?.role!=="reseller" && <button className="mb-3 flex min-h-11 w-full items-center justify-center rounded-xl bg-[var(--accent-soft)] font-medium text-[var(--accent-strong)]" onClick={()=>{setFilters(false);setCreating(true)}}><SquarePen size={18} className="mr-2"/>New chat</button>}
           <div className="grid grid-cols-2 gap-2">
-            {options.map(([name,Icon])=>!customer&&["Customers","Business","Support"].includes(name)?null:<button key={name} aria-pressed={category===name} onClick={()=>{setCategory(name);setFilters(false)}} className="flex min-h-14 items-center gap-2 rounded-2xl border border-[var(--border)] px-3 text-sm hover:bg-[var(--hover)] aria-pressed:bg-[var(--active)] aria-pressed:border-[var(--accent)]"><Icon size={18}/>{name}{name==="Unread" && <span className="ml-auto rounded-full bg-[var(--accent)] px-2 text-xs leading-5 text-[var(--on-primary)]">{folderUnread(tab)}</span>}{category===name&&<Check size={16}/>}</button>)}
+            {options.map(([name,Icon])=>!customer && name==="Support"?null:<button key={name} aria-pressed={category===name} onClick={()=>{setCategory(name);setFilters(false)}} className="flex min-h-14 items-center gap-2 rounded-2xl border border-[var(--border)] px-3 text-sm hover:bg-[var(--hover)] aria-pressed:bg-[var(--active)] aria-pressed:border-[var(--accent)]"><Icon size={18}/>{name}{name==="Unread" && <span className="ml-auto rounded-full bg-[var(--accent)] px-2 text-xs leading-5 text-[var(--on-primary)]">{folderUnread(tab)}</span>}{category===name&&<Check size={16}/>}</button>)}
           </div>
           {customer && <>
             <button aria-expanded={more} className="mt-3 flex min-h-12 w-full items-center justify-between border-t border-[var(--border)] text-sm font-semibold" onClick={()=>setMore(!more)}>More filters<ChevronDown size={18} className={more?"rotate-180":""}/></button>

@@ -50,7 +50,6 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   const choices = [
     ["All chats","chatbubbles-outline"],["Unread","mail-unread-outline"],
     ["Personal","person-outline"],["Groups","people-outline"],
-    ["Customers","chatbox-outline"],["Business","business-outline"],
     ["Support","headset-outline"],["Communities","megaphone-outline"]
   ] as const;
   const [filter,setFilter] = useState<string>("All chats");
@@ -151,7 +150,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
       <CreateSheet open={filters} title="Filter chats" onClose={()=>setFilters(false)}>
         <Button title="New chat" icon="create-outline" onPress={()=>{setFilters(false);setCreating(true)}} />
         <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
-          {choices.slice(0,6).map(([name,icon])=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:filter===name}} onPress={()=>{setFilter(name);setFilters(false)}}
+          {choices.map(([name,icon])=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:filter===name}} onPress={()=>{setFilter(name);setFilters(false)}}
             style={{flexBasis:"46%",flexGrow:1,minHeight:58,paddingHorizontal:10,alignItems:"center",flexDirection:"row",gap:6,borderWidth:1,borderRadius:16,borderColor:filter===name?c.accent:c.border,backgroundColor:filter===name?c.accentSoft:c.card}}>
             <Ionicons name={icon} size={19} color={c.accentStrong}/><T weight="600" style={{flex:1}} size={14}>{name}</T>
             {name==="Unread" && <Badge n={folderUnread(tab)}/>}
@@ -167,11 +166,6 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           <T muted>{allRows.filter(r=>r.ref && matches(r.ref,name)).length}</T>
           {filter===name && <Ionicons name="checkmark" size={16} color={c.accentStrong}/>}
         </Pressable>)}
-        <View style={{flexDirection:"row",gap:8}}>
-          {choices.slice(6).map(([name,icon])=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:filter===name}} onPress={()=>{setFilter(name);setFilters(false)}} style={{flex:1,minHeight:48,flexDirection:"row",alignItems:"center",gap:6}}>
-            <Ionicons name={icon} size={18} color={c.accentStrong}/><T size={14}>{name}</T>
-          </Pressable>)}
-        </View>
       </CreateSheet>
       {serverSearch ? (
         <>

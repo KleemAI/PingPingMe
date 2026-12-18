@@ -8,7 +8,8 @@ export function customerFilters(cs: CustomerState | null, chats: PersonalChat[] 
   const flags = new Map<string,Set<string>>();
   for (const chat of chats ?? []) {
     const last = chat.messages.slice().reverse().find(m=>!m.deleted && !m.call);
-    const tags = new Set(["Personal",chat.with.role==="customer" ? "Customers" : "Business"]);
+    // An account role does not establish a business relationship with this viewer.
+    const tags = new Set(["Personal"]);
     if (chat.blocked) tags.add("Blocked");
     else {
       tags.add("Open");
@@ -26,7 +27,7 @@ export function customerFilters(cs: CustomerState | null, chats: PersonalChat[] 
     flags.set("group:"+group.id,tags);
   }
   if(cs) {
-    const tags=new Set(["Support","Business"]);
+    const tags=new Set(["Support"]);
     const info=cs.supportFilter;
     const last=cs.messages.slice().reverse().find(m=>!m.deleted && !m.disappeared);
     if(cs.messages.some(m=>m.direction==="in" && !m.deleted && !m.disappeared)) tags.add("Mine");
