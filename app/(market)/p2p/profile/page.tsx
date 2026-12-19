@@ -13,23 +13,21 @@ function VerificationCard() {
 
   const title = <span className="flex items-center gap-2"><ShieldCheck size={16} /> Verification</span>;
 
-  if (me.kind !== "customer") {
+  if (me.kind === "team") {
     return (
       <Card title={title} className="text-[14px]">
-        <p className="p-4">As a <strong>{KIND_LABEL[me.kind].toLowerCase()}</strong> you can buy and sell without extra verification. Customers must verify before selling.</p>
+        <p className="p-4">As a <strong>{KIND_LABEL[me.kind].toLowerCase()}</strong> you can buy and sell. Customers and resellers need seller approval to publish ads.</p>
       </Card>
     );
   }
 
-  // Verification is manual: our team checks the customer and marks them verified in the team app (Customers page).
   return (
     <Card title={title} className="text-[14px]">
       <div className="space-y-4 p-4">
         {me.verification !== "verified" && (
           <div className="space-y-2">
             <p className="flex items-start gap-2 rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2.5 text-amber-900 dark:text-amber-200"><Clock size={18} className="mt-0.5 shrink-0" />
-              <span><strong>Not verified yet.</strong> You can buy straight away. To <strong>sell</strong> (post Sell ads or sell to buyers), our team verifies your account by hand first.</span></p>
-            <p className="text-[13px] text-[var(--muted)]">Our team will contact you on your email to check your details. As soon as they mark you verified, selling opens here automatically — no need to sign in again.</p>
+              <span><strong>Seller verification needed.</strong> You can buy and save Sell ads now. Your ads stay private until your seller account is verified and payment details are added.</span></p>
           </div>
         )}
         {me.verification === "verified" && (

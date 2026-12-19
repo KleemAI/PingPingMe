@@ -9,7 +9,7 @@ import { useStore } from "./store";
 import { emitCallEvent } from "./calls/events";
 import { ensureReminderChannel, notificationsAllowed } from "./reminders";
 import { setLastPushToken } from "./pushToken";
-import { storage } from "./storage";
+import { isolatedMarketTest, storage } from "./storage";
 import { CallNotify } from "../../modules/call-notify";
 
 /**
@@ -133,7 +133,7 @@ export function usePushNotifications() {
   const role = (state as { me?: { role?: string } } | null)?.me?.role;
   const roleRef = useRef(role);
   useLayoutEffect(() => { roleRef.current = role; });
-  const ready = !!token && !!state;
+  const ready = !isolatedMarketTest && !!token && !!state;
 
   // register at every launch / sign-in (the server ties the push token to this signed-in device). A failure is logged
   // and retried (30 s, 2 min, then every 5 min, and on return to the app); a token Firebase rotated is sent again.
@@ -200,7 +200,7 @@ export function usePushNotifications() {
   // "Decline" on the phone-style call notification answers the server itself, with the app closed: it needs the session
   // (written as soon as the token is known; cleared only on sign-out, not while the store is still loading)
   useEffect(() => {
-    if (Platform.OS !== "android" || !storeReady) return;
+    if (isolatedMarketTest || Platform.OS !== "android" || !storeReady) return;
     try { CallNotify?.setSession(token ? server : null, token ?? null); } catch { /* older build */ }
   }, [storeReady, server, token]);
 

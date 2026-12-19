@@ -13,7 +13,7 @@ export type User = {
   usernameClaimed?: boolean; // false → show "Claim your username" (new accounts)
   role: Role;
   resellerId?: string; // for reseller users
-  verified?: boolean; // customers only: may sell on P2P once our team has verified them
+  verified?: boolean; // individual P2P seller approval for customers and resellers
   createdAt?: number; // customers only
   active: boolean;
   passwordHash?: string; // never sent to the browser
@@ -512,6 +512,7 @@ export type P2PAd = {
   delivery?: P2PDelivery; // the ad owner only (to edit it); never sent to other users
   featured: boolean;
   online: boolean;
+  pendingReason?: "verification" | "payment"; // private to the seller
   createdAt: number;
 };
 

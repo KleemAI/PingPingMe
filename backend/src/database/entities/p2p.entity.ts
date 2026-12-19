@@ -30,6 +30,7 @@ export class P2PAdEntity {
   @Column({ name: "delivery_link", type: "text", nullable: true }) deliveryLink: string | null;
   @Column({ name: "delivery_file", type: "jsonb", nullable: true }) deliveryFile: Attachment | null;
   @Column({ default: false }) featured: boolean;
+  /** Owner's intent to publish. Public visibility also requires seller eligibility. */
   @Index() @Column({ default: true }) online: boolean;
   @Column({ name: "created_at", ...TS }) createdAt: number;
 }

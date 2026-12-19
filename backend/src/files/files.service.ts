@@ -1,4 +1,5 @@
 import { restrictedContacts } from "../contacts/visibility";
+import { publicAd } from "../p2p/visibility";
 import { Injectable } from "@nestjs/common";
 import { In, type EntityManager } from "typeorm";
 import type { Attachment, User } from "../common/contract";
@@ -198,12 +199,13 @@ export class FilesService {
       // the team sees the business files, but a file that is only in personal chats / groups is for the people of that
       // chat (checked below), never for every team member who knows its id
       const [w]: { private: boolean; business: boolean }[] = await em.query(
-        `SELECT (EXISTS (SELECT 1 FROM personal_messages WHERE attachments @> $1::jsonb)
+        `SELECT (EXISTS (SELECT 1 FROM p2p_ads WHERE image @> $2::jsonb)
+                 OR EXISTS (SELECT 1 FROM personal_messages WHERE attachments @> $1::jsonb)
                  OR EXISTS (SELECT 1 FROM group_messages WHERE attachments @> $1::jsonb)) AS private,
                 (EXISTS (SELECT 1 FROM messages WHERE attachments @> $1::jsonb)
                  OR EXISTS (SELECT 1 FROM case_evidence WHERE attachments @> $1::jsonb)
                  OR EXISTS (SELECT 1 FROM p2p_messages WHERE attachments @> $1::jsonb)) AS business`,
-        [JSON.stringify([{ id: fileId }])],
+        [JSON.stringify([{ id: fileId }]), ref],
       );
       if (w?.business || (!w?.private && !(await this.officeUploads(em, [fileId])).has(fileId))) return true;
     }
@@ -224,8 +226,8 @@ export class FilesService {
       [JSON.stringify([{ id: fileId }]), user.id],
     );
     if (gm.length) return true;
-    // pictures of P2P listings: anyone signed in browses the market
-    const listing = await em.query(`SELECT 1 FROM p2p_ads WHERE image->>'id' = $1 LIMIT 1`, [fileId]);
+    // Listing photos follow the same visibility as their ad, even by direct URL.
+    const listing = await em.query(`SELECT 1 FROM p2p_ads ad WHERE ad.image->>'id' = $1 AND ${publicAd} LIMIT 1`, [fileId]);
     if (listing.length) return true;
     // photos in to-do notes: whoever can see the task (its owner, or everyone for a shared task)
     const inNote = await em.query(

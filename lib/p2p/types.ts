@@ -58,6 +58,7 @@ export type P2PAd = {
   delivery?: P2PDelivery; // your own ads only (to edit it); never sent to other users
   featured: boolean;
   online: boolean;
+  pendingReason?: "verification" | "payment"; // private to the seller
   createdAt: number;
 };
 

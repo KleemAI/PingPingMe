@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Mail, Megaphone, Paperclip, Settings2, X } from "lucide-react";
-import { completionText, inr, positiveText, SELL_BLOCKED, useP2P, type AdOptions } from "@/lib/p2p/store";
+import { useState } from "react";
+import { Clock, Mail, Megaphone, Paperclip, Settings2, X } from "lucide-react";
+import { completionText, inr, positiveText, useP2P, type AdOptions } from "@/lib/p2p/store";
 import type { P2PAd, P2PAttachment, PaymentMethod } from "@/lib/p2p/types";
 import { Card, Empty, inputCls } from "@/components/ui";
 import { InstantBadge, Stat } from "../_components/bits";
@@ -79,7 +79,8 @@ export default function MyAds() {
   const held = (adId: string) => s.orders.filter((o) => o.adId === adId && ["pending_payment", "paid", "appeal"].includes(o.status)).reduce((n, o) => n + o.qty, 0);
 
   const products = Array.from(new Set([...SUGGESTED, ...s.ads.map((a) => a.product)])).sort();
-  const [f, setF] = useState({ side: (canSell ? "sell" : "buy") as "sell" | "buy", product: "", price: "", qty: "", min: "", max: "", window: "30", terms: "", payments: ["UPI"] as PaymentMethod[] });
+  const [f, setF] = useState({ side: "sell" as "sell" | "buy", product: "", price: "", qty: "", min: "", max: "", window: "30", terms: "", payments: ["UPI"] as PaymentMethod[] });
+  const pending = f.side === "sell" && !canSell;
   const [opt, setOpt] = useState<Opt>(NO_OPT);
   const [err, setErr] = useState("");
   const [toggleErr, setToggleErr] = useState("");
@@ -99,8 +100,6 @@ export default function MyAds() {
   };
   const [ok, setOk] = useState("");
   const set = (p: Partial<typeof f>) => { setF((x) => ({ ...x, ...p })); setErr(""); setOk(""); };
-  // switched to an unverified customer while "Sell" was picked → fall back to "Buy"
-  useEffect(() => { if (!canSell) setF((x) => (x.side === "sell" ? { ...x, side: "buy" } : x)); }, [canSell]);
 
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
@@ -111,19 +110,13 @@ export default function MyAds() {
     const r = await createAd({ side: f.side, product: f.product, price: num(f.price), totalQty: num(f.qty), minAmount: num(f.min), maxAmount: num(f.max), payments: f.payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined, ...o });
     setBusy(false);
     if (!r.ok) return setErr(r.error);
-    setOk("Your ad is live on the market.");
+    setOk(pending ? "Ad saved in My ads. Pending verification." : "Your ad is live on the market.");
     setF((x) => ({ ...x, product: "", price: "", qty: "", min: "", max: "", terms: "" }));
     setOpt(NO_OPT);
   };
 
   return (
     <div className="space-y-5">
-      {!canSell && (
-        <div role="note" className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-[14px] text-amber-900 dark:text-amber-200">
-          <span className="font-semibold">{SELL_BLOCKED}</span>
-          <Link href="/p2p/profile" className="font-semibold underline">See your status →</Link>
-        </div>
-      )}
       {toRelease.map((o) => (
         <Link key={o.id} href={`/p2p/order/${o.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-[14px] text-amber-900 transition hover:bg-amber-500/15 dark:text-amber-200">
           <span><strong>{o.ref} is paid.</strong> {s.merchants.find((m) => m.id === o.buyerId)?.name} says they sent {inr(o.amount)} — check your account and release {o.qty} × {o.product}.</span>
@@ -164,10 +157,15 @@ export default function MyAds() {
                   <Settings2 size={15} /> Options
                 </button>
               )}
-              <button onClick={async () => { const r = await toggleAd(a.id); setToggleErr(r.ok ? "" : r.error); }} aria-pressed={a.online}
+              {a.pendingReason ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] font-semibold text-amber-900 dark:text-amber-200">
+                  <Clock size={15} aria-hidden />
+                  {a.pendingReason === "verification" ? "Pending verification" : <Link href="/p2p/profile" className="underline">Add payment details</Link>}
+                </span>
+              ) : <button onClick={async () => { const r = await toggleAd(a.id); setToggleErr(r.ok ? "" : r.error); }} aria-pressed={a.online}
                 className={`${a.side === "sell" ? "" : "ml-auto "}min-h-10 min-w-24 rounded-full px-4 text-sm font-semibold transition ${a.online ? "bg-[var(--accent)] text-white shadow-[var(--pill-glow)]" : "border border-[var(--border-strong)] text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
                 {a.online ? "Online" : "Offline"}
-              </button>
+              </button>}
               {editing === a.id && (
                 <div className="basis-full space-y-3 border-t border-[var(--border)] pt-4">
                   <SellOptions o={eo} set={(p) => { setEo((x) => ({ ...x, ...p })); setEditErr(""); }} idp={`edit-${a.id}`} />
@@ -188,15 +186,17 @@ export default function MyAds() {
           <form onSubmit={submit} className="space-y-4" noValidate>
             <fieldset className="flex gap-2">
               <legend className="mb-1.5 text-[13px] font-semibold">I want to</legend>
-              {(["sell", "buy"] as const).map((x) => {
-                const off = x === "sell" && !canSell;
-                return (
-                  <label key={x} title={off ? SELL_BLOCKED : undefined} className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-[14px] border-[1.5px] text-[14.5px] capitalize ${off ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${f.side === x ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold" : "border-[var(--border-strong)] bg-[var(--input)]"}`}>
-                    <input type="radio" name="side" disabled={off} checked={f.side === x} onChange={() => set({ side: x })} className="accent-[var(--accent)]" />{x}{off ? " (verify first)" : ""}
-                  </label>
-                );
-              })}
+              {(["sell", "buy"] as const).map((x) => (
+                <label key={x} className={`flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-[14px] border-[1.5px] text-[14.5px] capitalize ${f.side === x ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold" : "border-[var(--border-strong)] bg-[var(--input)]"}`}>
+                  <input type="radio" name="side" checked={f.side === x} onChange={() => set({ side: x })} className="accent-[var(--accent)]" />{x}
+                </label>
+              ))}
             </fieldset>
+            {pending && (
+              <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-900 dark:text-amber-200">
+                Save your ad now. Only you can see it until your seller account is verified and payment details are added.
+              </p>
+            )}
             <label className="block text-[13px] font-semibold">Product
               <input value={f.product} onChange={(e) => set({ product: e.target.value })} list="p2p-products" maxLength={80} placeholder="Type or pick a product" className={`${inputCls} mt-1.5 h-11`} />
               <datalist id="p2p-products">{products.map((p) => <option key={p} value={p} />)}</datalist>
@@ -225,12 +225,12 @@ export default function MyAds() {
             <label className="block text-[13px] font-semibold">Terms for buyers (optional)
               <textarea value={f.terms} onChange={(e) => set({ terms: e.target.value })} rows={3} placeholder="e.g. Ships within 2 days after release. 1-year warranty." className={`${inputCls} mt-1.5`} />
             </label>
-            {f.side === "sell" && !me.payTo?.upi && !me.payTo?.bank && (
+            {f.side === "sell" && canSell && !me.payTo?.upi && !me.payTo?.bank && (
               <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-900 dark:text-amber-200">Add where buyers pay you on your <Link href="/p2p/profile" className="font-semibold underline">Profile</Link> before posting a Sell ad.</p>
             )}
             {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
             {ok && <p role="status" className="rounded-[14px] border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">{ok}</p>}
-            <button type="submit" disabled={busy} className="min-h-12 w-full rounded-[14px] bg-[var(--primary)] text-[16px] font-bold text-[var(--on-primary)] transition hover:brightness-90 disabled:opacity-45">Publish ad</button>
+            <button type="submit" disabled={busy} className="min-h-12 w-full rounded-[14px] bg-[var(--primary)] text-[16px] font-bold text-[var(--on-primary)] transition hover:brightness-90 disabled:opacity-45">{busy ? "Saving…" : pending ? "Save ad" : "Publish ad"}</button>
           </form>
         </Card>
       </div>

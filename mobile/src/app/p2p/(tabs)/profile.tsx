@@ -13,7 +13,7 @@ const KIND = { team: "Team member", reseller: "Reseller", customer: "Customer" }
 /** Your P2P profile: trust numbers, verification, where buyers pay you — and, for customers, the account settings. */
 export default function P2PProfile() {
   const { c } = useTheme();
-  const { s, me, canSell, isCustomer, isTeam, run } = useP2P();
+  const { s, me, canSell, isTeam, run } = useP2P();
   const [f, setF] = useState({ upi: me.payTo?.upi ?? "", bank: me.payTo?.bank ?? "", accountName: me.payTo?.accountName ?? me.name });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const done = s.orders.filter((o) => o.status === "completed").length;
@@ -42,11 +42,11 @@ export default function P2PProfile() {
         <Stat label="Your orders" value={`${done} / ${s.orders.length}`} />
       </View>
 
-      {isCustomer && (
+      {!isTeam && (
         <Card title="Verification" icon="shield-checkmark-outline">
           <T size={13.5} style={{ padding: 14 }}>{canSell
             ? "You are verified. You can post Sell ads and sell to buyers."
-            : "Not verified yet. You can buy straight away. To sell, our team verifies your account by hand — they'll contact you by email. Selling opens here automatically once they do."}</T>
+            : "You can buy and save Sell ads now. Your ads stay private until your seller account is verified and payment details are added."}</T>
         </Card>
       )}
 

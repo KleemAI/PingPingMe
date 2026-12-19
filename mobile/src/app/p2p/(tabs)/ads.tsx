@@ -1,25 +1,20 @@
 import { Switch, View } from "react-native";
 import { router } from "expo-router";
 import { useTheme } from "@/lib/theme";
-import { inr, SELL_BLOCKED, useP2P } from "@/lib/p2p";
+import { inr, useP2P } from "@/lib/p2p";
 import { Button, Card, Empty, Pill, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 
 /** Your own ads: switch them on/off the market, see what is held by open orders, post new ones. */
 export default function MyAds() {
   const { c } = useTheme();
-  const { s, canSell, run } = useP2P();
+  const { s, run } = useP2P();
   const mine = s.ads.filter((a) => a.merchantId === s.meId).sort((a, b) => b.createdAt - a.createdAt);
   const toRelease = s.orders.filter((o) => o.sellerId === s.meId && o.status === "paid");
   const held = (adId: string) => s.orders.filter((o) => o.adId === adId && ["pending_payment", "paid", "appeal"].includes(o.status)).reduce((n, o) => n + o.qty, 0);
 
   return (
     <ScrollPad>
-      {!canSell && (
-        <View style={{ backgroundColor: c.note, borderColor: c.noteBorder, borderWidth: 1, borderRadius: 12, padding: 12 }}>
-          <T size={13.5} weight="600" color={c.noteText}>{SELL_BLOCKED}</T>
-        </View>
-      )}
       {toRelease.map((o) => (
         <Button key={o.id} variant="outline" icon="alert-circle-outline" title={`${o.ref} is paid — check & release`} onPress={() => router.push({ pathname: "/p2p/order/[id]", params: { id: o.id } })} />
       ))}
@@ -31,10 +26,22 @@ export default function MyAds() {
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Pill tone={a.side === "sell" ? "green" : "blue"} label={a.side === "sell" ? "Sell" : "Buy"} />
               <T weight="600" style={{ flex: 1 }} numberOfLines={1}>{a.product}</T>
-              <T muted size={12.5}>{a.online ? "Online" : "Offline"}</T>
-              <Switch value={a.online} onValueChange={() => { run("p2p.ad.toggle", { id: a.id }, a.online ? "Ad taken off the market" : "Ad is back on the market").catch(() => {}); }}
-                trackColor={{ true: c.accent, false: c.borderStrong }} thumbColor="#fff" accessibilityLabel={a.online ? "Take offline" : "Put online"} />
+              {!a.pendingReason && (
+                <>
+                  <T muted size={12.5}>{a.online ? "Online" : "Offline"}</T>
+                  <Switch value={a.online} onValueChange={() => { run("p2p.ad.toggle", { id: a.id }, a.online ? "Ad taken off the market" : "Ad is back on the market").catch(() => {}); }}
+                    trackColor={{ true: c.accent, false: c.borderStrong }} thumbColor="#fff" accessibilityLabel={a.online ? "Take offline" : "Put online"} />
+                </>
+              )}
             </View>
+            {a.pendingReason === "verification" && (
+              <View style={{ alignSelf: "flex-start", backgroundColor: c.note, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 }}>
+                <T size={13} weight="600" color={c.noteText}>Pending verification</T>
+              </View>
+            )}
+            {a.pendingReason === "payment" && (
+              <Button variant="outline" icon="wallet-outline" title="Add payment details" onPress={() => router.push("/p2p/profile")} />
+            )}
             <T weight="700" size={18}>{inr(a.price)} <T muted size={12.5}>/ unit</T></T>
             <T muted size={12.5}>{a.availableQty} of {a.totalQty} available · {held(a.id)} held by open orders</T>
             <T muted size={12.5}>Limit {inr(a.minAmount)} – {inr(a.maxAmount)} · {a.payments.join(", ")} · pay within {a.payWindowMin} min</T>

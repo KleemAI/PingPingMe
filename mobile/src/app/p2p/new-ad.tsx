@@ -6,7 +6,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { useTheme } from "@/lib/theme";
 import { useStore } from "@/lib/store";
-import { inr, METHODS, SELL_BLOCKED, useP2P } from "@/lib/p2p";
+import { inr, METHODS, useP2P } from "@/lib/p2p";
 import type { P2PAd, PaymentMethod } from "@/lib/p2p-types";
 import { Button, Chips, Empty, Input, Select, Sheet, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
@@ -183,14 +183,19 @@ function NewAd() {
       price: low, totalQty: qty, minAmount: low, maxAmount: Math.round(high * qty), payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined,
       plans: usePlans ? plans.map((p) => ({ label: p.label.trim(), price: num(p.price), soldOut: p.soldOut || undefined })) : undefined,
       ...o,
-    }, "Your product is live on the market");
+    }, canSell ? "Your product is live on the market" : "Ad saved in My ads. Pending verification.");
     router.back();
   };
 
   return (
     <ScrollPad>
-      {!canSell && <T size={13} color={c.noteText}>{SELL_BLOCKED}</T>}
-      {noPayTo && (
+      {!canSell && (
+        <View style={{ backgroundColor: c.note, borderColor: c.noteBorder, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 }}>
+          <T size={14} weight="600" color={c.noteText}>Pending verification</T>
+          <T size={13} color={c.noteText}>Save your ad now. Only you can see it until your seller account is verified and payment details are added.</T>
+        </View>
+      )}
+      {canSell && noPayTo && (
         <Pressable onPress={() => router.push("/p2p/profile")} style={{ backgroundColor: c.note, borderRadius: 12, padding: 12 }}>
           <T size={13} color={c.noteText}>Add where buyers pay you (UPI or bank) on your Profile before selling. Tap to open Profile.</T>
         </Pressable>
@@ -278,14 +283,9 @@ function NewAd() {
       <Select label="Buyer must pay within" value={f.window} onChange={set("window")} options={["15", "30", "45", "60"].map((w) => ({ value: w, label: `${w} minutes` }))} />
       <DeliveryOptions v={opts} onChange={(x) => { setOpts(x); setErr(""); }} />
       <Input label="Your terms (optional)" multiline value={f.terms} onChangeText={set("terms")} maxLength={500} placeholder="e.g. Code sent in the chat within 5 minutes after payment." />
-      {prices.length > 0 && qty > 0 && <T size={12.5} muted>Buyers see it from {inr(Math.min(...prices))}{f.unit ? ` ${f.unit}` : ""} · {qty} available</T>}
+      {prices.length > 0 && qty > 0 && <T size={12.5} muted>From {inr(Math.min(...prices))}{f.unit ? ` ${f.unit}` : ""} · {qty} available</T>}
       {!!err && <T size={13.5} color={c.danger}>{err}</T>}
-      <Button title="Publish" onPress={submit} disabled={!canSell || noPayTo || uploading} />
-      {(!canSell || noPayTo) && (
-        <T size={12.5} color={c.noteText} style={{ textAlign: "center" }}>
-          {!canSell ? "Publish turns on once our team verifies your account." : "Add your UPI or bank on your P2P Profile to publish."}
-        </T>
-      )}
+      <Button title={canSell ? "Publish" : "Save ad"} onPress={submit} disabled={(canSell && noPayTo) || uploading} />
     </ScrollPad>
   );
 }

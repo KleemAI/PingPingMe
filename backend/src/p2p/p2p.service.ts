@@ -10,6 +10,7 @@ import { PushService, preview } from "../push/push.service";
 import { AlertBus } from "../realtime/alerts.service";
 import { FileEntity, P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity, UserEntity } from "../database/entities";
 import { nextCounter, UnitOfWork, type Tx } from "../database/unit-of-work.service";
+import { publicAd } from "./visibility";
 
 const MIN = 60_000;
 const METHODS = ["UPI", "IMPS", "Bank transfer"] as const;
@@ -26,8 +27,9 @@ const clip = (t: string) => (t.length > 120 ? `${t.slice(0, 117)}…` : t);
 
 export const SELL_BLOCKED = "Selling unlocks after verification is complete.";
 
-/** Team and resellers can always sell; a customer only after our team has verified them (Team → Customers). */
-export const canSell = (u: { role: string; verified?: boolean | null }) => u.role !== "customer" || !!u.verified;
+/** P2P approval belongs to the individual, separately from reseller activation. */
+export const canSell = (u: { role: string; verified?: boolean | null }) =>
+  u.role === "admin" || u.role === "agent" || u.verified === true;
 const kindOf = (role: string) => (role === "reseller" ? "reseller" : role === "customer" ? "customer" : "team") as P2PMerchant["kind"];
 /** The automatic delivery of an ad or order, or undefined when it has none. */
 const deliveryOf = (x: { deliveryLink: string | null; deliveryFile: Attachment | null }): P2PDelivery | undefined =>
@@ -80,7 +82,9 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const me = user.id;
     const team = isTeam(user);
     const [ads, orders, appeals, version] = await Promise.all([
-      em.find(P2PAdEntity, { where: [{ online: true }, { merchantId: me }], order: { createdAt: "DESC" } }),
+      em.createQueryBuilder(P2PAdEntity, "ad")
+        .where(`ad.merchant_id = :me OR (${publicAd})`, { me })
+        .orderBy("ad.createdAt", "DESC").getMany(),
       em.find(P2POrderEntity, { where: [{ buyerId: me }, { sellerId: me }], order: { createdAt: "DESC" } }),
       team ? em.find(P2POrderEntity, { where: { status: "appeal" }, order: { createdAt: "ASC" } }) : Promise.resolve([] as P2POrderEntity[]),
       this.uow.version(),
@@ -96,17 +100,17 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       orderIds.length ? em.find(P2PMessageEntity, { where: { orderId: In(orderIds) }, order: { at: "ASC", seq: "ASC" } }) : Promise.resolve([] as P2PMessageEntity[]),
       em.find(P2PProfileEntity, { where: { userId: In(payToIds) } }),
     ]);
-    const byId = new Map(users.map((u) => [u.id, u]));
     // each product's rating: the 👍 / 👎 buyers gave on its orders
     const adRatings: { ad_id: string; pos: string; total: string }[] = ads.length ? await em.query(
       `SELECT ad_id, count(*) FILTER (WHERE rating = 'positive') AS pos, count(*) AS total FROM p2p_orders
         WHERE ad_id = ANY($1) AND rating IS NOT NULL GROUP BY ad_id`, [ads.map((a) => a.id)]) : [];
     const rated = new Map(adRatings.map((r) => [r.ad_id, { pos: Number(r.pos), total: Number(r.total) }]));
-    const visibleAd = (a: P2PAdEntity) => {
-      if (a.merchantId === me) return true;
-      const owner = byId.get(a.merchantId);
-      // hide ads of disabled accounts, and Sell ads of customers who are not (or no longer) verified
-      return !!owner?.active && (a.side !== "sell" || canSell(owner));
+    const ownProfile = profiles.find((p) => p.userId === me);
+    const ownSeller = users.find((u) => u.id === me);
+    const pendingReason = (a: P2PAdEntity): P2PAd["pendingReason"] => {
+      if (a.merchantId !== me || a.side !== "sell" || !a.online) return;
+      if (!ownSeller || !canSell(ownSeller)) return "verification";
+      if (!ownProfile?.upi && !ownProfile?.bank) return "payment";
     };
 
     const merchants: P2PMerchant[] = users.map((u) => {
@@ -142,10 +146,11 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       version,
       meId: me,
       merchants,
-      ads: ads.filter(visibleAd).map((a): P2PAd => clean({
+      ads: ads.map((a): P2PAd => clean({
         id: a.id, merchantId: a.merchantId, side: a.side as P2PAd["side"], product: a.product, price: a.price, totalQty: a.totalQty,
         availableQty: a.availableQty, minAmount: a.minAmount, maxAmount: a.maxAmount, payments: a.payments as P2PPaymentMethod[],
-        payWindowMin: a.payWindowMin, terms: a.terms ?? undefined, featured: a.featured, online: a.online, createdAt: a.createdAt,
+        payWindowMin: a.payWindowMin, terms: a.terms ?? undefined, featured: a.featured,
+        online: a.online && !pendingReason(a), pendingReason: pendingReason(a), createdAt: a.createdAt,
         category: a.category ?? undefined, image: a.image ?? undefined, unit: a.unit ?? undefined, plans: a.plans?.length ? a.plans : undefined,
         ratingsPos: rated.get(a.id)?.pos ?? 0, ratingsTotal: rated.get(a.id)?.total ?? 0,
         // other users only learn that the ad delivers automatically, never the link or file
@@ -256,8 +261,9 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
   /** p2p.order { adId, qty, paymentMethod } — places an order and holds the stock for the payment window. */
   async placeOrder(tx: Tx, p: Payload) {
     await this.expireDue(tx);
-    const a = await tx.em.findOne(P2PAdEntity, { where: { id: String(p.adId ?? "") } });
-    if (!a || !a.online) throw conflict("This ad is no longer available");
+    const a = await tx.em.createQueryBuilder(P2PAdEntity, "ad")
+      .where("ad.id = :id", { id: String(p.adId ?? "") }).andWhere(publicAd).getOne();
+    if (!a) throw conflict("This ad is no longer available");
     if (a.merchantId === tx.user.id) throw badRequest("You can't trade with your own ad");
     const owner = await tx.em.findOne(UserEntity, { where: { id: a.merchantId } });
     if (!owner?.active) throw conflict("This ad is no longer available");
@@ -427,11 +433,10 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
 
   // ------------------------------------------------------------------ ads & profile
 
-  /** p2p.ad.create — post an ad. Sell ads need a verified account and payment details. */
+  /** Unapproved sellers can save their ad before setting up payments. */
   async createAd(tx: Tx, p: Payload) {
     const side = oneOf(p.side, ["sell", "buy"] as const, "side");
-    if (side === "sell") {
-      if (!canSell(tx.user)) throw forbidden(SELL_BLOCKED);
+    if (side === "sell" && canSell(tx.user)) {
       if (!(await this.hasPayTo(tx, tx.user.id))) throw badRequest("Add where buyers pay you (P2P → Profile) before posting a Sell ad");
     }
     const product = String(p.product ?? "").trim().replace(/\s+/g, " ");
@@ -487,8 +492,10 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
   async toggleAd(tx: Tx, p: Payload) {
     const a = await tx.em.findOne(P2PAdEntity, { where: { id: String(p.id ?? ""), merchantId: tx.user.id } });
     if (!a) throw notFound("Ad");
-    // e.g. after the team removed a customer's verification, their Sell ad can't go back online
-    if (!a.online && a.side === "sell" && !canSell(tx.user)) throw forbidden(SELL_BLOCKED);
+    if (a.side === "sell") {
+      if (!canSell(tx.user)) throw forbidden(SELL_BLOCKED);
+      if (!(await this.hasPayTo(tx, tx.user.id))) throw conflict("Add payment details before publishing");
+    }
     a.online = !a.online;
     await tx.em.save(a);
     return a.online;

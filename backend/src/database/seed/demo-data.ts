@@ -22,7 +22,8 @@ export function seed(): DB {
       { id: "u-admin", name: "Nisha Mali", email: "nisha@company.in", role: "admin", active: true },
       { id: "u-arjun", name: "Arjun Rao", email: "arjun@company.in", role: "agent", active: true },
       { id: "u-sneha", name: "Sneha Iyer", email: "sneha@company.in", role: "agent", active: true },
-      { id: "u-r1", name: "Kiran (TechHub Traders)", email: "kiran@techhub.in", role: "reseller", resellerId: "r1", active: true },
+      // Approved P2P seller for trading tests. The other active partners still need seller approval.
+      { id: "u-r1", name: "Kiran (TechHub Traders)", email: "kiran@techhub.in", role: "reseller", resellerId: "r1", active: true, verified: true },
       { id: "u-r2", name: "Farhan (Metro Electronics)", email: "farhan@metroelec.in", role: "reseller", resellerId: "r2", active: true },
       { id: "u-r3", name: "Lata (GreenLeaf Supplies)", email: "lata@greenleaf.in", role: "reseller", resellerId: "r3", active: true },
       { id: "u-cust1", name: "Rahul Verma", email: "rahul@example.in", role: "customer", active: true },

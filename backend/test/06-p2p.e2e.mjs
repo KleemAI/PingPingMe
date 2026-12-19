@@ -54,12 +54,42 @@ test("a Sell ad needs payment details; then it is on the market", async () => {
   assert.ok(!sellerM.payTo, "payment details are not public");
 });
 
-test("unverified customer can buy but not sell", async () => {
-  assert.equal((await act(buyer.token, "p2p.ad.create", AD)).status, 403);
+test("unverified customers and active resellers can save ads privately without payment details", async () => {
+  const reseller = await login("farhan@metroelec.in");
+  for (const token of [buyer.token, reseller]) {
+    const id = await ok(token, "p2p.ad.create", { ...AD, online: true, verified: true });
+    const mine = (await market(token)).ads.find(a => a.id === id);
+    assert.equal(mine.pendingReason, "verification");
+    assert.equal(mine.online, false);
+    assert.equal((await act(token, "p2p.ad.toggle", { id })).status, 403);
+    assert.equal((await market(token)).ads.find(a => a.id === id).pendingReason, "verification");
+    for (const reader of [team, other.token]) {
+      assert.ok(!(await market(reader)).ads.some(a => a.id === id));
+      assert.equal((await act(reader, "p2p.order", { adId: id, qty: 1, paymentMethod: "UPI" })).status, 409);
+    }
+  }
+});
+
+test("a pending listing image stays private even with its file URL", async () => {
+  const fd = new FormData();
+  fd.append("file", new Blob([Buffer.from("89504e470d0a1a0a30303030", "hex")], { type: "image/png" }), "sample.png");
+  const response = await fetch(API + "/files", { method: "POST", headers: { authorization: `Bearer ${buyer.token}` }, body: fd });
+  assert.equal(response.status, 200);
+  const { id: image } = await response.json();
+  const id = await ok(buyer.token, "p2p.ad.create", { ...AD, image });
+  assert.equal((await market(buyer.token)).ads.find(a => a.id === id).image.id, image);
+  assert.equal((await get("/files/" + image, buyer.token)).status, 200);
+  for (const reader of [other.token, seller, team]) {
+    assert.ok([403, 404].includes((await get("/files/" + image, reader)).status));
+  }
+});
+
+test("an unverified customer can still buy but neither role can sell into a Buy ad", async () => {
   // a Buy ad is fine
   const buyAd = await ok(buyer.token, "p2p.ad.create", { ...AD, side: "buy" });
   // selling into someone's Buy ad is blocked too
   assert.equal((await act(other.token, "p2p.order", { adId: buyAd, qty: 1, paymentMethod: "UPI" })).status, 403);
+  assert.equal((await act(await login("farhan@metroelec.in"), "p2p.order", { adId: buyAd, qty: 1, paymentMethod: "UPI" })).status, 403);
   await ok(buyer.token, "p2p.ad.toggle", { id: buyAd }); // take it offline again
 });
 
@@ -135,16 +165,25 @@ test("appeal: either side opens it after payment; only the team decides", async 
 });
 
 test("after the team verifies a customer, they can sell (once payment details are added)", async () => {
+  const pending = await ok(other.token, "p2p.ad.create", AD);
   await ok(team, "customer.verify", { id: other.id, verified: true });
+  assert.equal((await market(other.token)).ads.find(a => a.id === pending).pendingReason, "payment");
+  assert.ok(!(await market(buyer.token)).ads.some(a => a.id === pending));
   assert.equal((await act(other.token, "p2p.ad.create", AD)).status, 400, "needs payment details");
   await ok(other.token, "p2p.payTo", { bank: "SBI ••1234", accountName: "Other Person" });
   const ad = await ok(other.token, "p2p.ad.create", AD);
+  assert.ok((await market(buyer.token)).ads.some(a => a.id === pending && a.online));
+  await ok(other.token, "p2p.ad.toggle", { id: pending });
   assert.ok((await market(buyer.token)).ads.some((a) => a.id === ad));
   // verification removed → their Sell ad leaves the market and can't be switched back on
   await ok(team, "customer.verify", { id: other.id, verified: false });
   assert.ok(!(await market(buyer.token)).ads.some((a) => a.id === ad));
-  await ok(other.token, "p2p.ad.toggle", { id: ad }); // off
   assert.equal((await act(other.token, "p2p.ad.toggle", { id: ad })).status, 403, "can't go back online");
+  await ok(team, "customer.verify", { id: other.id, verified: true });
+  const publicAds = (await market(buyer.token)).ads;
+  assert.ok(publicAds.some(a => a.id === ad && a.online));
+  assert.ok(!publicAds.some(a => a.id === pending), "manual pause survives reapproval");
+  await ok(team, "customer.verify", { id: other.id, verified: false });
 });
 
 test("payment proof: the buyer uploads it; the seller and the team can open it, nobody else", async () => {

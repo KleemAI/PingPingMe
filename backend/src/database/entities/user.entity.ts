@@ -20,7 +20,7 @@ export class UserEntity {
   @ManyToOne(() => ResellerEntity, { onDelete: "SET NULL", nullable: true, createForeignKeyConstraints: true })
   @JoinColumn({ name: "reseller_id" }) reseller?: ResellerEntity;
   @Column({ default: true }) active: boolean;
-  /** customers only: our team verified them by hand → they may sell on P2P */
+  /** Individual P2P seller approval for customers and resellers. */
   @Column({ default: false }) verified: boolean;
   @Column({ name: "verified_at", ...TS_NULL }) verifiedAt: number | null;
   /** customers only: their contact + web conversation, so their messages reach the team inbox */
