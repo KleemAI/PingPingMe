@@ -11,14 +11,14 @@ This development exercise detects one face, a two-eye blink, the requested head 
 
 ## Manual checks
 
-- In **My ads**, choose **Start camera check**. The app requests camera access only on this action. Cancel or decline access and confirm a retry is available. Camera failure never counts as a completed check.
+- In **Verification**, choose **Start camera check**. The app requests camera access only on this action. Cancel or decline access and confirm a retry is available. Camera failure never counts as a completed check.
 - The preview prefers the front camera. Choose **Switch camera** to use the back camera. The front preview is mirrored. The back preview should be unmirrored. Each switch releases the previous camera and restarts movement detection. Switch back and confirm earlier steps do not carry over. With a single camera, the preview should recover and explain that the other camera is unavailable.
-- Point the **front camera** at an empty wall or cover the selfie lens. Expect **No face detected** and an automatic return to **My ads** after six seconds without a face. Two visible faces should reset the sequence immediately and end it after 2.5 seconds. A single still photo should stall at the blink step. The full challenge lasts up to 25 seconds.
-- Choose **Try again**. Look straight at the front camera, blink slowly with both eyes, turn your head toward the arrow and return to center. Check **Face check passed** in **Profile** on the other device. Ads remain **Pending verification**.
-- Select **Reset camera test** and repeat for the other seller role. Avoid running the check simultaneously on both devices. A new attempt replaces the previous one.
+- Point the **front camera** at an empty wall or cover the selfie lens. Expect **No face detected** and an automatic return to **Verification** after six seconds without a face. Two visible faces should reset the sequence immediately and end it after 2.5 seconds. A single still photo should stall at the blink step. The full challenge lasts up to 25 seconds.
+- Choose **Try again**. Look straight at the front camera, blink slowly with both eyes, turn your head toward the arrow and return to center. Check **Live face check passed** in **Verification** on the other device. Ads remain **Pending verification**.
+- Before choosing files, select **Retake face check** to repeat it. After a pass, continue with [manual seller review](./p2p-seller-review.md). Avoid running the check simultaneously on both devices. A new attempt replaces the previous one.
 
 ## Automated checks
 
 Run `node --test backend/test/p2p-face-camera.e2e.mjs tests/camera-bridge.test.mjs tests/camera-switch.test.mjs` from the repository root for synthetic landmark, WebView event and camera switching tests. To include the local API test, set `P2P_FACE_CAMERA=true` and `API_URL=http://127.0.0.1:4611` in the shell first. That test adds a sample listing and resets Farhan's demo check.
 
-Only an attempt ID, requested direction, timestamp and outcome are needed for the exercise. The application processes video and landmarks on the device. The API drops the attempt ID and timestamp on completion. Expired attempts cannot be submitted. No face image, voice or document is requested by the API.
+Only an attempt ID, requested direction, timestamp and outcome are needed for the exercise. The application processes video and landmarks on the device. The API drops the attempt ID and timestamp on completion. Expired attempts cannot be submitted. The camera endpoint receives no face image, voice or document. A separate submission sends the selected sample files to the admin for manual review.

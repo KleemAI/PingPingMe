@@ -112,6 +112,7 @@ test("customers see only their own account and cannot reach team or reseller dat
     "me.password", "chat.send", "price.request", "chat.disappearing", "message.open",
     "pm.send", "pm.read", "pm.disappearing", "pm.open", "pm.pin", "pm.block", "pm.unblock",
     "msg.star", "msg.edit", "msg.delete", "file.forward", "username.check", "username.claim",
+    "chat.mute", "chat.archive", "chat.clearSelected", "profile.photo",
     "chat.pin", "chat.unread", "chat.clear", "chat.folder", "folder.save", "folder.delete",
     "note.save", "note.delete", "todo.password.create", "todo.password.code", "todo.password.backup",
     "todo.password.recover", "todo.password.rewrap", "todo.password.reset",
@@ -120,7 +121,7 @@ test("customers see only their own account and cannot reach team or reseller dat
   assert.ok(!acts.actions.includes("p2p.resolveAppeal"), "appeal decisions are for the team");
 });
 
-test("team sees customers separately and verifies them by hand", async () => {
+test("customer list and verification permissions follow the configured review flow", async () => {
   const agent = (await (await post("/auth/login", { email: "arjun@company.in", password: "demo123" })).json()).accessToken;
   const kiran = (await (await post("/auth/login", { email: "kiran@techhub.in", password: "demo123" })).json()).accessToken;
   const st = await (await get("/state", agent)).json();
@@ -129,11 +130,12 @@ test("team sees customers separately and verifies them by hand", async () => {
   assert.ok(!(await (await get("/users", agent)).json()).some((u) => u.role === "customer"));
   assert.equal((await post("/actions", { type: "customer.verify", payload: { id: custId, verified: true } }, kiran)).status, 403, "resellers can't verify");
   const v = await post("/actions", { type: "customer.verify", payload: { id: custId, verified: true } }, agent);
-  assert.equal(v.status, 200);
+  const manualReview = !!st.state.sellerReviewEnabled;
+  assert.equal(v.status, manualReview ? 403 : 200);
   const me = await (await get("/auth/me", custToken)).json();
-  assert.equal(me.verified, true, "verification shows up for the customer");
+  assert.equal(me.verified, !manualReview, "agents cannot bypass manual review");
   const r = await fetch(`${API}/customers/${custId}/verification`, { method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${agent}` }, body: JSON.stringify({ verified: false }) });
-  assert.equal(r.status, 200);
+  assert.equal(r.status, manualReview ? 403 : 200);
   assert.equal((await (await get("/auth/me", custToken)).json()).verified, false);
   const admin = (await (await post("/auth/login", { email: "nisha@company.in", password: "demo123" })).json()).accessToken;
   const promote = await fetch(`${API}/users/${custId}`, { method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${admin}` }, body: JSON.stringify({ role: "admin" }) });

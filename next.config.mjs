@@ -10,6 +10,8 @@ const API_URL = (process.env.API_URL ?? "").replace(/\/$/, "");
 const nextConfig = {
   // hide the "N" dev badge — it sat on top of the user's avatar at the bottom of the side menu
   devIndicators: false,
+  // Local seller review accepts four 5 MiB files plus multipart headers.
+  ...(process.env.NODE_ENV === "development" && { experimental: { proxyClientMaxBodySize: "21mb" } }),
   env: {
     // where the browser opens the Socket.IO connection for live updates
     NEXT_PUBLIC_REALTIME_URL: API_URL,

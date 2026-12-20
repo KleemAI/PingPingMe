@@ -10,10 +10,10 @@ Use the [isolated Test 1 setup](./p2p-pending-ads.md) with at least one pending 
 
 ## Cross-device test
 
-1. Sign in as Rahul (customer) on both devices and open **My ads**. Verify the **Live face check** card appears once above the pending ads.
+1. Sign in as Rahul (customer) on both devices and open **Market → Verification**. Verify the **Live face check** card appears once.
 2. On web select **Start face check → Cancel**. Check that nothing changed. Then select **Start face check → Simulate failure**. Refresh and confirm **Face check failed**.
-3. On mobile reopen **Market → My ads** and select **Try again → Simulate pass**. Expect **Face check passed** and a reminder that the ad stays private until seller approval.
-4. Reopen **My ads** and **Profile** on web. Confirm the same result and that all unapproved Sell ads still say **Pending verification**. No buyer should see those ads.
+3. On mobile reopen **Market → Verification** and select **Try again → Simulate pass**. Expect **Face check passed** and a reminder that the ad stays private until seller approval.
+4. Reopen **Verification** on web. Confirm the same result. In **My ads**, all unapproved Sell ads still say **Pending verification**. No buyer should see those ads.
 5. Choose **Reset simulation** to restore **Start face check**. Repeat as GreenLeaf (reseller) using the **P2P** tab and swap the devices for the failure and retry steps.
 
 ## Automated API test

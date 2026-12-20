@@ -1,3 +1,4 @@
+import { faceCameraEnabled } from "../p2p/face-simulation";
 import { Injectable } from "@nestjs/common";
 import { badRequest, conflict, forbidden } from "../common/errors";
 import { Payload, need, newId, oneOf, str } from "../common/util";
@@ -48,6 +49,14 @@ export class UsersService {
   async verifyCustomer(tx: Tx, p: Payload) {
     const u = need(await tx.em.findOne(UserEntity, { where: { id: String(p.id ?? ""), role: "customer" } }), "Customer");
     const verified = p.verified !== false;
+    if (faceCameraEnabled()) {
+      if (tx.user.role !== "admin") throw forbidden("Admins only");
+      if (verified) throw conflict("Review the seller's documents in Market → Verification");
+      if (u.verified) {
+        await tx.em.query("DELETE FROM p2p_seller_reviews WHERE seller_id=$1", [u.id]);
+        await tx.em.query("DELETE FROM p2p_test_camera_checks WHERE user_id=$1", [u.id]);
+      }
+    }
     if (u.verified === verified) return;
     u.verified = verified;
     u.verifiedAt = verified ? Date.now() : null;

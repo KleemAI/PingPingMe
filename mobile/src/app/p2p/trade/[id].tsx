@@ -173,7 +173,11 @@ export default function Checkout() {
 
       <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: Math.max(insets.bottom, 14), gap: 8, borderTopWidth: 1, borderColor: g.divider, backgroundColor: g.screen }}>
         {own && <Text style={{ fontSize: 13, color: g.muted, textAlign: "center" }}>This is your own listing.</Text>}
-        {blocked && <Text style={{ fontSize: 13, color: c.noteText, textAlign: "center" }}>{SELL_BLOCKED}</Text>}
+        {blocked && (
+          <Pressable accessibilityRole="link" onPress={() => router.navigate("/p2p/verification")} style={{ paddingVertical: 12 }}>
+            <Text style={{ fontSize: 13, color: c.noteText, textAlign: "center" }}>{SELL_BLOCKED} See your status ›</Text>
+          </Pressable>
+        )}
         <Pressable onPress={place} disabled={own || blocked || busy || tooFew || !mailOk || (!!a.plans?.length && !plan)}
           style={({ pressed }) => ({ height: 56, borderRadius: 18, backgroundColor: g.chipOn, boxShadow: g.pillGlow, alignItems: "center", justifyContent: "center", opacity: own || blocked || busy || tooFew || !mailOk ? 0.4 : pressed ? 0.85 : 1 })}>
           <Text style={{ fontSize: 19, fontWeight: "800", color: g.chipOnText }}>{busy ? "Creating…" : "Create order"}</Text>

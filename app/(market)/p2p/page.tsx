@@ -96,7 +96,7 @@ export default function P2PMarket() {
       {side === "sell" && !canSell && (
         <div role="note" className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-[14px] text-amber-900 dark:text-amber-200">
           <span className="font-semibold">Selling unlocks after verification is complete.</span>
-          <Link href="/p2p/profile" className="font-semibold underline">See your status →</Link>
+          <Link href="/p2p/verification" className="font-semibold underline">See your status →</Link>
         </div>
       )}
 

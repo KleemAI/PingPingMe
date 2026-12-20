@@ -56,6 +56,7 @@ function open(d: Data, role?: string): boolean {
   } else if (d.type === "meeting" && d.id && /^[a-f0-9]{32}$/.test(d.id)) {
     router.push({pathname:"/meeting",params:{reminder:d.id}});
   } else if (d.type === "support") router.push("/shop/support");
+  else if (d.type === "p2p-verification" && (role === "customer" || role === "reseller")) router.navigate("/p2p/verification");
   else if (d.type === "p2p-order" && d.kind === "appeal") router.push("/p2p/appeals"); // the team decides it — not part of the order
   else if (d.type === "p2p-order" && d.id) router.push({ pathname: "/p2p/order/[id]", params: { id: d.id } });
   else if (d.type === "pm" && d.id) router.push({ pathname: "/people/[id]", params: { id: d.id } });
@@ -82,13 +83,14 @@ function openTap(r: Notifications.NotificationResponse, role?: string) {
 }
 
 /** Android channels, made before the server can send anything (it can't until the token is registered). */
-async function setupChannels() {
+async function setupChannels(sellerOnly = false) {
   if (Platform.OS !== "android") return;
   await ensureReminderChannel();
   await Notifications.setNotificationChannelAsync(CHANNEL, {
     name: "Messages", description: "New chat messages", importance: AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250], lightColor: "#2f7fe0", lockscreenVisibility: AndroidNotificationVisibility.PRIVATE,
   });
+  if (sellerOnly) return;
   // new P2P orders on your ads ring loud, like a delivery app
   await Notifications.setNotificationChannelAsync(ORDERS, {
     name: "New orders", description: "Someone placed an order on your listing", importance: AndroidImportance.MAX,
@@ -133,7 +135,12 @@ export function usePushNotifications() {
   const role = (state as { me?: { role?: string } } | null)?.me?.role;
   const roleRef = useRef(role);
   useLayoutEffect(() => { roleRef.current = role; });
-  const ready = !isolatedMarketTest && !!token && !!state;
+  // A USB seller test can opt in to approvals without subscribing this phone to other test activity.
+  const sellerOnly = __DEV__ && isolatedMarketTest && Platform.OS === "android"
+    && process.env.EXPO_PUBLIC_P2P_APPROVAL_PUSH === "true"
+    && server === process.env.EXPO_PUBLIC_API_URL && /^https?:\/\/127\.0\.0\.1:\d+$/.test(server)
+    && (role === "customer" || role === "reseller");
+  const ready = (!isolatedMarketTest || sellerOnly) && !!token && !!state;
 
   // register at every launch / sign-in (the server ties the push token to this signed-in device). A failure is logged
   // and retried (30 s, 2 min, then every 5 min, and on return to the app); a token Firebase rotated is sent again.
@@ -159,7 +166,11 @@ export function usePushNotifications() {
         if (cancelled) return;
         const push = await getToken(native);
         if (cancelled) return;
-        const res = await api("/api/v1/push/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: push, platform: Platform.OS === "android" && CallNotify?.enableMessagePreview ? "android-p" : Platform.OS }) });
+        const route = sellerOnly ? "/api/v1/push/register-seller" : "/api/v1/push/register";
+        const body = sellerOnly ? { token: push } : {
+          token: push, platform: Platform.OS === "android" && CallNotify?.enableMessagePreview ? "android-p" : Platform.OS,
+        };
+        const res = await api(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         if (!res.ok) throw new Error(`server said ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
         if (cancelled) return;
         registered = native;
@@ -175,7 +186,8 @@ export function usePushNotifications() {
         tries = 0;
       } catch (e) {
         done = false;
-        console.warn(`Push sign-up failed, calls and messages won't ring while the app is closed: ${(e as Error)?.message ?? e}`);
+        console.warn(sellerOnly ? "Seller approval notification registration failed. Retrying." :
+          `Push sign-up failed, calls and messages won't ring while the app is closed: ${(e as Error)?.message ?? e}`);
         if (!cancelled) timer = setTimeout(() => void register(), [30_000, 120_000, 300_000][Math.min(tries++, 2)]);
       } finally {
         busy = false;
@@ -185,7 +197,7 @@ export function usePushNotifications() {
       }
     };
     (async () => {
-      try { await setupChannels(); } catch (e) { console.warn(`Notification channels: ${(e as Error)?.message ?? e}`); }
+      try { await setupChannels(sellerOnly); } catch (e) { console.warn(`Notification channels: ${(e as Error)?.message ?? e}`); }
       // one permission prompt (shared with reminders); the token is registered either way, so allowing it later works
       const allowed = await notificationsAllowed("once").catch(() => false);
       if (cancelled) return;
@@ -195,7 +207,7 @@ export function usePushNotifications() {
     const app = AppState.addEventListener("change", (s) => { if (s === "active" && !done) void register(); });
     const rotated = Notifications.addPushTokenListener(device => { void register(device); });
     return () => { cancelled = true; clearTimeout(timer); app.remove(); rotated.remove(); };
-  }, [ready, token, api, server]);
+  }, [ready, token, api, server, sellerOnly]);
 
   // "Decline" on the phone-style call notification answers the server itself, with the app closed: it needs the session
   // (written as soon as the token is known; cleared only on sign-out, not while the store is still loading)
@@ -207,16 +219,20 @@ export function usePushNotifications() {
   // tapped → open the chat (also when the tap started the app)
   useEffect(() => {
     if (Platform.OS === "web" || !ready) return;
-    const sub = Notifications.addNotificationResponseReceivedListener((r) => openTap(r, roleRef.current));
+    const handleTap = (r: Notifications.NotificationResponse) => {
+      if (sellerOnly && r.notification.request.content.data?.type !== "p2p-verification") return;
+      openTap(r, roleRef.current);
+    };
+    const sub = Notifications.addNotificationResponseReceivedListener(handleTap);
     // a call push while the app is open: normally the socket already rang, this covers a socket that is down
     const got = Notifications.addNotificationReceivedListener((n) => {
       const d = (n.request.content.data ?? {}) as Data;
-      if (d.type === "call" && d.callId) emitCallEvent({ type: "push", callId: d.callId, quiet: true });
+      if (!sellerOnly && d.type === "call" && d.callId) emitCallEvent({ type: "push", callId: d.callId, quiet: true });
     });
     try {
       const r = Notifications.getLastNotificationResponse();
-      if (r) openTap(r, roleRef.current);
+      if (r) handleTap(r);
     } catch { /* not on this platform */ }
     return () => { sub.remove(); got.remove(); };
-  }, [ready]);
+  }, [ready, sellerOnly]);
 }

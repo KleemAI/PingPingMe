@@ -6,16 +6,24 @@ import { env } from "../config/env";
 import { P2PAdEntity, UserEntity } from "../database/entities";
 import type { Tx } from "../database/unit-of-work.service";
 
-// This fixture is available only on an explicitly enabled local development
-// API. Neither seller approval nor ad visibility reads the simulation table.
+const loopback = ["127.0.0.1", "localhost", "[::1]"];
+
+// Simulation remains strictly local. A remote test database may only use the camera flow.
 function localTest() {
   if (!["development", "test"].includes(env.nodeEnv) || !env.databaseUrl) return false;
-  const local = ["127.0.0.1", "localhost", "[::1]"];
-  return local.includes(process.env.API_HOST ?? "") && local.includes(new URL(env.databaseUrl).hostname);
+  return loopback.includes(process.env.API_HOST ?? "") && loopback.includes(new URL(env.databaseUrl).hostname);
+}
+
+function neonCameraTest() {
+  const target = process.env.P2P_NEON_TEST_TARGET;
+  if (!target || env.nodeEnv !== "development" || !loopback.includes(process.env.API_HOST ?? "")) return false;
+  if (!env.databaseUrl || !env.dbSsl || env.dbSync || env.allowReset || env.seedDemo) return false;
+  const db = new URL(env.databaseUrl);
+  return db.hostname.endsWith(".neon.tech") && db.host + db.pathname === target;
 }
 
 export function faceCameraEnabled() {
-  return process.env.P2P_FACE_CAMERA === "true" && localTest();
+  return process.env.P2P_FACE_CAMERA === "true" && (localTest() || neonCameraTest());
 }
 
 export function faceSimulationEnabled() {

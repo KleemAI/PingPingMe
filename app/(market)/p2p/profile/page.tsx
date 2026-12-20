@@ -1,45 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { BadgeCheck, Clock, ShieldCheck, Wallet } from "lucide-react";
+import { BadgeCheck, Wallet } from "lucide-react";
 import { completionText, positiveText, useP2P } from "@/lib/p2p/store";
 import { Avatar, Button, Card, Field, inputCls } from "@/components/ui";
 import { Stat } from "../_components/bits";
-import { FaceCheck } from "../_components/FaceCheck";
 
 const KIND_LABEL = { team: "Team member", reseller: "Reseller", customer: "Customer" } as const;
-
-function VerificationCard() {
-  const { me } = useP2P();
-
-  const title = <span className="flex items-center gap-2"><ShieldCheck size={16} /> Verification</span>;
-
-  if (me.kind === "team") {
-    return (
-      <Card title={title} className="text-[14px]">
-        <p className="p-4">As a <strong>{KIND_LABEL[me.kind].toLowerCase()}</strong> you can buy and sell. Customers and resellers need seller approval to publish ads.</p>
-      </Card>
-    );
-  }
-
-  return (
-    <Card title={title} className="text-[14px]">
-      <div className="space-y-4 p-4">
-        {me.verification !== "verified" && (
-          <div className="space-y-2">
-            <p className="flex items-start gap-2 rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2.5 text-amber-900 dark:text-amber-200"><Clock size={18} className="mt-0.5 shrink-0" />
-              <span><strong>Seller verification needed.</strong> You can buy and save Sell ads now. Your ads stay private until your seller account is verified and payment details are added.</span></p>
-          </div>
-        )}
-        {me.verification === "verified" && (
-          <p className="flex items-start gap-2 rounded-[14px] border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3 py-2.5"><BadgeCheck size={18} className="mt-0.5 shrink-0 text-[var(--accent-strong)]" />
-            <span><strong>You are verified.</strong> You can now post Sell ads and sell to buyers.</span></p>
-        )}
-
-      </div>
-    </Card>
-  );
-}
 
 /** Where buyers send money. Shown only to the buyer of an open order — never on the public market. */
 function PayToCard() {
@@ -92,10 +59,7 @@ export default function P2PProfile() {
         <Stat label="Positive feedback" value={positiveText(me)} />
         <Stat label="Completed / all orders" value={`${done} / ${mine.length}`} />
       </div>
-      <div className="grid gap-5 md:grid-cols-2">
-          {(s.faceSimulation || s.faceCamera) && process.env.NODE_ENV === "development" ? <FaceCheck key={s.meId} /> : <VerificationCard />}
-        <PayToCard />
-      </div>
+      <PayToCard />
     </div>
   );
 }

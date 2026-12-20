@@ -262,7 +262,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     const meeting=await this.meeting(em,code);
     if(meeting.owner!==user.id && !meeting.subscribers.includes(user.id)) throw forbidden("Set a reminder first");
     if(meeting.starts<=Date.now()+30000) throw conflict("Choose a later meeting");
-    const registered=await em.query("SELECT 1 FROM push_tokens WHERE user_id=$1 LIMIT 1",[user.id]);
+    const registered=await em.query("SELECT 1 FROM push_tokens WHERE user_id=$1 AND platform <> 'p2p-only' LIMIT 1",[user.id]);
     if(!registered.length) throw conflict("No phone registered for notifications. Open the app and check notification permissions.");
     setTimeout(async()=>{
       try {

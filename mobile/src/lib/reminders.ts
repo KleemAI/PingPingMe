@@ -74,6 +74,12 @@ function setHandler() {
         return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: canChime(), shouldSetBadge: false };
       }
       const d = n.request.content.data ?? {};
+      // Keep the approval in the notification tray even when the seller is online.
+      // MessageAlerts plays the foreground chime. A missed approval has no live banner.
+      if (d.type === "p2p-verification") {
+        const alert = AppState.currentState !== "active" || d.catchUp === true;
+        return { shouldShowBanner: alert, shouldShowList: true, shouldPlaySound: alert, shouldSetBadge: false };
+      }
       // an incoming call while the app is open: the full-screen incoming call rings instead
       // Chat updates are already shown by MessageAlerts while the app is active.
       if (d.type === "call" || (AppState.currentState === "active" && ["pm","group","conv","support"].includes(String(d.type)))) return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };

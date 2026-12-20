@@ -1,4 +1,4 @@
-import { Controller, Get } from "@nestjs/common";
+import { Controller, Get, Header } from "@nestjs/common";
 import type { User } from "../common/contract";
 import { AllowCustomer, CurrentUser } from "../auth/decorators";
 import { P2PService } from "./p2p.service";
@@ -12,6 +12,6 @@ export class P2PController {
   constructor(private readonly p2p: P2PService) {}
 
   /** The market for you: online ads (+ your own), your orders with their chats, and — for the team — open appeals. */
-  @Get()
+  @Get() @Header("Cache-Control", "private, no-store")
   state(@CurrentUser() u: User) { return this.p2p.state(u); }
 }

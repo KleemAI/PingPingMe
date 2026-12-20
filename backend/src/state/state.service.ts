@@ -1,3 +1,4 @@
+import { faceCameraEnabled } from "../p2p/face-simulation";
 import { restrictedIds } from "../contacts/visibility";
 import { Injectable } from "@nestjs/common";
 import { In } from "typeorm";
@@ -12,7 +13,7 @@ import {
 } from "../database/entities";
 import {
   groupBy, toActivity, toCase, toCompany, toContact, toConversation, toMessage, toOrder, toQuote, toReminder, toRequest,
-  toProduct, toReseller, toSavedReply, toSettings, toUser, messagesFor, teamVisible } from "../database/mappers";
+  toProduct, toReseller, toSavedReply, toSettings, toSessionUser, toUser, messagesFor, teamVisible } from "../database/mappers";
 import { UnitOfWork } from "../database/unit-of-work.service";
 import { CustomerService } from "../customer/customer.service";
 import { BroadcastsService } from "../broadcasts/broadcasts.service";
@@ -35,7 +36,7 @@ export class StateService {
   /** The account as it is in the database now (as the sign-in check gives it), or null when it is gone. */
   async currentUser(id: string): Promise<User | null> {
     const row = await this.uow.manager.findOne(UserEntity, { where: { id } });
-    return row ? toUser(row) : null;
+    return row ? toSessionUser(row) : null;
   }
 
   async forUser(user: User): Promise<TeamState | ResellerState | CustomerState> {
@@ -99,6 +100,7 @@ export class StateService {
     const hiddenForMe = new Set(((await em.query(`SELECT message_id FROM message_hides WHERE user_id = $1`, [user.id])) as { message_id: string }[]).map((r) => r.message_id));
     return {
       scope: "team",
+      ...(faceCameraEnabled() && { sellerReviewEnabled: true }),
       me: user,
       db: {
         version,

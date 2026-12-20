@@ -7,7 +7,7 @@ import { DISPOSABLE_DOMAINS } from "../security/limits";
 import { JwtService } from "@nestjs/jwt";
 import { UnitOfWork } from "../database/unit-of-work.service";
 import { ActivityEntity, ResellerEntity, SessionEntity, UserEntity } from "../database/entities";
-import { toUser } from "../database/mappers";
+import { toSessionUser } from "../database/mappers";
 import { badRequest, conflict, forbidden, notFound, unauthorized } from "../common/errors";
 import { newId } from "../common/util";
 import { SYSTEM_USER } from "../common/system-user";
@@ -78,7 +78,7 @@ export class AuthService {
       id: sid, userId: row.id, name: cleanName(ctx.deviceName) || describeBrowser(ctx.userAgent), kind: mobile ? "mobile" : ctx.userAgent ? "web" : "api",
       ip: String(ctx.ip ?? "").slice(0, 64), createdAt: now, lastSeenAt: now, expiresAt: exp ? exp * 1000 : now + 7 * 24 * 3600_000, revokedAt: null,
     });
-    const user = toUser(row);
+    const user = toSessionUser(row);
     // `token`, `role` and `name` keep the response compatible with the existing web/mobile login screens.
     return { ok: true, accessToken, token: accessToken, role: user.role, name: user.name, user };
   }
@@ -209,7 +209,7 @@ export class AuthService {
     if (now - session.lastSeenAt > SEEN_EVERY) {
       this.uow.manager.update(SessionEntity, { id: session.id }, { lastSeenAt: now }).catch(() => {}); // best effort, not awaited
     }
-    return { user: toUser(row), sid: session.id };
+    return { user: toSessionUser(row), sid: session.id };
   }
 
   // ------------------------------------------------------------------ linked devices

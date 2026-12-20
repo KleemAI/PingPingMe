@@ -1,10 +1,11 @@
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 
-// The USB test server has its own users. Never load the normal session into
-// that server or overwrite it when signing into a simulated seller account.
-export const isolatedMarketTest = __DEV__ && process.env.EXPO_PUBLIC_APP_ENV === "p2p-test";
-const storageKey = (key: string) => isolatedMarketTest ? `p2p_test_${key}` : key;
+// Each test database has its own sessions and saved server address.
+const testPrefix = !__DEV__ ? "" : process.env.EXPO_PUBLIC_APP_ENV === "p2p-neon-test"
+  ? "p2p_neon_test_" : process.env.EXPO_PUBLIC_APP_ENV === "p2p-test" ? "p2p_test_" : "";
+export const isolatedMarketTest = !!testPrefix;
+const storageKey = (key: string) => testPrefix + key;
 
 // Session token lives in the iOS Keychain / Android Keystore. (Web preview falls back to localStorage.)
 export const storage = {

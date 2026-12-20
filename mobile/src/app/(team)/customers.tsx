@@ -13,7 +13,7 @@ type F = "unverified" | "verified" | "all";
 /** Self-registered customers. Verification is manual: check the person, then tap Verify — they can then sell on P2P. */
 export default function Customers() {
   const { c } = useTheme();
-  const { db, act } = useTeam();
+  const { db, act, team, me } = useTeam();
   const [f, setF] = useState<F>("unverified");
   const [q, setQ] = useState("");
   const all = db.customers ?? [];
@@ -41,7 +41,7 @@ export default function Customers() {
         data={list}
         keyExtractor={(u) => u.id}
         contentContainerStyle={{ paddingBottom: 40 }}
-        ListHeaderComponent={<T muted size={12.5} style={{ paddingHorizontal: 14, paddingBottom: 8 }}>Customers can buy on P2P right away. Check who they are, then verify them so they can sell too.</T>}
+        ListHeaderComponent={<T muted size={12.5} style={{ paddingHorizontal: 14, paddingBottom: 8 }}>Customers can buy immediately. Admins review seller applications in Market → Verification.</T>}
         ListEmptyComponent={<Empty icon="people-outline" title={f === "unverified" ? "Nobody waiting" : "No customers here"} text="Customers appear here when they sign up on the website or app." />}
         renderItem={({ item: u }) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: c.card, borderBottomWidth: 1, borderColor: c.border }}>
@@ -57,7 +57,9 @@ export default function Customers() {
             <Button small variant="outline" icon="chatbubble-outline" title="Chat" onPress={() => router.push({
               pathname:"/people/[id]", params:{id:"new",userId:u.id,name:u.name,role:"customer"}
             })} />
-            {u.verified
+            {team.sellerReviewEnabled && (!u.verified || me.role !== "admin")
+              ? me.role === "admin" && <Button small variant="outline" title="Reviews" onPress={() => router.push("/p2p/verification")} />
+              : u.verified
               ? <Button small variant="outline" title="Remove" onPress={() => setVerified(u, false)} />
               : <Button small icon="lock-open-outline" title="Unlock" onPress={() => setVerified(u, true)} />}
           </View>

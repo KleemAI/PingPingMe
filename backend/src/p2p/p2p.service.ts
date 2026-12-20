@@ -1,3 +1,4 @@
+import { SellerReviewService } from "./seller-review.service";
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { In } from "typeorm";
 import type { Attachment, P2PAd, P2PDelivery, P2PMerchant, P2POrder, P2PPaymentMethod, P2PState, User } from "../common/contract";
@@ -53,7 +54,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger("P2P");
   private timer?: NodeJS.Timeout;
 
-  constructor(private readonly uow: UnitOfWork, private readonly files: FilesService, private readonly push: PushService, private readonly alerts: AlertBus) {}
+  constructor(private readonly uow: UnitOfWork, private readonly files: FilesService, private readonly push: PushService, private readonly alerts: AlertBus, private readonly reviews: SellerReviewService) {}
 
   async onModuleInit() {
     await prepareFaceSimulation(this.uow.manager);
@@ -151,6 +152,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     return {
       version,
       meId: me,
+      ...await this.reviews.state(user),
       ...(faceSimulation && { faceSimulation }),
       ...(faceCamera && { faceCamera }),
       merchants,

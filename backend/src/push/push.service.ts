@@ -71,10 +71,10 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() { this.sub?.unsubscribe(); }
 
   /** POST /push/register { token, platform } — this phone wants notifications for the signed-in account. */
-  async register(user: User, sid: string, token: unknown, platform: unknown) {
+  async register(user: User, sid: string, token: unknown, platform: unknown, sellerOnly = false) {
     const t = String(token ?? "").trim();
     if (!TOKEN_RE.test(t)) throw badRequest("Not an Expo push token");
-    const p = platform === "ios" ? "ios" : platform === "android-p" ? "android-p" : "android";
+    const p = sellerOnly ? "p2p-only" : platform === "ios" ? "ios" : platform === "android-p" ? "android-p" : "android";
     // one token belongs to one account: whoever signs in on this phone now gets its notifications
     await this.uow.manager.upsert(PushTokenEntity, { token: t, userId: user.id, sessionId: sid, platform: p, updatedAt: Date.now() }, ["token"]);
     return { ok: true };
@@ -151,7 +151,9 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   async send(userIds: string[], push: Push) {
     for (let i = 0; i < userIds.length; i += TOKEN_PAGE) {
       const rows: { token: string; platform:string }[] = await this.uow.manager.query(
-        `SELECT token, platform FROM push_tokens WHERE user_id = ANY($1::text[])`, [userIds.slice(i, i + TOKEN_PAGE)]);
+        `SELECT token, platform FROM push_tokens p WHERE user_id = ANY($1::text[])
+         AND (platform <> 'p2p-only' OR EXISTS (SELECT 1 FROM sessions s WHERE s.id=p.session_id
+           AND s.user_id=p.user_id AND s.revoked_at IS NULL AND s.expires_at > now()))`, [userIds.slice(i, i + TOKEN_PAGE)]);
       await this.deliverByPlatform(rows, push);
     }
   }
@@ -172,6 +174,15 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async deliverByPlatform(rows: {token:string;platform:string}[], push:Push) {
+    // Isolated seller tests opt in only to the generic approval, never to chats, groups or calls.
+    if (rows.some(row => row.platform === "p2p-only")) {
+      if (push.data.type === "p2p-verification") {
+        const tokens = rows.filter(row => row.platform === "p2p-only").map(row => row.token);
+        await this.deliver(tokens, { title: push.title, body: push.body, data: { type: "p2p-verification" } });
+      }
+      rows = rows.filter(row => row.platform !== "p2p-only");
+      if (!rows.length) return;
+    }
     const preview = rows.filter(r => push.previewAt && r.platform === "android-p");
     if (!preview.length) return this.deliver(rows.map(r=>r.token),push);
     // A single high-priority data packet lets the native service display one

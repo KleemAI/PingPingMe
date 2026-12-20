@@ -7,7 +7,6 @@ import { completionText, inr, positiveText, useP2P, type AdOptions } from "@/lib
 import type { P2PAd, P2PAttachment, PaymentMethod } from "@/lib/p2p/types";
 import { Card, Empty, inputCls } from "@/components/ui";
 import { InstantBadge, Stat } from "../_components/bits";
-import { FaceCheck } from "../_components/FaceCheck";
 
 /** Suggestions only — sellers can type any product. */
 const SUGGESTED = ["Smart Watch S2", "Bluetooth Speaker Mini", "Laptop Stand", "Power Bank 20000mAh"];
@@ -111,6 +110,7 @@ export default function MyAds() {
     const r = await createAd({ side: f.side, product: f.product, price: num(f.price), totalQty: num(f.qty), minAmount: num(f.min), maxAmount: num(f.max), payments: f.payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined, ...o });
     setBusy(false);
     if (!r.ok) return setErr(r.error);
+    if (pending) requestAnimationFrame(() => document.getElementById("my-ads")?.scrollIntoView({ block: "start" }));
     setOk(pending ? "Ad saved in My ads. Pending verification." : "Your ad is live on the market.");
     setF((x) => ({ ...x, product: "", price: "", qty: "", min: "", max: "", terms: "" }));
     setOpt(NO_OPT);
@@ -134,8 +134,7 @@ export default function MyAds() {
 
       <div className="flex flex-wrap items-start gap-5">
         <section className="min-w-0 flex-[999_1_520px] space-y-3">
-          <h1 className="text-2xl font-semibold">My ads</h1>
-          <FaceCheck key={s.meId} />
+          <h1 id="my-ads" className="scroll-mt-28 text-2xl font-semibold">My ads</h1>
           {toggleErr && <p role="alert" className="rounded-[14px] border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm font-medium text-[var(--danger)]">{toggleErr}</p>}
           {mine.length === 0 && <Card><Empty icon={Megaphone} title="No ads yet" text="Post your first ad with the form." /></Card>}
           {mine.map((a) => (
@@ -162,7 +161,7 @@ export default function MyAds() {
               {a.pendingReason ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] font-semibold text-amber-900 dark:text-amber-200">
                   <Clock size={15} aria-hidden />
-                  {a.pendingReason === "verification" ? "Pending verification" : <Link href="/p2p/profile" className="underline">Add payment details</Link>}
+                  {a.pendingReason === "verification" ? <Link href="/p2p/verification" className="underline underline-offset-2">Pending verification</Link> : <Link href="/p2p/profile" className="underline">Add payment details</Link>}
                 </span>
               ) : <button onClick={async () => { const r = await toggleAd(a.id); setToggleErr(r.ok ? "" : r.error); }} aria-pressed={a.online}
                 className={`${a.side === "sell" ? "" : "ml-auto "}min-h-10 min-w-24 rounded-full px-4 text-sm font-semibold transition ${a.online ? "bg-[var(--accent)] text-white shadow-[var(--pill-glow)]" : "border border-[var(--border-strong)] text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
@@ -184,7 +183,7 @@ export default function MyAds() {
         </section>
 
         <Card className="min-w-0 flex-[1_1_380px] p-5">
-          <h2 className="mb-4 text-lg font-semibold">Post an ad</h2>
+          <h2 id="post-ad" className="mb-4 scroll-mt-40 text-lg font-semibold">Post an ad</h2>
           <form onSubmit={submit} className="space-y-4" noValidate>
             <fieldset className="flex gap-2">
               <legend className="mb-1.5 text-[13px] font-semibold">I want to</legend>

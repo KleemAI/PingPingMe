@@ -59,6 +59,7 @@ type Ctx = {
   canSell: boolean;
   isCustomer: boolean;
   isTeam: boolean;
+  isAdmin: boolean;
   /** Run a p2p.* action (errors are shown as a toast and re-thrown) and reload the market. */
   run: (type: string, payload: Record<string, unknown>, okText?: string) => Promise<unknown>;
   /** Send a chat message for the outbox (instant send): no loader, no toast — the bubble shows how it went. Throws the
@@ -89,6 +90,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   }, [api]);
 
   // reload whenever anything changes on the server (the app store follows Socket.IO "changed" pushes)
+  const isAdmin = state?.scope === "team" && state.me.role === "admin";
   const appVersion = state ? (state.scope === "team" ? state.db.version : state.version) : 0;
   useEffect(() => {
     let active = true;
@@ -131,8 +133,9 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       canSell: me.verification === "verified",
       isCustomer: me.kind === "customer",
       isTeam: me.kind === "team",
+      isAdmin,
     };
-  }, [s, now, run, say, reload]);
+  }, [s, now, isAdmin, run, say, reload]);
 
   if (!value) {
     if (!err) return <ScreenSkeleton />;

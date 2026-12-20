@@ -37,6 +37,7 @@ export const isEmail = (v: string) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s
 
 type Ctx = {
   s: P2PState;
+  refresh: () => Promise<void>;
   now: number;
   me: Merchant;
   merchant: (id: string) => Merchant | undefined;
@@ -46,6 +47,7 @@ type Ctx = {
   canSell: boolean;
   isCustomer: boolean;
   isTeam: boolean;
+  isAdmin: boolean;
   placeOrder: (adId: string, qty: number, method: PaymentMethod, email?: string, planId?: string) => Promise<Result>;
   markPaid: (orderId: string, proof?: File) => Promise<Result>;
   release: (orderId: string) => Promise<Result>;
@@ -85,6 +87,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // reload whenever anything changes on the server (the app store follows Socket.IO "changed" pushes)
+  const isAdmin = state?.scope === "team" && state.me.role === "admin";
   const appVersion = state ? (state.scope === "team" ? state.db.version : state.version) : 0;
   useEffect(() => { refresh(); }, [refresh, appVersion]);
 
@@ -144,13 +147,14 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     const me = merchant(s.meId);
     if (!me) return null;
     return {
-      s, now, me, merchant,
+      s, now, me, merchant, refresh,
       ad: (id) => s.ads.find((a) => a.id === id),
       order: (id) => s.orders.find((o) => o.id === id) ?? s.appeals.find((o) => o.id === id),
       myRole: (o) => (o.buyerId === s.meId ? "buyer" : o.sellerId === s.meId ? "seller" : null),
       canSell: canSellAs(me),
       isCustomer: me.kind === "customer",
       isTeam: me.kind === "team",
+      isAdmin,
       placeOrder: (adId, qty, method, email, planId) => run("p2p.order", { adId, qty, paymentMethod: method, email, planId }),
       markPaid: async (id, file) => {
         let proof: string | undefined;
@@ -172,7 +176,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       setPayTo: (p) => run("p2p.payTo", p),
       resolveAppeal: (id, outcome, note) => run("p2p.resolveAppeal", { id, outcome, note }),
     };
-  }, [s, now, run, sendMessage, upload, withFile]);
+  }, [s, now, isAdmin, run, sendMessage, upload, withFile]);
 
   if (!value) {
     // still on the way: the market's shape; a failed load keeps its message + Try again

@@ -164,8 +164,14 @@ test("appeal: either side opens it after payment; only the team decides", async 
   assert.equal(m.merchants.find((x) => x.id === m.meId).cancelled, 1, "a team decision doesn't count against the buyer");
 });
 
-test("after the team verifies a customer, they can sell (once payment details are added)", async () => {
+test("pending ads respect the configured seller approval and payment requirements", async () => {
   const pending = await ok(other.token, "p2p.ad.create", AD);
+  if ((await market(team)).sellerApplications) {
+    assert.equal((await act(team, "customer.verify", { id: other.id, verified: true })).status, 409);
+    assert.equal((await market(other.token)).ads.find(a => a.id === pending).pendingReason, "verification");
+    assert.ok(!(await market(buyer.token)).ads.some(a => a.id === pending));
+    return; // the full approval, email and re-publication flow runs in p2p-seller-review.e2e.mjs
+  }
   await ok(team, "customer.verify", { id: other.id, verified: true });
   assert.equal((await market(other.token)).ads.find(a => a.id === pending).pendingReason, "payment");
   assert.ok(!(await market(buyer.token)).ads.some(a => a.id === pending));

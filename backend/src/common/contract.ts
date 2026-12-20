@@ -14,6 +14,7 @@ export type User = {
   role: Role;
   resellerId?: string; // for reseller users
   verified?: boolean; // individual P2P seller approval for customers and resellers
+  sellerApprovedAt?: number; // only present on the signed-in seller
   createdAt?: number; // customers only
   active: boolean;
   passwordHash?: string; // never sent to the browser
@@ -393,6 +394,7 @@ export type TaskPerson = { id: string; name: string; kind: "team" | "reseller" |
 export type Broadcast = { id: string; title: string; message?: string; dueAt: number; createdBy: string; createdByName: string; createdAt: number };
 
 export type TeamState = {
+  sellerReviewEnabled?: boolean;
   scope: "team";
   me: User;
   db: Omit<DB, "processedEvents" | "counters" | "files">;
@@ -548,8 +550,24 @@ export type P2POrder = {
   messages: P2PMessage[];
 };
 
+export type SellerReview = {
+  status: "pending" | "changes" | "email_pending" | "approved";
+  reason?: string;
+};
+export type SellerApplication = {
+  id: string;
+  name: string;
+  role: "customer" | "reseller";
+  email: string;
+  status: "pending" | "email_pending";
+  submittedAt: number;
+  documents: ("pdf" | "jpg" | "png")[];
+};
+
 /** GET /p2p — the market for the signed-in user. `appeals` is filled for the team only. */
 export type P2PState = {
+  sellerReview?: SellerReview;
+  sellerApplications?: SellerApplication[]; // only admins receive the review queue
   /** Private development fixture for the signed-in seller. Never grants selling rights. */
   faceSimulation?: "ready" | "failed" | "passed";
   faceCamera?: "ready" | "passed" | "no_face" | "multiple" | "motion";

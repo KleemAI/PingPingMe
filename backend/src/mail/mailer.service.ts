@@ -1,7 +1,11 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { readFileSync } from "node:fs";
+import { parse } from "dotenv";
 import { env } from "../config/env";
+import { seed } from "../database/seed/demo-data";
+import { sellerApprovalEmail } from "./seller-approval";
 
-type Transport = { sendMail(m: { from: string; to: string; subject: string; text: string; html?: string }): Promise<{accepted: unknown[]}> };
+type Transport = { sendMail(m: { from: string; to: string | { address: string; name: string }; subject: string; text: string; html?: string }): Promise<{accepted: unknown[]}> };
 
 /**
  * Sends email over SMTP (works with Resend, Brevo, Gmail, Zoho… — see backend/.env.example).
@@ -14,13 +18,39 @@ export class Mailer {
 
   get configured() { return env.mailReady; }
 
-  private async getTransport() {
-    if (this.transport) return this.transport;
+  private makeTransport(s: typeof env.smtp) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const nodemailer = require("nodemailer") as { createTransport(o: unknown): Transport };
-    const s = env.smtp;
-    this.transport = nodemailer.createTransport({ host: s.host, port: s.port, secure: s.port === 465, auth: s.user ? { user: s.user, pass: s.pass } : undefined });
-    return this.transport;
+    return nodemailer.createTransport({ host: s.host, port: s.port, secure: s.port === 465, auth: s.user ? { user: s.user, pass: s.pass } : undefined });
+  }
+
+  // The USB test server keeps regular mail in a local inbox. Only seller approvals
+  // may use its explicitly configured Gmail override. Never redirect other emails.
+  async sendSellerApproval(to: string, role: string): Promise<boolean> {
+    if (!/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(to)) return false;
+    try {
+      let smtp = env.smtp;
+      const demo = seed().users.some(user => user.email.toLowerCase() === to.toLowerCase());
+      const gmailEnv = process.env.P2P_APPROVAL_GMAIL_ENV;
+      if (gmailEnv && !demo && env.nodeEnv === "development") {
+        const config = parse(readFileSync(gmailEnv));
+        const user = config.SMTP_USER;
+        const port = Number(config.SMTP_PORT);
+        if (config.SMTP_HOST !== "smtp.gmail.com" || ![465, 587].includes(port) || !user || !config.SMTP_PASS) {
+          throw new Error("Invalid Gmail configuration");
+        }
+        smtp = { host: "smtp.gmail.com", port, user, pass: config.SMTP_PASS, from: "pingpingme <" + user + ">" };
+      }
+      if (demo && !["localhost", "127.0.0.1", "::1"].includes(smtp.host)) return false;
+      if (!smtp.host || !smtp.user || !smtp.pass) return false;
+      const result = await this.makeTransport(smtp).sendMail({
+        from: smtp.from, to: { name: "", address: to }, ...sellerApprovalEmail(role),
+      });
+      return result.accepted.length === 1;
+    } catch (error) {
+      this.log.error("Seller approval email failed (" + (error?.code ?? "configuration or SMTP error") + ")");
+      return false;
+    }
   }
 
   async send(to: string, subject: string, text: string, html?: string) {
@@ -29,7 +59,8 @@ export class Mailer {
       return false;
     }
     try {
-      const receipt = await (await this.getTransport()).sendMail({ from: env.smtp.from, to, subject, text, html });
+      this.transport ??= this.makeTransport(env.smtp);
+      const receipt = await this.transport.sendMail({ from: env.smtp.from, to, subject, text, html });
       return receipt.accepted.length > 0;
     } catch (e) {
       this.log.error(`Could not send "${subject}" to ${to}: ${(e as Error).message}`);

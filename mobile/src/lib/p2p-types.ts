@@ -100,7 +100,23 @@ export type P2POrder = {
   messages: P2PMessage[];
 };
 
+export type SellerReview = {
+  status: "pending" | "changes" | "email_pending" | "approved";
+  reason?: string;
+};
+export type SellerApplication = {
+  id: string;
+  name: string;
+  role: "customer" | "reseller";
+  email: string;
+  status: "pending" | "email_pending";
+  submittedAt: number;
+  documents: ("pdf" | "jpg" | "png")[];
+};
+
 export type P2PState = {
+  sellerReview?: SellerReview;
+  sellerApplications?: SellerApplication[]; // only admins receive the review queue
   /** Private development fixture for the signed-in seller. Never grants selling rights. */
   faceSimulation?: "ready" | "failed" | "passed";
   faceCamera?: "ready" | "passed" | "no_face" | "multiple" | "motion";

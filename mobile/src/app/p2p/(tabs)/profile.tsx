@@ -7,12 +7,10 @@ import { completionText, positiveText, useP2P } from "@/lib/p2p";
 import { Avatar, Badge, Button, Card, Input, Row, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import { Stat } from "@/components/P2P";
-import { FaceCheck } from "@/components/p2p/FaceCheck";
-import { isolatedMarketTest } from "@/lib/storage";
 
 const KIND = { team: "Team member", reseller: "Reseller", customer: "Customer" } as const;
 
-/** Your P2P profile: trust numbers, verification, where buyers pay you — and, for customers, the account settings. */
+/** Your P2P profile: trust numbers, where buyers pay you — and, for customers, the account settings. */
 export default function P2PProfile() {
   const { c } = useTheme();
   const { s, me, canSell, isTeam, run } = useP2P();
@@ -43,14 +41,6 @@ export default function P2PProfile() {
         <Stat label="Positive feedback" value={positiveText(me)} />
         <Stat label="Your orders" value={`${done} / ${s.orders.length}`} />
       </View>
-
-      {isolatedMarketTest && (s.faceSimulation || s.faceCamera) ? <FaceCheck key={s.meId} /> : !isTeam && (
-        <Card title="Verification" icon="shield-checkmark-outline">
-          <T size={13.5} style={{ padding: 14 }}>{canSell
-            ? "You are verified. You can post Sell ads and sell to buyers."
-            : "You can buy and save Sell ads now. Your ads stay private until your seller account is verified and payment details are added."}</T>
-        </Card>
-      )}
 
       <Card title="Where buyers pay you" icon="wallet-outline">
         <View style={{ padding: 16, gap: 12 }}>

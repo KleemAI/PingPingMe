@@ -138,7 +138,7 @@ export default function TradePage() {
             {own && <p className="text-sm text-[var(--muted)]">This is your own ad.</p>}
             {blocked && (
               <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
-                {SELL_BLOCKED} <Link href="/p2p/profile" className="font-semibold underline">See your status</Link>
+                {SELL_BLOCKED} <Link href="/p2p/verification" className="font-semibold underline">See your status</Link>
               </p>
             )}
             <button type="submit" disabled={own || blocked || busy || needsPlan}

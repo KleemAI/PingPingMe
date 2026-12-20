@@ -13,12 +13,18 @@ export async function readCameraCheck(em: EntityManager, user: User): Promise<P2
   return row?.result ?? "ready";
 }
 
+async function reviewInProgress(tx: Tx) {
+  const [row] = await tx.em.query("SELECT 1 FROM p2p_seller_reviews WHERE seller_id=$1 AND status IN ('pending','email_pending')", [tx.user.id]);
+  return !!row;
+}
+
 export async function cameraCheck(tx: Tx, payload: Payload) {
   if (!faceCameraEnabled() || !eligible(tx.user)) throw forbidden("Camera check is unavailable");
   const id = await requirePendingAd(tx);
   const { step, attempt, result } = payload;
   const size = Object.keys(payload).length;
   if (step === "reset" && size === 1) {
+    if (await reviewInProgress(tx)) throw conflict("Your documents are already under review");
     await tx.em.query("DELETE FROM p2p_test_camera_checks WHERE user_id = $1", [id]);
     return "ready";
   }

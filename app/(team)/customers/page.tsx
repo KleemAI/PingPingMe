@@ -68,13 +68,15 @@ export default function CustomersPage() {
             <Button variant="outline" size="sm" disabled={busy === c.id} onClick={() => openChat(c.id,c.name)} title="Private chat with this customer">
               <MessageCircle size={14} /> Message
             </Button>
-            {c.verified
+            {team?.sellerReviewEnabled && (!c.verified || team.me.role !== "admin")
+              ? team.me.role === "admin" && <Button size="sm" variant="outline" onClick={() => router.push("/p2p/verification")}>Seller reviews</Button>
+              : c.verified
               ? <Button variant="outline" size="sm" disabled={busy === c.id} onClick={() => setVerified(c.id, c.name, false)}>Remove verification</Button>
               : <Button size="sm" disabled={busy === c.id} onClick={() => setVerified(c.id, c.name, true)}><BadgeCheck size={14} /> Unlock</Button>}
           </div>
         ))}
       </div>
-      <p className="text-[12.5px] text-[var(--muted)]">Before verifying, check the person yourself (for example a call and an ID document). Every verify / remove is saved in the activity log.</p>
+      <p className="text-[12.5px] text-[var(--muted)]">Seller applications are reviewed in Market → Verification. Approval changes are saved in the activity log.</p>
     </div>
   );
 }

@@ -184,7 +184,8 @@ function NewAd() {
       plans: usePlans ? plans.map((p) => ({ label: p.label.trim(), price: num(p.price), soldOut: p.soldOut || undefined })) : undefined,
       ...o,
     }, canSell ? "Your product is live on the market" : "Ad saved in My ads. Pending verification.");
-    router.back();
+    if (canSell) router.back();
+    else router.dismissTo("/p2p/ads");
   };
 
   return (

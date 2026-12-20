@@ -1,10 +1,9 @@
-import { Switch, View } from "react-native";
+import { Pressable, Switch, View } from "react-native";
 import { router } from "expo-router";
 import { useTheme } from "@/lib/theme";
 import { inr, useP2P } from "@/lib/p2p";
 import { Button, Card, Empty, Pill, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
-import { FaceCheck } from "@/components/p2p/FaceCheck";
 
 /** Your own ads: switch them on/off the market, see what is held by open orders, post new ones. */
 export default function MyAds() {
@@ -16,7 +15,6 @@ export default function MyAds() {
 
   return (
     <ScrollPad>
-      <FaceCheck key={s.meId} />
       {toRelease.map((o) => (
         <Button key={o.id} variant="outline" icon="alert-circle-outline" title={`${o.ref} is paid — check & release`} onPress={() => router.push({ pathname: "/p2p/order/[id]", params: { id: o.id } })} />
       ))}
@@ -37,9 +35,13 @@ export default function MyAds() {
               )}
             </View>
             {a.pendingReason === "verification" && (
-              <View style={{ alignSelf: "flex-start", backgroundColor: c.note, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 }}>
-                <T size={13} weight="600" color={c.noteText}>Pending verification</T>
-              </View>
+              <Pressable accessibilityRole="link" accessibilityHint="Open seller verification"
+                onPress={() => router.navigate("/p2p/verification")}
+                style={{ alignSelf: "flex-start", minHeight: 44, justifyContent: "center" }}>
+                <T size={13} weight="600" color={c.noteText} style={{ backgroundColor: c.note, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6 }}>
+                  Pending verification ›
+                </T>
+              </Pressable>
             )}
             {a.pendingReason === "payment" && (
               <Button variant="outline" icon="wallet-outline" title="Add payment details" onPress={() => router.push("/p2p/profile")} />

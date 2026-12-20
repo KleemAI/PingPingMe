@@ -18,6 +18,13 @@ export const toUser = (u: UserEntity): User =>
     ...(u.role === "customer" ? { createdAt: u.createdAt ? new Date(u.createdAt).getTime() : undefined, contactId: u.contactId ?? undefined } : {}),
   }) as User;
 
+// Approval notifications belong only to the account owner, never to directory entries.
+export function toSessionUser(row: UserEntity): User {
+  const user = toUser(row);
+  if (user.verified && row.verifiedAt) user.sellerApprovedAt = row.verifiedAt;
+  return user;
+}
+
 export const toCompany = (c: CompanyEntity): Company => clean({ ...c }) as Company;
 
 export const toContact = (c: ContactEntity): Contact => {

@@ -10,7 +10,8 @@ export type User = {
   usernameClaimed?: boolean; // false → show "Claim your username" (new accounts)
   role: Role;
   resellerId?: string; // for reseller users
-  verified?: boolean; // customers only: may sell on P2P once our team has verified them
+  verified?: boolean; // individual P2P seller approval for customers and resellers
+  sellerApprovedAt?: number; // only present on the signed-in seller
   createdAt?: number; // customers only
   active: boolean;
   passwordHash?: string; // never sent to the browser
@@ -360,6 +361,7 @@ export type ChatPref = { archived?: boolean; mutedUntil?: number; deletedAt?: nu
 export type ChatPrefs = { folders: ChatFolder[]; chats: ChatPref[] };
 
 export type TeamState = {
+  sellerReviewEnabled?: boolean;
   scope: "team";
   me: User;
   db: Omit<DB, "processedEvents" | "counters" | "files">;
