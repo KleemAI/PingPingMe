@@ -4,6 +4,7 @@
   "private": true,
   "description": "Business Messaging API — NestJS + TypeScript + PostgreSQL (Neon) + Socket.IO",
   "scripts": {
+    "prepare:camera": "node scripts/prepare-camera.mjs",
     "build": "nest build",
     "prestart": "nest build",
     "start": "node dist/main",
@@ -44,6 +45,7 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@mediapipe/tasks-vision": "0.10.32",
     "@nestjs/cli": "^11.0.10",
     "@types/express": "^5.0.3",
     "@types/multer": "^2.0.0",

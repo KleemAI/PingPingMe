@@ -4,3 +4,4 @@ dist/
 *.tsbuildinfo
 logs/
 tools/
+public/p2p-camera/vendor/

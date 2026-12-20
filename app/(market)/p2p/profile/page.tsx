@@ -5,6 +5,7 @@ import { BadgeCheck, Clock, ShieldCheck, Wallet } from "lucide-react";
 import { completionText, positiveText, useP2P } from "@/lib/p2p/store";
 import { Avatar, Button, Card, Field, inputCls } from "@/components/ui";
 import { Stat } from "../_components/bits";
+import { FaceCheck } from "../_components/FaceCheck";
 
 const KIND_LABEL = { team: "Team member", reseller: "Reseller", customer: "Customer" } as const;
 
@@ -92,7 +93,7 @@ export default function P2PProfile() {
         <Stat label="Completed / all orders" value={`${done} / ${mine.length}`} />
       </div>
       <div className="grid gap-5 md:grid-cols-2">
-        <VerificationCard />
+          {(s.faceSimulation || s.faceCamera) && process.env.NODE_ENV === "development" ? <FaceCheck key={s.meId} /> : <VerificationCard />}
         <PayToCard />
       </div>
     </div>

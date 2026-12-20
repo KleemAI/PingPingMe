@@ -4,6 +4,7 @@ import { useTheme } from "@/lib/theme";
 import { inr, useP2P } from "@/lib/p2p";
 import { Button, Card, Empty, Pill, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
+import { FaceCheck } from "@/components/p2p/FaceCheck";
 
 /** Your own ads: switch them on/off the market, see what is held by open orders, post new ones. */
 export default function MyAds() {
@@ -15,6 +16,7 @@ export default function MyAds() {
 
   return (
     <ScrollPad>
+      <FaceCheck key={s.meId} />
       {toRelease.map((o) => (
         <Button key={o.id} variant="outline" icon="alert-circle-outline" title={`${o.ref} is paid — check & release`} onPress={() => router.push({ pathname: "/p2p/order/[id]", params: { id: o.id } })} />
       ))}

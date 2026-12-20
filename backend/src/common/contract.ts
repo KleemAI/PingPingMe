@@ -550,6 +550,9 @@ export type P2POrder = {
 
 /** GET /p2p — the market for the signed-in user. `appeals` is filled for the team only. */
 export type P2PState = {
+  /** Private development fixture for the signed-in seller. Never grants selling rights. */
+  faceSimulation?: "ready" | "failed" | "passed";
+  faceCamera?: "ready" | "passed" | "no_face" | "multiple" | "motion";
   version: number;
   meId: string;
   merchants: P2PMerchant[];

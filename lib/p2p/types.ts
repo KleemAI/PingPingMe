@@ -101,6 +101,9 @@ export type P2POrder = {
 };
 
 export type P2PState = {
+  /** Private development fixture for the signed-in seller. Never grants selling rights. */
+  faceSimulation?: "ready" | "failed" | "passed";
+  faceCamera?: "ready" | "passed" | "no_face" | "multiple" | "motion";
   version: number;
   meId: string;
   merchants: Merchant[];

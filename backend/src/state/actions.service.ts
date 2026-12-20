@@ -19,6 +19,8 @@ import { SettingsService } from "../settings/settings.service";
 import { UsersService } from "../users/users.service";
 import { WorkspaceService } from "../workspace/workspace.service";
 import { P2PService } from "../p2p/p2p.service";
+import { faceCameraEnabled, faceSimulationEnabled, simulateFace } from "../p2p/face-simulation";
+import { cameraCheck } from "../p2p/face-camera";
 import { PeopleService } from "../people/people.service";
 import { GroupsService } from "../people/groups.service";
 import { CommunitiesService } from "../people/communities.service";
@@ -241,6 +243,8 @@ export class ActionsService {
       "pm.unblock": (t, p) => people.unblock(t, p),
     };
     this.reseller = {
+      ...(faceCameraEnabled() && { "p2p.face.camera": cameraCheck }),
+      ...(faceSimulationEnabled() && { "p2p.face.simulate": simulateFace }),
       ...personalChat,
       ...chatList,
       ...schedule,
@@ -258,6 +262,8 @@ export class ActionsService {
       ...market,
     };
     this.customer = {
+      ...(faceCameraEnabled() && { "p2p.face.camera": cameraCheck }),
+      ...(faceSimulationEnabled() && { "p2p.face.simulate": simulateFace }),
       "chat.send": (t, p) => customer.sendMessage(t, p),
       "price.request": (t, p) => customer.requestPrice(t, p),
       "chat.disappearing": (t, p) => customer.disappearing(t, p),

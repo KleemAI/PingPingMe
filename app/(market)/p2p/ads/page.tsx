@@ -7,6 +7,7 @@ import { completionText, inr, positiveText, useP2P, type AdOptions } from "@/lib
 import type { P2PAd, P2PAttachment, PaymentMethod } from "@/lib/p2p/types";
 import { Card, Empty, inputCls } from "@/components/ui";
 import { InstantBadge, Stat } from "../_components/bits";
+import { FaceCheck } from "../_components/FaceCheck";
 
 /** Suggestions only — sellers can type any product. */
 const SUGGESTED = ["Smart Watch S2", "Bluetooth Speaker Mini", "Laptop Stand", "Power Bank 20000mAh"];
@@ -134,6 +135,7 @@ export default function MyAds() {
       <div className="flex flex-wrap items-start gap-5">
         <section className="min-w-0 flex-[999_1_520px] space-y-3">
           <h1 className="text-2xl font-semibold">My ads</h1>
+          <FaceCheck key={s.meId} />
           {toggleErr && <p role="alert" className="rounded-[14px] border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm font-medium text-[var(--danger)]">{toggleErr}</p>}
           {mine.length === 0 && <Card><Empty icon={Megaphone} title="No ads yet" text="Post your first ad with the form." /></Card>}
           {mine.map((a) => (

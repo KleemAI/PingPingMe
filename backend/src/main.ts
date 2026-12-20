@@ -24,6 +24,7 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { json, type NextFunction, type Request, type Response } from "express";
 import { AppModule } from "./app.module";
+import { faceCameraEnabled } from "./p2p/face-simulation";
 import { env } from "./config/env";
 import { clientIp } from "./security/client-ip";
 import { LIMITS } from "./security/limits";
@@ -62,6 +63,17 @@ async function bootstrap() {
     }, () => next()); // (hit() never fails — Redis trouble falls back to memory — but a limit must never block the API)
   });
   app.setGlobalPrefix("api/v1");
+  if (faceCameraEnabled()) {
+    app.useStaticAssets(join(__dirname, "..", "public", "p2p-camera"), {
+      prefix: "/p2p-camera/",
+      setHeaders: (res) => {
+        res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("Referrer-Policy", "no-referrer");
+        res.setHeader("Permissions-Policy", "microphone=(), camera=(self)");
+        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*");
+      },
+    });
+  }
   // Office files: a spreadsheet can be a few MB of JSON, sent as a JSON string (escaped, so bigger again);
   // the cap per file is in office.service.ts
   app.use("/api/v1/office", json({ limit: "12mb" }));

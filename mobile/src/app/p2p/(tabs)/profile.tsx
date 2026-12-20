@@ -7,6 +7,8 @@ import { completionText, positiveText, useP2P } from "@/lib/p2p";
 import { Avatar, Badge, Button, Card, Input, Row, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import { Stat } from "@/components/P2P";
+import { FaceCheck } from "@/components/p2p/FaceCheck";
+import { isolatedMarketTest } from "@/lib/storage";
 
 const KIND = { team: "Team member", reseller: "Reseller", customer: "Customer" } as const;
 
@@ -42,7 +44,7 @@ export default function P2PProfile() {
         <Stat label="Your orders" value={`${done} / ${s.orders.length}`} />
       </View>
 
-      {!isTeam && (
+      {isolatedMarketTest && (s.faceSimulation || s.faceCamera) ? <FaceCheck key={s.meId} /> : !isTeam && (
         <Card title="Verification" icon="shield-checkmark-outline">
           <T size={13.5} style={{ padding: 14 }}>{canSell
             ? "You are verified. You can post Sell ads and sell to buyers."

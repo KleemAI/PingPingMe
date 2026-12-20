@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Live face check</title>
+  <link rel="stylesheet" href="./camera.css">
+  <script type="module" src="./camera.mjs"></script>
+</head>
+<body>
+  <div class="controls">
+    <span id="lens" aria-live="polite">Front camera</span>
+    <button type="button" id="switch" disabled>
+      <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" aria-hidden="true">
+        <path d="M21 8V3m0 5h-5M3 16v5m0-5h5M21 8a10 10 0 0 0-17 0m-1 8a10 10 0 0 0 17 0"/>
+        <circle cx="12" cy="12" r="2.75"/>
+      </svg>
+      Switch camera
+    </button>
+  </div>
+  <div class="preview"><video playsinline muted autoplay></video></div>
+  <progress value="0" max="4" aria-label="Face movement steps"></progress>
+  <strong id="hint" role="status">Allow camera access to begin</strong>
+  <small id="status">Camera only · No video is saved</small>
+</body>
+</html>

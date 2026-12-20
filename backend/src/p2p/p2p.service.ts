@@ -11,6 +11,8 @@ import { AlertBus } from "../realtime/alerts.service";
 import { FileEntity, P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity, UserEntity } from "../database/entities";
 import { nextCounter, UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { publicAd } from "./visibility";
+import { prepareFaceSimulation, readFaceSimulation } from "./face-simulation";
+import { readCameraCheck } from "./face-camera";
 
 const MIN = 60_000;
 const METHODS = ["UPI", "IMPS", "Bank transfer"] as const;
@@ -53,7 +55,8 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
 
   constructor(private readonly uow: UnitOfWork, private readonly files: FilesService, private readonly push: PushService, private readonly alerts: AlertBus) {}
 
-  onModuleInit() {
+  async onModuleInit() {
+    await prepareFaceSimulation(this.uow.manager);
     // background job: cancel unpaid orders whose payment time ran out and give the stock back
     this.timer = setInterval(() => this.sweep().catch((e) => this.log.warn(e.message)), 30_000);
   }
@@ -142,9 +145,14 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       delivery: showDelivery(o) ? deliveryOf(o) : undefined, messages: msgs.get(o.id) ?? [],
     }) as P2POrder;
 
+    const pending = ads.some(a => pendingReason(a) === "verification");
+    const faceSimulation = pending ? await readFaceSimulation(em, user) : undefined;
+    const faceCamera = pending ? await readCameraCheck(em, user) : undefined;
     return {
       version,
       meId: me,
+      ...(faceSimulation && { faceSimulation }),
+      ...(faceCamera && { faceCamera }),
       merchants,
       ads: ads.map((a): P2PAd => clean({
         id: a.id, merchantId: a.merchantId, side: a.side as P2PAd["side"], product: a.product, price: a.price, totalQty: a.totalQty,

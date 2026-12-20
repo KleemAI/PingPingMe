@@ -20,7 +20,7 @@ export const mmss = (ms: number) => {
 
 export type Result = { ok: true; id?: string } | { ok: false; error: string };
 
-/** Team members and resellers can sell; a customer only once our team has verified them. */
+/** Customer and reseller accounts need individual P2P approval. */
 export const canSellAs = (m: Merchant) => m.verification === "verified";
 export const SELL_BLOCKED = "Selling unlocks after verification is complete.";
 
@@ -55,6 +55,8 @@ type Ctx = {
   /** a chat message (instant send, lib/client/outbox): resolves once the order on screen has it, throws the reason if it didn't go */
   send: (orderId: string, text: string, attachments?: string[]) => Promise<void>;
   createAd: (a: NewAd) => Promise<Result>;
+  simulateFace: (scenario: "live" | "photo" | "reset") => Promise<Result>;
+  cameraCheck: (payload: Record<string, string>) => Promise<Result>;
   toggleAd: (adId: string) => Promise<Result>;
   adOptions: (adId: string, o: AdOptions) => Promise<Result>; // replaces both options of your ad
   setPayTo: (p: PayTo) => Promise<Result>;
@@ -164,6 +166,8 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       send: sendMessage,
       createAd: async (a) => { const r = await withFile(a); return r.ok ? run("p2p.ad.create", r.v) : r; },
       toggleAd: (id) => run("p2p.ad.toggle", { id }),
+      simulateFace: (scenario) => run("p2p.face.simulate", { scenario }),
+      cameraCheck: (payload) => run("p2p.face.camera", payload),
       adOptions: async (id, o) => { const r = await withFile(o); return r.ok ? run("p2p.ad.options", { id, ...r.v }) : r; },
       setPayTo: (p) => run("p2p.payTo", p),
       resolveAppeal: (id, outcome, note) => run("p2p.resolveAppeal", { id, outcome, note }),
