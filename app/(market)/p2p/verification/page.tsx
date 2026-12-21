@@ -39,7 +39,7 @@ function Progress({ step }: { step: number }) {
 function SellerVerification() {
   const { s, me, canSell } = useP2P();
   const pending = s.ads.some(a => a.merchantId === s.meId && a.pendingReason === "verification");
-  const { step, view } = sellerProgress(s, canSell, pending, process.env.NODE_ENV === "development");
+  const { step, view } = sellerProgress(s, canSell, pending, !!s.faceCamera || process.env.NODE_ENV === "development");
   const needsPayment = !me.payTo?.bank && !me.payTo?.upi;
   return (
     <>

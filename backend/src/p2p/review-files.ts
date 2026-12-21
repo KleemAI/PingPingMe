@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { env } from "../config/env";
+import { isAbsolute, join } from "node:path";
 import { badRequest } from "../common/errors";
 
 export const MAX_REVIEW_SIZE = 5 * 1024 * 1024;
@@ -9,12 +10,23 @@ export type Evidence = { identity?: Express.Multer.File[]; statement?: Express.M
 // Keep a separate random key for this local development API. Never use a demo JWT secret.
 // The key is outside both the static directory and the database.
 function documentKey(create: boolean) {
+  if (env.isProd) {
+    const keyPath = process.env.P2P_REVIEW_KEY_FILE;
+    if (!keyPath || !isAbsolute(keyPath)) throw new Error("Set an absolute P2P_REVIEW_KEY_FILE outside the release directory");
+    const bytes = readFileSync(keyPath);
+    if (bytes.length !== 32) throw new Error("P2P_REVIEW_KEY_FILE must contain exactly 32 bytes");
+    return bytes;
+  }
   const path = join(__dirname, "../../.seller-review.key");
   if (create) {
     try { writeFileSync(path, randomBytes(32), { flag: "wx", mode: 0o600 }); }
     catch (e) { if (e.code !== "EEXIST") throw e; }
   }
   return readFileSync(path);
+}
+
+export function checkReviewKey() {
+  if (env.isProd) documentKey(false);
 }
 
 function format(file: Express.Multer.File) {

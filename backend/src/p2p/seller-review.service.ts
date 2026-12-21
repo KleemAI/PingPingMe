@@ -9,7 +9,7 @@ import { type Tx, UnitOfWork } from "../database/unit-of-work.service";
 import { PushService } from "../push/push.service";
 import { Mailer } from "../mail/mailer.service";
 import { eligible, faceCameraEnabled, requirePendingAd } from "./face-simulation";
-import { openEvidence, sealEvidence, type Evidence } from "./review-files";
+import { checkReviewKey, openEvidence, sealEvidence, type Evidence } from "./review-files";
 
 function requireReviewMode() {
   if (!faceCameraEnabled()) throw forbidden("Seller review is unavailable on this server");
@@ -36,6 +36,7 @@ export class SellerReviewService implements OnModuleInit {
 
   async onModuleInit() {
     if (!faceCameraEnabled()) return;
+    checkReviewKey();
     await this.uow.manager.query(`CREATE TABLE IF NOT EXISTS p2p_seller_reviews (
       seller_id varchar(40) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       id uuid NOT NULL UNIQUE,
@@ -141,7 +142,7 @@ export class SellerReviewService implements OnModuleInit {
 
     // Send only after the decision commits, without holding the application's global write lock.
     // A failed attempt leaves the listing private. An admin can retry without asking for files again.
-    const sent = await this.mail.sendSellerApproval(recipient.email, recipient.role);
+    const sent = await this.mail.sendSellerApproval(recipient.email, recipient.role, id);
     return this.uow.write(admin, async tx => {
       const [r] = await tx.em.query("SELECT 1 FROM p2p_seller_reviews WHERE id=$1 AND mail_attempt=$2 AND status='email_pending'", [id, attempt]);
       if (!r) throw conflict("This email attempt is no longer current");

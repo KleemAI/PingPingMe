@@ -26,11 +26,31 @@ export class Mailer {
 
   // The USB test server keeps regular mail in a local inbox. Only seller approvals
   // may use its explicitly configured Gmail override. Never redirect other emails.
-  async sendSellerApproval(to: string, role: string): Promise<boolean> {
+  async sendSellerApproval(to: string, role: string, reviewId: string): Promise<boolean> {
     if (!/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(to)) return false;
     try {
       let smtp = env.smtp;
       const demo = seed().users.some(user => user.email.toLowerCase() === to.toLowerCase());
+      // Dedicated sender so enabling approvals never enables email login codes.
+      const key = process.env.P2P_RESEND_API_KEY;
+      const from = process.env.P2P_RESEND_FROM;
+      if (key || from) {
+        if (!key || !from || demo) return false;
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST", redirect: "error", signal: AbortSignal.timeout(12000),
+          headers: {
+            Authorization: "Bearer " + key, "Content-Type": "application/json",
+            "Idempotency-Key": "seller-approval/" + reviewId,
+          },
+          body: JSON.stringify({ from, to: [to], ...sellerApprovalEmail(role) }),
+        });
+        if (!response.ok) {
+          this.log.error("Resend rejected seller approval (" + response.status + ")");
+          return false;
+        }
+        const result = await response.json() as { id?: string };
+        return !!result.id;
+      }
       const gmailEnv = process.env.P2P_APPROVAL_GMAIL_ENV;
       if (gmailEnv && !demo && env.nodeEnv === "development") {
         const config = parse(readFileSync(gmailEnv));

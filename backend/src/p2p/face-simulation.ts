@@ -23,6 +23,12 @@ function neonCameraTest() {
 }
 
 export function faceCameraEnabled() {
+  // The release workflow is explicit and independent of both local test switches.
+  if (env.isProd) {
+    return process.env.P2P_SELLER_REVIEW === "true" && !!env.databaseUrl && env.dbSsl &&
+      !env.dbSync && !env.allowReset && !env.seedDemo && env.cookieSecure &&
+      process.env.P2P_SIMULATE_FACE !== "true" && !!process.env.P2P_REVIEW_KEY_FILE;
+  }
   return process.env.P2P_FACE_CAMERA === "true" && (localTest() || neonCameraTest());
 }
 

@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Also save everything printed to backend/logs/backend.log (handy for troubleshooting). */
@@ -43,6 +43,14 @@ const LEGACY: [RegExp, string][] = [
 ];
 
 async function bootstrap() {
+  if (env.isProd && process.env.P2P_SELLER_REVIEW === "true") {
+    if (!faceCameraEnabled()) throw new Error("Unsafe or incomplete seller review configuration");
+    const vendor = join(__dirname, "..", "public", "p2p-camera", "vendor");
+    for (const name of ["face_landmarker.task", "vision_bundle.mjs", "wasm/vision_wasm_internal.wasm",
+      "wasm/vision_wasm_internal.js", "wasm/vision_wasm_nosimd_internal.js", "wasm/vision_wasm_nosimd_internal.wasm"]) {
+      accessSync(join(vendor, name), constants.R_OK);
+    }
+  }
   const cert = process.env.API_TLS_CERT;
   const key = process.env.API_TLS_KEY;
   if (!!cert !== !!key) throw new Error("Provide both API_TLS_CERT and API_TLS_KEY");
@@ -64,13 +72,17 @@ async function bootstrap() {
   });
   app.setGlobalPrefix("api/v1");
   if (faceCameraEnabled()) {
+    const web = process.env.P2P_REVIEW_WEB_ORIGIN;
+    if (web && (!web.startsWith("https://") || new URL(web).origin !== web)) throw new Error("Invalid review web origin");
+    const parents = env.isProd ? "'self'" + (web ? " " + web : "") :
+      "'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*";
     app.useStaticAssets(join(__dirname, "..", "public", "p2p-camera"), {
       prefix: "/p2p-camera/",
       setHeaders: (res) => {
         res.setHeader("Cache-Control", "no-cache");
         res.setHeader("Referrer-Policy", "no-referrer");
         res.setHeader("Permissions-Policy", "microphone=(), camera=(self)");
-        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*");
+        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors " + parents);
       },
     });
   }
@@ -106,7 +118,7 @@ async function bootstrap() {
   if (process.env.NODE_ENV === "development" && process.env.API_HOST === "127.0.0.1") {
     app.getHttpServer().keepAliveTimeout = 30_000;
   }
-  await app.listen(env.port, process.env.API_HOST || "0.0.0.0");
+  await app.listen(env.port, process.env.API_HOST || process.env.BIND_HOST || "0.0.0.0");
   Logger.log(`API ready → ${httpsOptions ? "https" : "http"}://localhost:${env.port}/api/v1   (Socket.IO on the same port)`, "Bootstrap");
 }
 

@@ -38,3 +38,15 @@ test("the live camera check ends after a pass and keeps seller approval separate
   assert.match(passed.detail, /private until seller approval/);
   assert.doesNotMatch(JSON.stringify(passed), /document|upload|portrait/i);
 });
+
+test("release camera uses the configured API over HTTPS and rejects other origins", () => {
+  const api = "https://api-test.pingpingme.now";
+  const page = cameraURL(api, attempt, api);
+  assert.equal(page, api + "/p2p-camera/#" + attempt);
+  assert.ok(cameraSourceMatches(api, page));
+  for (const other of [api + ".invalid", api + ":8080", api + "/redirect", "https://user@api-test.pingpingme.now", "http://api-test.pingpingme.now"]) {
+    assert.equal(cameraURL(other, attempt, api), "");
+  }
+  assert.equal(cameraURL(api, attempt), "");
+  assert.equal(cameraURL(api, "left-123", api), "");
+});

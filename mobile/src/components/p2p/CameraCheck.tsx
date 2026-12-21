@@ -3,6 +3,7 @@ import { Modal, Platform, View } from "react-native";
 import { WebView as NativeWebView } from "react-native-webview";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, Card, T } from "@/components/ui";
+import { DEFAULT_SERVER } from "@/lib/startup";
 import { useStore } from "@/lib/store";
 import { useP2P } from "@/lib/p2p";
 import { useTheme } from "@/lib/theme";
@@ -28,7 +29,7 @@ export function CameraCheck({ status }: { status: CameraStatus }) {
   const card = cameraCard(status);
   const passed = status === "passed";
   const endpoint = server || (Platform.OS === "web" ? window.location.origin : "");
-  const url = cameraURL(endpoint, attempt);
+  const url = cameraURL(endpoint, attempt, DEFAULT_SERVER);
   const close = useCallback(() => { active.current = ""; setAttempt(""); }, []);
 
   const submit = useCallback(async (payload: Record<string, string>) => {
@@ -37,7 +38,7 @@ export function CameraCheck({ status }: { status: CameraStatus }) {
     try {
       const id = await run("p2p.face.camera", payload);
       if (payload.step === "begin") {
-        if (typeof id !== "string" || !cameraURL(endpoint, id)) setError(problem.failed);
+        if (typeof id !== "string" || !cameraURL(endpoint, id, DEFAULT_SERVER)) setError(problem.failed);
         else { active.current = id; setAttempt(id); }
       }
     } catch {

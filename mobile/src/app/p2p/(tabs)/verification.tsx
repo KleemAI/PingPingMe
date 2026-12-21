@@ -7,6 +7,9 @@ import { FaceCheck } from "@/components/p2p/FaceCheck";
 import { ReviewQueue } from "@/components/p2p/ReviewQueue";
 import { SellerReview } from "@/components/p2p/SellerReview";
 import { useP2P } from "@/lib/p2p";
+import { useStore } from "@/lib/store";
+import { DEFAULT_SERVER } from "@/lib/startup";
+import { trustedReviewServer } from "@/shared/faceCamera";
 import { isolatedMarketTest } from "@/lib/storage";
 import { useTheme } from "@/lib/theme";
 import { sellerProgress, verificationInfo, verificationSteps } from "@/shared/sellerReview";
@@ -40,10 +43,10 @@ function Progress({ step }: { step: number }) {
   );
 }
 
-function SellerVerification() {
+function SellerVerification({ enabled }: { enabled: boolean }) {
   const { s, me, canSell } = useP2P();
   const pending = s.ads.some(a => a.merchantId === s.meId && a.pendingReason === "verification");
-  const { step, view } = sellerProgress(s, canSell, pending, isolatedMarketTest);
+  const { step, view } = sellerProgress(s, canSell, pending, enabled);
   const needsPayment = !me.payTo?.bank && !me.payTo?.upi;
   return (
     <>
@@ -64,11 +67,14 @@ function SellerVerification() {
 
 export default function Verification() {
   const { s, isAdmin, isTeam } = useP2P();
+  const { server } = useStore();
+  const trusted = trustedReviewServer(server, DEFAULT_SERVER);
+  const enabled = isolatedMarketTest || (trusted && !!s.faceCamera);
   if (isTeam && !isAdmin) return <Redirect href="/p2p" />;
   return (
     <ScrollPad keyboardShouldPersistTaps="handled">
-      {isAdmin ? (s.sellerApplications ? <ReviewQueue /> : <T muted>Seller reviews aren’t enabled on this server.</T>)
-        : <SellerVerification key={s.meId} />}
+      {isAdmin ? ((isolatedMarketTest || trusted) && s.sellerApplications ? <ReviewQueue /> : <T muted>Seller reviews aren’t enabled on this server.</T>)
+        : <SellerVerification enabled={enabled} key={s.meId} />}
     </ScrollPad>
   );
 }

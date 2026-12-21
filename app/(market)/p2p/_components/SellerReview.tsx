@@ -103,7 +103,7 @@ function Application({ item, onDone }: { item: SellerApplication; onDone: (messa
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ action, identityChecked, statementChecked, reason }),
       }));
-      onDone(status === "email_pending" ? "Email not sent. Check SMTP and retry." : status === "approved" ? "Approval email sent. Selling enabled." : "Changes requested.");
+      onDone(status === "email_pending" ? "Email not sent. Check the mail service and retry." : status === "approved" ? "Approval email sent. Selling enabled." : "Changes requested.");
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
@@ -113,7 +113,7 @@ function Application({ item, onDone }: { item: SellerApplication; onDone: (messa
       <p className={muted}>Approved · confirmation email pending. Selling stays locked until the email is sent.</p>
       <button className={button} disabled={busy} onClick={() => decide("retry")}>Retry approval email</button>
     </> : <>
-      <p className={muted}>Face check completed · {new Date(item.submittedAt).toLocaleDateString("en-IN")}</p>
+      <p className={muted}>Device reported blink and head turn · {new Date(item.submittedAt).toLocaleDateString("en-IN")}</p>
       <p className={muted}>Download and check every file. Delete local copies after review.</p>
       <div className="flex flex-wrap gap-2">
         {item.documents.map((ext, slot) => <a className={secondary + " inline-flex items-center gap-2"} key={slot} href={url + "/files/" + slot} download>

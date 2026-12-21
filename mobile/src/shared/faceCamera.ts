@@ -10,16 +10,26 @@ export type CameraStatus = keyof typeof steps;
 export const problem = {
   denied: "Allow camera access for pingpingme and try again.",
   unavailable: "The camera isn’t available. Close other camera apps and try again.",
-  unsupported: "Open this test over localhost or HTTPS on a device with a camera.",
-  model: "Couldn’t load face detection. Check the local camera setup and try again.",
+  unsupported: "Use a device with a camera and a secure connection.",
+  model: "Couldn’t load face detection. Check your connection and try again.",
   failed: "Couldn’t load the camera check. Check your connection and try again.",
 };
 
-export function cameraURL(server: string, attempt: string) {
+// Remote camera pages must use the HTTPS origin chosen at build time.
+export function trustedReviewServer(server: string, configured: string) {
+  try {
+    const url = new URL(server);
+    return url.protocol === "https:" && !url.username && !url.password &&
+      url.pathname === "/" && !url.search && !url.hash && url.origin === configured.replace(/\/$/, "");
+  } catch { return false; }
+}
+
+export function cameraURL(server: string, attempt: string, configured = "") {
   if (!/^(left|right)-[a-f0-9-]{36}$/.test(attempt)) return "";
   try {
     const { hostname, origin, protocol } = new URL(server);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname) || !["http:", "https:"].includes(protocol)) return "";
+    const local = ["127.0.0.1", "localhost", "[::1]"].includes(hostname) && ["http:", "https:"].includes(protocol);
+    if (!local && !trustedReviewServer(server, configured)) return "";
     return origin + "/p2p-camera/#" + attempt;
   } catch { return ""; }
 }

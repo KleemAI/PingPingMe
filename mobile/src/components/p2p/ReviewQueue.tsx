@@ -63,7 +63,7 @@ function Application({ item }: { item: SellerApplication }) {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ action, identityChecked, statementChecked, reason }),
       }));
-      if (status === "email_pending") toast("Email not sent. Check SMTP and retry.", "error");
+      if (status === "email_pending") toast("Email not sent. Check the mail service and retry.", "error");
       else toast(status === "approved" ? "Approval email sent. Selling enabled." : "Changes requested.");
       await reload();
     } catch (e) { setError((e as Error).message); }
@@ -76,7 +76,7 @@ function Application({ item }: { item: SellerApplication }) {
       <T muted size={14}>Approved · confirmation email pending. Selling stays locked until the email is sent.</T>
       <Button title="Retry approval email" icon="mail-outline" disabled={busy} onPress={() => decide("retry")} />
     </> : <>
-      <T size={13} muted>Face check completed · {new Date(item.submittedAt).toLocaleDateString("en-IN")}</T>
+      <T size={13} muted>Device reported blink and head turn · {new Date(item.submittedAt).toLocaleDateString("en-IN")}</T>
       {item.documents.map((ext, slot) => <Button key={slot} icon="document-text-outline" variant="outline"
         title={fileLabel(slot, item.documents.length) + " · " + ext.toUpperCase()} onPress={() => viewDocument(slot)} disabled={busy} />)}
       <Check label={idCheck} value={identityChecked} onChange={setId} />

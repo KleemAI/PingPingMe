@@ -17,8 +17,8 @@ export function CameraCheck({ status }: { status: CameraStatus }) {
   useLayoutEffect(() => { finish.current = cameraCheck; }, [cameraCheck]);
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const server = process.env.NEXT_PUBLIC_REALTIME_URL || "";
-  const url = cameraURL(server, attempt);
+  const server = process.env.NEXT_PUBLIC_REALTIME_URL || (typeof window === "undefined" ? "" : window.location.origin);
+  const url = cameraURL(server, attempt, server);
   const Icon = passed ? CircleCheck : ScanFace;
 
   const start = async () => {
@@ -27,7 +27,7 @@ export function CameraCheck({ status }: { status: CameraStatus }) {
     const result = await cameraCheck({ step: card.step });
     if (!result.ok) setError(result.error);
     else if (!passed) {
-      if (result.id && cameraURL(server, result.id)) setAttempt(result.id);
+      if (result.id && cameraURL(server, result.id, server)) setAttempt(result.id);
       else setError(problem.failed);
     }
     setBusy(false);

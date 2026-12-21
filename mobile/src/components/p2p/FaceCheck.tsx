@@ -13,7 +13,7 @@ export function FaceCheck() {
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const status = s.faceSimulation;
-  if (isolatedMarketTest && s.faceCamera) return <CameraCheck key={s.faceCamera} status={s.faceCamera} />;
+  if (s.faceCamera) return <CameraCheck key={s.faceCamera} status={s.faceCamera} />;
   if (!isolatedMarketTest || !status) return null;
 
   const passed = status === "passed";

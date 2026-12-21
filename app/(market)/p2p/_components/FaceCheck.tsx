@@ -13,7 +13,7 @@ export function FaceCheck() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const status = s.faceSimulation;
-  if (s.faceCamera && process.env.NODE_ENV === "development") return <CameraCheck key={s.faceCamera} status={s.faceCamera} />;
+  if (s.faceCamera) return <CameraCheck key={s.faceCamera} status={s.faceCamera} />;
   if (!status || process.env.NODE_ENV !== "development") return null;
 
   const passed = status === "passed";

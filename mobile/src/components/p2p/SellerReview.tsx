@@ -89,6 +89,8 @@ export function SellerReview() {
   };
 
   return <Card title="Submit documents for review" icon="shield-checkmark-outline">
+    {process.env.EXPO_PUBLIC_API_URL === "https://api-test.pingpingme.now" &&
+      <T weight="600">Test server. Use sample files only. Do not upload real IDs or bank statements.</T>}
     <View style={{ padding: 16, gap: 12 }}>
       <T weight="600" color={c.accentStrong} size={14}>Live face check passed</T>
       {!!review?.reason && <View style={{ backgroundColor: c.note, padding: 12, borderRadius: 12, gap: 4 }}>
