@@ -46,7 +46,7 @@ function Page() {
                 className={`glass flex w-full items-center gap-3 rounded-2xl p-4 text-left transition hover:border-[var(--accent-strong)] ${sel?.id === c.id ? "!border-[var(--accent)]" : od ? "!border-rose-400/50" : ""}`}>
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] ${od ? "bg-rose-500/15 text-rose-500" : "glass-tile text-[var(--muted)]"}`}><Scale size={18} /></span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-[12px] text-[var(--muted)]">{c.ref}</span><span className="truncate font-medium">{c.title}</span></div>
+                  <div className="flex flex-wrap items-center gap-2"><span className="tabular-nums text-[12px] text-[var(--muted)]">{c.ref}</span><span className="truncate font-medium">{c.title}</span></div>
                   <div className="mt-0.5 text-[12.5px] text-[var(--muted)]">{db.contacts.find((x) => x.id === c.contactId)?.name} · {c.category} · Owner {db.users.find((u) => u.id === c.ownerId)?.name ?? "—"}</div>
                 </div>
                 <div className="hidden flex-col items-end gap-1 sm:flex">

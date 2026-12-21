@@ -71,7 +71,7 @@ function Page() {
                     const od = resellerOverdue(r, now);
                     return (
                       <tr key={r.id} className="border-t border-[var(--border)] hover:bg-[var(--hover)]">
-                        <td data-label="Request" className="px-4 py-3"><Link href={`/requests/${r.id}`} className="block"><span className="font-mono text-xs text-[var(--muted)]">{r.ref}</span><span className="block font-medium hover:underline">{r.title}</span></Link></td>
+                        <td data-label="Request" className="px-4 py-3"><Link href={`/requests/${r.id}`} className="block"><span className="tabular-nums text-xs text-[var(--muted)]">{r.ref}</span><span className="block font-medium hover:underline">{r.title}</span></Link></td>
                         <td data-label="Customer" className="px-4">{ct?.name}<span className="block text-xs text-[var(--muted)]">{ct?.type === "business" ? "Business" : "Customer"}</span></td>
                         <td data-label="Category · Area" className="px-4 text-[var(--muted)]">{r.category} · {r.area}</td>
                         <td data-label="Owner" className="px-4">{db.users.find((u) => u.id === r.agentId)?.name ?? "—"}</td>

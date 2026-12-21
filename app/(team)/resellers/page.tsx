@@ -162,7 +162,7 @@ function Detail({ r, onClose, onEdit }: { r: Reseller; onClose: () => void; onEd
               const a = q.assignments.filter((x) => x.resellerId === r.id).at(-1)!;
               return (
                 <li key={q.id}><Link href={`/requests/${q.id}`} className="block px-4 py-2.5 hover:bg-[var(--hover)]">
-                  <div className="flex items-center gap-2 text-[13px]"><span className="font-mono text-xs text-[var(--muted)]">{q.ref}</span><span className="min-w-0 flex-1 truncate">{q.title}</span><StatusPill meta={REQ_STATUS[q.status]} /></div>
+                  <div className="flex items-center gap-2 text-[13px]"><span className="tabular-nums text-xs text-[var(--muted)]">{q.ref}</span><span className="min-w-0 flex-1 truncate">{q.title}</span><StatusPill meta={REQ_STATUS[q.status]} /></div>
                   <div className="text-xs text-[var(--muted)]">Assigned {dateTime(a.assignedAt)} · {q.resellerId === r.id ? (q.resellerResponse ?? "pending") : a.outcome ?? "—"}{a.reason ? ` · ${a.reason}` : ""}</div>
                 </Link></li>
               );

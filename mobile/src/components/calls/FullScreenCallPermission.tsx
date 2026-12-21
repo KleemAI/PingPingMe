@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { AppState, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Text } from "@/components/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Constants, { ExecutionEnvironment } from "expo-constants";

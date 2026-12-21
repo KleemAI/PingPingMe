@@ -1,7 +1,8 @@
 import { RingingPreview } from "./RingingPreview";
 import { startCallTone } from "@/lib/callTone";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, AppState, Easing, Modal, Platform, Pressable, ScrollView, Text, Vibration, View } from "react-native";
+import { ActivityIndicator, Animated, AppState, Easing, Modal, Platform, Pressable, ScrollView, Vibration, View } from "react-native";
+import { Text } from "@/components/Typography";
 import { Ionicons } from "@expo/vector-icons";
 import { setAudioModeAsync } from "expo-audio";
 import { useTheme } from "@/lib/theme";

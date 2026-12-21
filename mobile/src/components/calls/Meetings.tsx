@@ -1,5 +1,6 @@
 import {useState,useEffect,useMemo} from "react";
-import {Pressable, View, TextInput, Text} from "react-native";
+import {Pressable, View} from "react-native";
+import { Text, TextInput } from "@/components/Typography";
 import {DateTimeField} from "@/components/DateTimeField";
 import {useStore} from "@/lib/store";
 import {notificationsAllowed} from "@/lib/reminders";

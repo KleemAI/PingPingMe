@@ -1,6 +1,7 @@
 import { draftLabel, watchDrafts } from "@/shared/chatList";
 import { useSyncExternalStore, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { TextInput } from "@/components/Typography";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";

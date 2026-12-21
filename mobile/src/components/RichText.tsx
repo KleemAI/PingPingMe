@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { meetingParts, meetingCode } from "@/shared/meetings";
 import { router } from "expo-router";
-import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Text } from "@/components/Typography";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
 import { EMOJI, FOLD_FIRST, FOLD_STEP, STICKERS, fold, parse, stickerText, type Line, type Span, type Sticker } from "@/lib/chatFormat";

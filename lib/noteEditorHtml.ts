@@ -34,8 +34,9 @@ export function noteEditorHtml(t: EditorTheme, opts: { editable: boolean; placeh
   const cell = (act: string, inner: string, label: string) => `<span class="cell" data-act="${act}" role="button" aria-label="${label}" title="${label}">${inner}</span>`;
   const swatches = (kind: string, list: string[]) => list.map((c) => `<span class="sw" data-act="${kind}:${c}" role="button" aria-label="${c}" style="background:${c}${c === "#000000" ? `;border:1px solid ${t.muted}` : ""}"></span>`).join("");
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="/office-editor/fonts/inter.css">
 <style>
-  html,body{margin:0;padding:0;background:${t.bg};color:${t.text};font-family:"Segoe UI","Helvetica Neue",Helvetica,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased;font-size:17px;line-height:1.5;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:${t.bg};color:${t.text};font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:17px;line-height:1.5;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
   #ed{min-height:calc(100vh - 60px);box-sizing:border-box;padding:14px 16px ${opts.editable ? "140px" : "40px"};outline:none;word-wrap:break-word;overflow-wrap:anywhere;caret-color:${t.accent}}
   #ed:empty:before{content:attr(data-ph);color:${t.muted}}
   h1{font-size:1.6em;margin:.4em 0}h2{font-size:1.35em;margin:.4em 0}h3{font-size:1.15em;margin:.4em 0}

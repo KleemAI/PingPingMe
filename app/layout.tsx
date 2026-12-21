@@ -1,7 +1,18 @@
 import palette from "../mobile/src/shared/palette.json";
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 import { BusyBar } from "@/components/BusyBar";
+
+// Share the same self-hosted web files with the standalone Office views.
+const inter = localFont({
+  src: [
+    { path: "../backend/public/office/fonts/InterVariable.woff2", weight: "100 900", style: "normal" },
+    { path: "../backend/public/office/fonts/InterVariable-Italic.woff2", weight: "100 900", style: "italic" },
+  ],
+  variable: "--font-inter",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "pingpingme",
@@ -18,7 +29,7 @@ const themeScript = `try{var d=localStorage.getItem('bm-dark');if(d==='1'||(d===
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
         <style>{`:root{${variables(palette.light)}}.dark{${variables(palette.dark)}}`}</style>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />

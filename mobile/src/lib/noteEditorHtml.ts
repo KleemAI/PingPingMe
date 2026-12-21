@@ -33,7 +33,7 @@ const svg = (n: string) => `<svg viewBox="0 0 24 24" width="22" height="22" fill
 const COLORS = ["#cccccc", "#9e9e9e", "#6b6b6b", "#3d3d3d", "#000000", "#7c4dff", "#e040fb", "#ff3355", "#f07850", "#f5c400", "#4cd97b", "#4dd8e0", "#03a9f4", "#2f6fff"];
 const HIGHLIGHTS = ["#fff59d", "#ffcc80", "#ef9a9a", "#f48fb1", "#ce93d8", "#90caf9", "#80deea", "#a5d6a7", "#e6ee9c", "#bcaaa4"];
 
-export function noteEditorHtml(t: EditorTheme, opts: { editable: boolean; placeholder: string; html: string; fileBase: string; formatOnly?: boolean; desktopToolbar?: boolean; nativeToolbar?: boolean }) {
+export function noteEditorHtml(t: EditorTheme, opts: { editable: boolean; placeholder: string; html: string; fileBase: string; formatOnly?: boolean; desktopToolbar?: boolean; nativeToolbar?: boolean; fontOrigin?: string }) {
   const js = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
   const b = (act: string, inner: string, label: string, extra = "") => opts.formatOnly
     ? `<button type="button" class="tb" data-act="${act}" aria-label="${label}" title="${label}"${extra}>${inner}</button>`
@@ -45,6 +45,10 @@ export function noteEditorHtml(t: EditorTheme, opts: { editable: boolean; placeh
       : `<span class="sw" data-act="${kind}:${c}" role="button" aria-label="${c}" ${style}></span>`;
   }).join("");
   const isRestricted = !!opts.formatOnly;
+  // Keep the sandboxed editor offline except for the two application font files.
+  const origin = opts.fontOrigin && /^https?:\/\/[a-z0-9.\[\]:-]+$/i.test(opts.fontOrigin) ? opts.fontOrigin : "";
+  const fonts = origin + "/office-editor/fonts/InterVariable";
+  const fontPolicy = origin ? `font-src ${fonts}.woff2 ${fonts}-Italic.woff2;` : "";
   const desktop = isRestricted && !!opts.desktopToolbar;
   const mobile = isRestricted && !!opts.nativeToolbar;
   const options = (items: [string, string][]) => items.map(([action, label]) => `<button type="button" class="chip" data-act="${action}">${label}</button>`).join("");
@@ -65,9 +69,11 @@ export function noteEditorHtml(t: EditorTheme, opts: { editable: boolean; placeh
   const moreOption = (action: string, icon: string, label: string, selectionRequired = false) =>
     `<button type="button" class="more-option" data-act="${action}"${selectionRequired ? " data-selection disabled" : ""}><span aria-hidden="true">${icon}</span>${label}</button>`;
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-${isRestricted ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">` : ""}
+${isRestricted ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; ${fontPolicy} base-uri 'none'; form-action 'none'">` : ""}
 <style>
-  html,body{margin:0;padding:0;background:${t.bg};color:${t.text};font-family:"Segoe UI","Helvetica Neue",Helvetica,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased;font-size:17px;line-height:1.5;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+  @font-face{font-family:Inter;src:url("${fonts}.woff2") format("woff2");font-weight:100 900;font-display:swap}
+  @font-face{font-family:Inter;src:url("${fonts}-Italic.woff2") format("woff2");font-weight:100 900;font-style:italic;font-display:swap}
+  html,body{margin:0;padding:0;background:${t.bg};color:${t.text};font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:17px;line-height:1.5;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
   #ed{min-height:calc(100vh - 60px);box-sizing:border-box;padding:14px 16px ${opts.editable ? "140px" : "40px"};outline:none;word-wrap:break-word;overflow-wrap:anywhere;caret-color:${t.accent}}
   #ed:empty:before{content:attr(data-ph);color:${t.muted}}
   h1{font-size:1.6em;margin:.4em 0}h2{font-size:1.35em;margin:.4em 0}h3{font-size:1.15em;margin:.4em 0}

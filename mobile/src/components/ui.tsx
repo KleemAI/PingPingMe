@@ -1,8 +1,9 @@
 import { useState } from "react";
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View,
   type TextInputProps, type ViewStyle, type StyleProp,
 } from "react-native";
+import { Text, TextInput } from "@/components/Typography";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

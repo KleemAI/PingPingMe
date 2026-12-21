@@ -12,8 +12,8 @@ export function readNoteFormattingChange(data: string): NoteFormattingChange | u
   } catch { /* Only editor change messages update the draft. */ }
 }
 
-export function formattingHtml(theme: EditorTheme, html: string, desktopToolbar = false, nativeToolbar = false) {
-  return noteEditorHtml(theme, { editable: true, placeholder: "Write your note…", html, fileBase: "", formatOnly: true, desktopToolbar, nativeToolbar });
+export function formattingHtml(theme: EditorTheme, html: string, desktopToolbar = false, nativeToolbar = false, fontOrigin?: string) {
+  return noteEditorHtml(theme, { editable: true, placeholder: "Write your note…", html, fileBase: "", formatOnly: true, desktopToolbar, nativeToolbar, fontOrigin });
 }
 
 export function NoteFormattingFrame({ html, theme, onChange, fill, desktopToolbar }: {
@@ -29,7 +29,7 @@ export function NoteFormattingFrame({ html, theme, onChange, fill, desktopToolba
     editor.srcdoc = formattingHtml(initial.theme ?? {
       bg: read("--panel-solid"), text: read("--text"), muted: read("--muted"), accent: read("--accent"),
       accentSoft: read("--accent-soft"), accentStrong: read("--accent-strong"), border: read("--border"), card2: read("--input"),
-    }, initial.html, initial.desktopToolbar);
+    }, initial.html, initial.desktopToolbar, false, window.location.origin);
   }, [initial]);
 
   useEffect(() => {

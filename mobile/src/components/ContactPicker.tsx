@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { FlatList, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+import { FlatList, Modal, Pressable, ScrollView, View } from "react-native";
+import { TextInput } from "@/components/Typography";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { contactChoices, type PickerProps } from "@/shared/contactPicker";

@@ -59,7 +59,7 @@ export default function Requests() {
           return (
             <Pressable onPress={() => router.push(`/request/${r.id}`)} style={({ pressed }) => ({ paddingHorizontal: 16, paddingVertical: 16, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border, backgroundColor: pressed ? c.accentSoft : c.card })}>
               <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-                <T size={12} muted style={{ fontFamily: "monospace" }}>{r.ref}</T>
+                <T size={12} muted style={{ fontVariant: ["tabular-nums"] }}>{r.ref}</T>
                 <StatusPill meta={REQ_STATUS[r.status]} />
                 {r.priority !== "normal" && <StatusPill meta={PRIORITY[r.priority]} />}
                 {quoteIn.has(r.id) && <Pill tone="violet" label="Quote in" />}

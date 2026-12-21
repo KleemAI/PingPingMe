@@ -70,7 +70,7 @@ async function bootstrap() {
         res.setHeader("Cache-Control", "no-cache");
         res.setHeader("Referrer-Policy", "no-referrer");
         res.setHeader("Permissions-Policy", "microphone=(), camera=(self)");
-        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*");
+        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*");
       },
     });
   }
@@ -80,7 +80,16 @@ async function bootstrap() {
   app.useBodyParser("json", { limit: "1mb" });
   // the Office editor pages the apps show (built from office-editor/ into public/office)
   // no-cache: the browser / phone asks every time (a quick "not changed" when it's the same), so a new editor shows at once
-  app.useStaticAssets(join(__dirname, "..", "public", "office"), { prefix: "/office-editor/", etag: true, lastModified: true, setHeaders: (res) => res.setHeader("Cache-Control", "no-cache") });
+  app.useStaticAssets(join(__dirname, "..", "public", "office"), {
+    prefix: "/office-editor/",
+    etag: true,
+    lastModified: true,
+    setHeaders: (res, path) => {
+      res.setHeader("Cache-Control", "no-cache");
+      // Sandboxed note editors have an opaque origin. Only public fonts are shared.
+      if (path.endsWith(".woff2")) res.setHeader("Access-Control-Allow-Origin", "*");
+    },
+  });
   app.disable("x-powered-by");
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader("X-Content-Type-Options", "nosniff");

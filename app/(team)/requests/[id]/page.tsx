@@ -58,7 +58,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[13px] text-[var(--muted)]">{r.ref}</span>
+              <span className="tabular-nums text-[13px] text-[var(--muted)]">{r.ref}</span>
               <StatusPill meta={REQ_STATUS[r.status]} /><StatusPill meta={PRIORITY[r.priority]} />
               {od && <Pill tone="red"><Clock size={11} /> Reseller reply overdue</Pill>}
             </div>
@@ -222,7 +222,7 @@ export default function RequestWorkspace({ params }: { params: Promise<{ id: str
           {cases.length > 0 && (
             <Card title={<span className="flex items-center gap-2"><Scale size={15} /> Cases</span>}>
               <ul className="divide-y divide-[var(--border)]">
-                {cases.map((c) => <li key={c.id}><Link href={`/mediation?case=${c.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-[var(--hover)]"><span className="font-mono text-xs text-[var(--muted)]">{c.ref}</span><span className="min-w-0 flex-1 truncate">{c.title}</span><StatusPill meta={CASE_STATUS[c.status]} /></Link></li>)}
+                {cases.map((c) => <li key={c.id}><Link href={`/mediation?case=${c.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-[var(--hover)]"><span className="tabular-nums text-xs text-[var(--muted)]">{c.ref}</span><span className="min-w-0 flex-1 truncate">{c.title}</span><StatusPill meta={CASE_STATUS[c.status]} /></Link></li>)}
               </ul>
             </Card>
           )}

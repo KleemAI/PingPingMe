@@ -1,4 +1,5 @@
 import "@/lib/warmSession";
+import { TypographyProvider, useAppFont } from "@/components/Typography";
 import { MessageAlerts } from "@/components/MessageAlerts";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -31,6 +32,7 @@ function NavigationViewport({ children }: { children: React.ReactNode }) {
 }
 
 function Root() {
+  const fontFamily = useAppFont();
   const { c, dark } = useTheme();
   const { state, token, server } = useStore();
   // reminders for everyone → notifications on this phone at their time, each saying its title out loud
@@ -49,7 +51,7 @@ function Root() {
         screenOptions={{
           headerStyle: { backgroundColor: c.header },
           headerTintColor: c.text,
-          headerTitleStyle: { fontWeight: "600" },
+          headerTitleStyle: { fontFamily, fontWeight: "600" },
           contentStyle: { backgroundColor: c.screen },
           headerBackButtonDisplayMode: "minimal",
         }}>
@@ -100,7 +102,9 @@ export default function RootLayout() {
       <ThemeProvider>
         <FullScreenCallGate>
           <StoreProvider>
-            <Root />
+            <TypographyProvider>
+              <Root />
+            </TypographyProvider>
           </StoreProvider>
         </FullScreenCallGate>
       </ThemeProvider>

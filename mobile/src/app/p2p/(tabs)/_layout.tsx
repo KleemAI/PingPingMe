@@ -1,6 +1,7 @@
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { Text, View, type ColorValue } from "react-native";
+import { View, type ColorValue } from "react-native";
+import { Text } from "@/components/Typography";
 import { useP2P } from "@/lib/p2p";
 import { HeaderActions } from "@/components/ui";
 import { useGlass, useGlassTabs } from "@/components/p2p/glass";

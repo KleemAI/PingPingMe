@@ -36,7 +36,7 @@ export default function PortalHome() {
             <Link key={r.id} href={`/portal/${r.id}`} className="glass flex items-center gap-3 rounded-2xl p-4 transition hover:border-[var(--accent-strong)]">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[12px] text-[var(--muted)]">{r.ref}</span>
+                  <span className="tabular-nums text-[12px] text-[var(--muted)]">{r.ref}</span>
                   <span className="font-semibold">{r.title}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-[var(--muted)]">

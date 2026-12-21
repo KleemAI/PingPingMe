@@ -1,4 +1,5 @@
-import { Platform, Pressable, ScrollView, Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from "react-native";
+import { Text, TextInput, useAppFont } from "@/components/Typography";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@/lib/theme";
@@ -91,6 +92,7 @@ export function GlassChips({ items, value, onChange }: { items: string[]; value:
 
 /** Floating glass tab bar + dark header, shared by every tab navigator in the app. */
 export function useGlassTabs(badge?: string) {
+  const fontFamily = useAppFont();
   const { c } = useTheme();
   const g = useGlass();
   const insets = useSafeAreaInsets();
@@ -104,11 +106,11 @@ export function useGlassTabs(badge?: string) {
       boxShadow: g.cardShadow, elevation: 0,
     },
     tabBarItemStyle: { borderRadius: 14, marginVertical: Platform.OS === "web" ? 0 : 6, marginHorizontal: 4, paddingTop: 2, paddingBottom: 2, overflow: "hidden" },
-    tabBarLabelStyle: { fontSize: 12, fontWeight: "600", marginTop: 1 },
+    tabBarLabelStyle: { fontFamily, fontSize: 12, fontWeight: "600", marginTop: 1 },
     headerStyle: { backgroundColor: c.header }, headerShadowVisible: false, headerTintColor: g.text,
-    headerTitleStyle: { fontWeight: "600", fontSize: 24 },
+    headerTitleStyle: { fontFamily, fontWeight: "600", fontSize: 24 },
     sceneStyle: { backgroundColor: g.screen },
-    tabBarBadgeStyle: { backgroundColor: badge ?? c.danger, color: "#fff", fontSize: 11 },
+    tabBarBadgeStyle: { fontFamily, backgroundColor: badge ?? c.danger, color: "#fff", fontSize: 11 },
   } as const;
 }
 

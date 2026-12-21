@@ -753,7 +753,7 @@ function Details({ conv, onClose }: { conv: Conversation; onClose: () => void })
             {requests.length === 0 && <li className="px-4 py-3 text-[13px] text-[var(--muted)]">No requests yet — create one to bring in a reseller.</li>}
             {requests.map((r) => (
               <li key={r.id}><Link href={`/requests/${r.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-[var(--hover)]">
-                <span className="font-mono text-[11.5px] text-[var(--muted)]">{r.ref}</span><span className="min-w-0 flex-1 truncate">{r.title}</span><StatusPill meta={REQ_STATUS[r.status]} />
+                <span className="tabular-nums text-[11.5px] text-[var(--muted)]">{r.ref}</span><span className="min-w-0 flex-1 truncate">{r.title}</span><StatusPill meta={REQ_STATUS[r.status]} />
               </Link></li>
             ))}
           </ul>
@@ -764,7 +764,7 @@ function Details({ conv, onClose }: { conv: Conversation; onClose: () => void })
             {orders.length === 0 && <li className="px-4 py-3 text-[13px] text-[var(--muted)]">No orders yet.</li>}
             {orders.map((o) => (
               <li key={o.id}><Link href={`/orders?o=${o.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-[var(--hover)]">
-                <span className="font-mono text-[11.5px] text-[var(--muted)]">{o.ref}</span><span className="flex-1">{rupees(o.total)}</span><StatusPill meta={ORDER_STATUS[o.status]} />
+                <span className="tabular-nums text-[11.5px] text-[var(--muted)]">{o.ref}</span><span className="flex-1">{rupees(o.total)}</span><StatusPill meta={ORDER_STATUS[o.status]} />
               </Link></li>
             ))}
           </ul>
@@ -775,7 +775,7 @@ function Details({ conv, onClose }: { conv: Conversation; onClose: () => void })
             {cases.length === 0 && <li className="px-4 py-3 text-[13px] text-[var(--muted)]">No complaints.</li>}
             {cases.map((c) => (
               <li key={c.id}><Link href={`/mediation?case=${c.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-[var(--hover)]">
-                <span className="font-mono text-[11.5px] text-[var(--muted)]">{c.ref}</span><span className="min-w-0 flex-1 truncate">{c.title}</span><StatusPill meta={CASE_STATUS[c.status]} />
+                <span className="tabular-nums text-[11.5px] text-[var(--muted)]">{c.ref}</span><span className="min-w-0 flex-1 truncate">{c.title}</span><StatusPill meta={CASE_STATUS[c.status]} />
               </Link></li>
             ))}
           </ul>

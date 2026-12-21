@@ -2,6 +2,7 @@ import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Keyboard, Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { useTheme } from "@/lib/theme";
+import { useStore } from "@/lib/store";
 import { formattingHtml, NoteFormattingFrame, readNoteFormattingChange, type NoteFormattingChange } from "./NoteFormattingFrame";
 
 export type NoteEditorHistory = { canUndo: boolean; canRedo: boolean };
@@ -15,7 +16,8 @@ export function NoteFormattingEditor({ html, onChange, controls, onHistory }: {
 }) {
   const { c } = useTheme();
   const theme = { ...c, bg: c.card };
-  const [source] = useState(() => ({ html: formattingHtml(theme, html, false, true) }));
+  const { server } = useStore();
+  const [source] = useState(() => ({ html: formattingHtml(theme, html, false, true, server) }));
   const webView = useRef<WebView<unknown>>(null);
   const moreOpen = useRef(false);
   const history = useRef<NoteEditorHistory>({ canUndo: false, canRedo: false });

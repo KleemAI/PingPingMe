@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CallNotify } from "../../../modules/call-notify";
-import { BackHandler, Text, View } from "react-native";
+import { BackHandler, View } from "react-native";
+import { Text } from "@/components/Typography";
 import { usePersonalChats } from "@/lib/people";
 import { useCalls } from "./CallProvider";
 import { CallRoom } from "./CallRoom.native";

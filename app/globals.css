@@ -5,6 +5,13 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+}
+
+html { font-family: var(--font-inter), system-ui, sans-serif; }
+button, input, textarea, select, option { font-family: inherit; }
+
 :root, .dark {
   --bg-app: var(--bm-bg);
   --panel: var(--bm-card);
@@ -67,7 +74,6 @@ body {
   background-image: var(--glows);
   background-attachment: fixed;
   color: var(--text);
-  font-family: system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 

@@ -68,7 +68,7 @@ function Page() {
                   <tbody>
                     {list.map((o) => (
                       <tr key={o.id} onClick={() => router.replace(`/orders?o=${o.id}`, { scroll: false })} className={`cursor-pointer border-t border-[var(--border)] hover:bg-[var(--hover)] ${sel?.id === o.id ? "bg-[var(--active)]" : ""}`}>
-                        <td data-label="Order" className="px-4 py-3 font-mono text-[12.5px]"><button type="button" aria-label={`View order ${o.ref}`} className="font-semibold hover:underline">{o.ref}</button><span className="block font-sans text-xs text-[var(--muted)]">{db.requests.find((r) => r.id === o.requestId)?.ref}</span></td>
+                        <td data-label="Order" className="px-4 py-3 tabular-nums text-[12.5px]"><button type="button" aria-label={`View order ${o.ref}`} className="font-semibold hover:underline">{o.ref}</button><span className="block font-sans text-xs text-[var(--muted)]">{db.requests.find((r) => r.id === o.requestId)?.ref}</span></td>
                         <td data-label="Customer" className="px-4">{db.contacts.find((c) => c.id === o.contactId)?.name}</td>
                         <td data-label="Items" className="max-w-[220px] truncate px-4">{o.items.map((i) => `${i.name} ×${i.qty}`).join(", ")}</td>
                         <td data-label="Reseller" className="px-4">{db.resellers.find((r) => r.id === o.resellerId)?.name}</td>

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StatusBar, TextInput, useWindowDimensions, View } from "react-native";
+import { Image, Modal, Pressable, ScrollView, StatusBar, useWindowDimensions, View } from "react-native";
+import { TextInput } from "@/components/Typography";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
 import { MAX_SLIDES, moveSlide, newSlide, points, SLIDE_BODY_MAX, SLIDE_TITLE_MAX, THEMES, type Deck, type Slide, type SlideLayout } from "@/lib/slides";

@@ -35,7 +35,7 @@ export default function PortalRequest({ params }: { params: Promise<{ id: string
       <Link href="/portal" className="inline-flex items-center gap-1 text-[13px] text-[var(--muted)] hover:text-[var(--text)]"><ArrowLeft size={14} /> My requests</Link>
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2"><span className="font-mono text-[13px] text-[var(--muted)]">{r.ref}</span><StatusPill meta={REQ_STATUS[r.status]} />{!mine && <Pill tone="gray">No longer assigned to you</Pill>}</div>
+          <div className="flex items-center gap-2"><span className="tabular-nums text-[13px] text-[var(--muted)]">{r.ref}</span><StatusPill meta={REQ_STATUS[r.status]} />{!mine && <Pill tone="gray">No longer assigned to you</Pill>}</div>
           <h1 className="mt-1 text-[21px] font-bold tracking-tight">{r.title}</h1>
         </div>
       </div>

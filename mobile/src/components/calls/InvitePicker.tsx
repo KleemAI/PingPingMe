@@ -1,5 +1,6 @@
 import {useState} from "react";
-import {Clipboard,FlatList,Modal,Platform,Pressable,ScrollView,Share,TextInput,View} from "react-native";
+import {Clipboard,FlatList,Modal,Platform,Pressable,ScrollView,Share,View} from "react-native";
+import { TextInput } from "@/components/Typography";
 import {Ionicons} from "@expo/vector-icons";
 import {Avatar,T,Button} from "../ui";
 import {ModalSafeArea} from "../ModalSafeArea";

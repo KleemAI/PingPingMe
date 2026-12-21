@@ -1,6 +1,7 @@
 import { playLoop } from "@/lib/playLoop";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { Animated, Easing, Modal, Platform, Pressable, Text, Vibration, View } from "react-native";
+import { Animated, Easing, Modal, Platform, Pressable, Vibration, View } from "react-native";
+import { Text } from "@/components/Typography";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { setAudioModeAsync, useAudioPlayer } from "expo-audio";

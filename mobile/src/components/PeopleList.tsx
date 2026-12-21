@@ -6,7 +6,8 @@ import { NewChatButton, ContactPicker } from "@/components/ContactPicker";
 import { ChatPhoto } from "./ChatPhoto";
 import { useEffect, useState } from "react";
 import { mark } from "@/lib/startupTiming";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import { Text, useAppFont } from "@/components/Typography";
 import { router, Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
@@ -36,6 +37,7 @@ export type Pinned = { name: string; sub: string; time?: number; unread?: number
  * your personal chats, and — while searching — people you haven't chatted with yet.
  */
 export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?: boolean }) {
+  const fontFamily = useAppFont();
   const { c } = useTheme();
   const { state, act } = useStore();
   const me = state?.me;
@@ -129,7 +131,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   const action = {width:46,height:46,borderRadius:14,alignItems:"center",justifyContent:"center",borderWidth:StyleSheet.hairlineWidth,borderColor:c.border} as const;
   return (
     <View style={{flex:1,...screenSurface(c,c.card)}}>
-      {customer && pinned && <Tabs.Screen options={{headerTitleStyle:{fontSize:24,fontWeight:"600"},headerRight:()=>(
+      {customer && pinned && <Tabs.Screen options={{headerTitleStyle: { fontFamily, fontSize:24,fontWeight:"600"},headerRight:()=>(
         <ChatHeaderActions onSelect={!selection && !t ? () => setSelection([]) : undefined} />
       )}}/>}
       <View style={{ flexDirection:"row",alignItems:"center",marginHorizontal:14,marginTop:8,gap:8 }}>
