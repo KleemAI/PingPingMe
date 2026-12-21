@@ -18,6 +18,27 @@ export class Mailer {
 
   get configured() { return env.mailReady; }
 
+  get codeConfigured() { return env.codeMailReady; }
+
+  async sendCode(to: string, subject: string, text: string, html: string, id: string) {
+    if (!/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(to)) return false;
+    if (!env.codeResend) return this.send(to, subject, text, html);
+    if (!this.codeConfigured) return false;
+    try {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(12000),
+        headers: {
+          Authorization: "Bearer " + process.env.P2P_RESEND_API_KEY,
+          "Content-Type": "application/json", "Idempotency-Key": "auth/" + id,
+        },
+        body: JSON.stringify({ from: process.env.AUTH_RESEND_FROM, to: [to], subject, text, html }),
+      });
+      if (response.ok && (await response.json() as { id?: string }).id) return true;
+      this.log.error("Authentication email rejected (" + response.status + ")");
+    } catch { this.log.error("Authentication mail delivery failed"); }
+    return false;
+  }
+
   private makeTransport(s: typeof env.smtp) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const nodemailer = require("nodemailer") as { createTransport(o: unknown): Transport };
@@ -75,15 +96,15 @@ export class Mailer {
 
   async send(to: string, subject: string, text: string, html?: string) {
     if (!this.configured) {
-      this.log.warn(`(not sent — SMTP_HOST / SMTP_USER / SMTP_PASS not all set) to ${to}: ${subject}\n${text}`);
+      if (!env.isProd) this.log.warn(`(not sent — SMTP_HOST / SMTP_USER / SMTP_PASS not all set) to ${to}: ${subject}\n${text}`);
       return false;
     }
     try {
       this.transport ??= this.makeTransport(env.smtp);
       const receipt = await this.transport.sendMail({ from: env.smtp.from, to, subject, text, html });
       return receipt.accepted.length > 0;
-    } catch (e) {
-      this.log.error(`Could not send "${subject}" to ${to}: ${(e as Error).message}`);
+    } catch {
+      this.log.error("SMTP delivery failed");
       return false;
     }
   }

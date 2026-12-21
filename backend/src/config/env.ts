@@ -46,12 +46,16 @@ export const env = {
    * On by itself once email can be sent (SMTP host, user and password filled in); EMAIL_VERIFICATION=true/false decides
    * it yourself.
    */
+  get codeResend() { return process.env.AUTH_MAIL_PROVIDER === "resend"; },
+  get codeMailReady() {
+    return env.codeResend ? !!(process.env.P2P_RESEND_API_KEY && process.env.AUTH_RESEND_FROM) : env.mailReady;
+  },
   get emailVerification() { return bool(process.env.EMAIL_VERIFICATION, env.mailReady); },
   /**
    * Development helper: the sign-up / resend answers include the code (`devCode`) so the apps and tests can show it.
    * On by default only outside production and while SMTP isn't set.
    */
-  get emailDevCodes() { return bool(process.env.EMAIL_DEV_CODES, !env.isProd && !env.mailReady); },
+  get emailDevCodes() { return !env.isProd && bool(process.env.EMAIL_DEV_CODES, !env.codeMailReady); },
   /**
    * To-do voice clips (KittenTTS 2 service in tts/). TTS_URL empty = off (phones then ring with the normal sound).
    * TTS_SECRET is sent in x-tts-secret when the service is shared beyond this machine.

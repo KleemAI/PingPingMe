@@ -94,6 +94,26 @@ export class AuthController {
     return this.auth.resendCode(body?.email);
   }
 
+  @Public() @Post("forgot-password") @HttpCode(200)
+  async forgotPassword(@Body() body: { email?: string }, @Req() req: Request) {
+    await this.limiter.take(`forgot:${clientIp(req)}`, LIMITS.resendPerIp, "Too many codes requested from your network");
+    return this.auth.requestReset(body?.email);
+  }
+
+  @Public() @Post("reset-password") @HttpCode(200)
+  async resetPassword(@Body() body: { email?: string; code?: string; password?: string }, @Req() req: Request) {
+    await this.limiter.take(`reset:${clientIp(req)}`, LIMITS.verifyPerIp, "Too many tries from your network");
+    const result = await this.auth.resetPassword(body?.email, body?.code, body?.password);
+    await this.limiter.success(`lock:${String(body.email).trim().toLowerCase()}`);
+    return result;
+  }
+
+  @Post("recovery-email") @HttpCode(200) @AllowCustomer()
+  async recoveryEmail(@CurrentUser() user: User, @Body() body: { code?: string }) {
+    await this.limiter.take(`enroll:${user.id}`, LIMITS.verifyPerIp, "Too many requests");
+    return this.auth.enrollRecovery(user, body?.code);
+  }
+
   @Get("me") @AllowCustomer()
   me(@CurrentUser() user: User) { return user; }
 

@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useCustomer } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
-import { Avatar, Button, Card, Pill, Row, T, type IconName } from "@/components/ui";
+import { Avatar, Button, Card, Input, Pill, Row, T, type IconName } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import { StorageCard } from "@/components/StorageCard";
 import { confirm } from "@/components/Confirm";
@@ -38,6 +39,36 @@ function DocumentShortcut({ icon, title, subtitle, stacked, onPress }: { icon: I
       </Pressable>
     </Card>
   );
+}
+
+function RecoveryEmail() {
+  const { api, cs, toast } = useCustomer();
+  const [stage, setStage] = useState<"idle" | "confirm" | "enabled">("idle");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (verify: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await api("/api/v1/auth/recovery-email", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(verify ? { code } : {}),
+      });
+      const data = await r.json();
+      if (!r.ok || typeof data.enabled !== "boolean") throw new Error(data.error || "Try again later.");
+      setStage(data.enabled ? "enabled" : "confirm"); setCode("");
+    } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); }
+  };
+  return <View style={{ padding: 14, gap: 8 }}>
+    <T weight="600">Password recovery</T>
+    <T muted>{stage === "enabled" ? "Enabled for " + cs.me.email : stage === "confirm"
+      ? "Enter the code sent to " + cs.me.email + ". It expires in 15 minutes."
+      : "Confirm your email so you can reset a forgotten password."}</T>
+    {stage === "confirm" && <Input label="Email code" value={code} maxLength={6} keyboardType="number-pad"
+      autoComplete="one-time-code" onChangeText={v => setCode(v.replace(/\D/g, "").slice(0, 6))} />}
+    {stage !== "enabled" && <Button variant="outline" title={stage === "confirm" ? "Confirm code" : "Check or enable recovery"}
+      disabled={busy || (stage === "confirm" && code.length !== 6)} onPress={() => submit(stage === "confirm")} />}
+    {stage === "confirm" && <Button variant="ghost" title="Request another code" disabled={busy} onPress={() => submit(false)} />}
+  </View>;
 }
 
 export default function Account() {
@@ -79,6 +110,7 @@ export default function Account() {
         <AccountLink icon="swap-horizontal-outline" title="P2P market" onPress={() => router.push("/p2p")} />
       </Card>
       <Card title="Account & privacy">
+        <RecoveryEmail />
         <AccountLink icon="phone-portrait-outline" title="Linked devices" subtitle="Manage signed-in phones and browsers" onPress={() => router.push("/devices")} />
         <AccountLink icon="ban-outline" title="Blocked contacts" onPress={() => router.push("/people/blocked")} />
       </Card>

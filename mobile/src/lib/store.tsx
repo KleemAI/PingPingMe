@@ -74,6 +74,8 @@ type Ctx = {
   /** creates the account: signed in at once (null), or — when the server asks for email codes — a code was emailed → verifyEmail */
   signup: (server: string, name: string, email: string, password: string) => Promise<CodeSent | null>;
   verifyEmail: (server: string, email: string, code: string) => Promise<void>;
+  requestReset: (server: string, email: string) => Promise<void>;
+  resetPassword: (server: string, email: string, code: string, password: string) => Promise<void>;
   resendCode: (server: string, email: string) => Promise<CodeSent>;
   /** Signed-in GET/POST to the backend, e.g. api("/p2p"). */
   api: (path: string, init?: RequestInit) => Promise<Response>;
@@ -273,7 +275,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     try {
       res = await fetch(`${base}${API}${path}`, { method: "POST", headers: { "content-type": "application/json", ...DEVICE_HEADER }, body: JSON.stringify(body) });
     } catch {
-      throw new Error(`Can't reach ${base || "the server"}. Is it running and on the same Wi-Fi?`);
+      throw new Error("Cannot connect to PingPingMe. Check your internet connection and try again.");
     }
     const data = await res.json().catch(() => ({}));
     return { res, data };
@@ -281,7 +283,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const startSession = useCallback(async (base: string, data: { accessToken?: string; token?: string }) => {
     const t = data.accessToken ?? data.token;
-    if (!t) throw new Error("Unexpected answer from the server — check the server address (backend :4000)");
+    if (!t) throw new Error("Could not start your session. Please try again.");
     await storage.set("bm_server", base);
     await storage.set("bm_token", t);
     setBoot(undefined);
@@ -298,7 +300,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const base = normalizeServer(srv);
     serverRef.current = base;
     const { res, data } = await authPost(base, "/auth/check-email", { email: email.trim() });
-    if (!res.ok) throw new Error(data.error ?? (res.status >= 500 ? "The server is not answering — is the backend running?" : "Enter a valid email address"));
+    if (!res.ok) throw new Error(data.error ?? (res.status >= 500 ? "PingPingMe is temporarily unavailable. Please try again." : "Enter a valid email address"));
     return !!data.exists;
   }, [authPost]);
 
@@ -310,7 +312,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // right password, email not confirmed yet → the login screen asks for the code
       throw Object.assign(new Error(data.error), { status: 403, unverified: { email: data.email, retryIn: data.retryIn ?? 60_000, devCode: data.devCode } as CodeSent });
     }
-    if (!res.ok) throw new Error(data.error ?? (res.status >= 500 ? "The server is not answering — is the backend running?" : "Login failed"));
+    if (!res.ok) throw new Error(data.error ?? (res.status >= 500 ? "PingPingMe is temporarily unavailable. Please try again." : "Login failed"));
     await startSession(base, data);
   }, [authPost, startSession]);
 
@@ -334,6 +336,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok) throw new Error(data.error ?? "That code didn't work");
     await startSession(base, data);
   }, [authPost, startSession]);
+
+  const requestReset = useCallback(async (srv: string, email: string) => {
+    const { res, data } = await authPost(normalizeServer(srv), "/auth/forgot-password", { email: email.trim() });
+    if (!res.ok || !data.ok) throw new Error(data.error ?? "Could not request a code.");
+  }, [authPost]);
+
+  const resetPassword = useCallback(async (srv: string, email: string, code: string, password: string) => {
+    const { res, data } = await authPost(normalizeServer(srv), "/auth/reset-password", { email: email.trim(), code, password });
+    if (!res.ok || !data.ok) throw new Error(data.error ?? "Could not change your password.");
+  }, [authPost]);
 
   const resendCode = useCallback(async (srv: string, email: string) => {
     const base = normalizeServer(srv);
@@ -451,7 +463,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   return (
-    <StoreCtx.Provider value={{ ready, server, token, state, peopleFeed, now, toasts, checkEmail, login, signup, verifyEmail, resendCode, api: call, logout, refresh, act, toast, upload, openFile }}>
+    <StoreCtx.Provider value={{ ready, server, token, state, peopleFeed, now, toasts, checkEmail, login, signup, verifyEmail, resendCode, requestReset, resetPassword, api: call, logout, refresh, act, toast, upload, openFile }}>
       {children}
     </StoreCtx.Provider>
   );

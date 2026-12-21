@@ -445,7 +445,7 @@ export class TasksService {
     if (!k || keyIdOfRaw(k) !== vault.keyId) return { backup: false };
     const u = await em.findOne(UserEntity, { where: { id: user.id } });
     if (!u) throw notFound("User");
-    await this.codes.check(u, p.code);
+    await this.codes.check(u, p.code, "todo");
     return { backup: true, key: k.toString("base64") };
   }
 
@@ -485,7 +485,7 @@ export class TasksService {
     if (!vault) throw badRequest("Create a To-Do password first");
     const u = await em.findOne(UserEntity, { where: { id: user.id } });
     if (!u) throw notFound("User");
-    await this.codes.check(u, p.code);
+    await this.codes.check(u, p.code, "todo");
   }
 
   /**

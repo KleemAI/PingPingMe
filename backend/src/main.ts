@@ -43,6 +43,9 @@ const LEGACY: [RegExp, string][] = [
 ];
 
 async function bootstrap() {
+  if (env.isProd && env.emailVerification && !env.codeMailReady) {
+    throw new Error("Email verification requires a configured mail provider");
+  }
   if (env.isProd && process.env.P2P_SELLER_REVIEW === "true") {
     if (!faceCameraEnabled()) throw new Error("Unsafe or incomplete seller review configuration");
     const vendor = join(__dirname, "..", "public", "p2p-camera", "vendor");
@@ -57,6 +60,7 @@ async function bootstrap() {
   const httpsOptions = cert && key ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined;
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: false, httpsOptions });
   app.use((req: Request, _res: Response, next: NextFunction) => {
+    if (/^\/api\/(?:v1\/)?auth\//.test(req.url)) _res.setHeader("Cache-Control", "no-store");
     for (const [re, to] of LEGACY) if (re.test(req.url)) { req.url = req.url.replace(re, to); break; }
     next();
   });

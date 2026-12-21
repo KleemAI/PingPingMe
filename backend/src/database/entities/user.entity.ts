@@ -27,6 +27,8 @@ export class UserEntity {
   @Column({ name: "contact_id", type: "varchar", length: 40, nullable: true }) contactId: string | null;
   /** the person proved the email is theirs (code sent by email). Accounts made by our team count as verified. */
   @Column({ name: "email_verified", default: true }) emailVerified: boolean;
+  /** Bound to the address that the customer actually verified, excluding legacy auto-confirmations. */
+  @Column({ name: "recovery_email", type: "varchar", length: 200, nullable: true }) recoveryEmail: string | null;
   @Column({ name: "password_hash", type: "varchar", length: 200, select: true }) passwordHash: string;
   @CreateDateColumn({ name: "created_at", type: "timestamptz" }) createdAt: Date;
 }

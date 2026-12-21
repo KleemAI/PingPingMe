@@ -23,7 +23,7 @@ const NAME_RE = /^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)*$/u;
 const PASSWORD_MIN = 8;
 const HOME: Record<string, string> = { reseller: "/portal/people", customer: "/c/people" };
 
-type Step = "email" | "password" | "signup" | "code" | "username";
+type Step = "email" | "password" | "signup" | "code" | "reset" | "username";
 type Body = { error?: string; role?: string; user?: { name: string; username?: string; usernameClaimed?: boolean }; exists?: boolean; needsVerification?: boolean; code?: string; email?: string; retryIn?: number; devCode?: string };
 
 export default function Login() {
@@ -54,7 +54,7 @@ export default function Login() {
   const [note, setNote] = useState("");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { // "Resend in 42s"
-    if (step !== "code") return;
+    if (step !== "code" && step !== "reset") return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [step]);
@@ -142,7 +142,26 @@ export default function Login() {
     setNote("We sent a new code.");
   };
 
-  const back = () => { setStep("email"); setErr(""); setPassword(""); setSent(null); };
+  const forgot = async () => {
+    setBusy(true); setErr(""); setNote("");
+    const [ok, , data] = await call("/api/auth/forgot-password", { email });
+    setBusy(false);
+    if (!ok) return setErr(data.error ?? "Could not request a code.");
+    setPassword(""); setShow(false); setCode(""); setNow(Date.now());
+    setSent({ at: Date.now(), retryIn: data.retryIn ?? 60_000 }); setStep("reset");
+  };
+  const finishReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (code.length !== 6 || password.length < PASSWORD_MIN) return setErr("Enter the 6-digit code and at least 8 password characters.");
+    setBusy(true); setErr("");
+    const [ok, , data] = await call("/api/auth/reset-password", { email, code, password });
+    setBusy(false);
+    if (!ok) return setErr(data.error ?? "Could not change your password.");
+    setCode(""); setSent(null); setPassword(""); setShow(false);
+    setStep("password"); setNote("Password changed. Sign in again on each device.");
+  };
+  const back = () => { setStep("email"); setShow(false); setNote(""); setCode(""); setErr(""); setPassword(""); setSent(null); };
   const pwField = (autoComplete: string, placeholder: string) => (
     <div className="relative">
       <input ref={nextField} className={`${inputCls} h-11 pr-11`} type={show ? "text" : "password"} placeholder={placeholder} aria-label="Password"
@@ -204,7 +223,24 @@ export default function Login() {
             <p className="text-sm text-[var(--muted)]">Welcome back — enter your password.</p>
             {pwField("current-password", "Password")}
             {err && <p role="alert" className="text-sm text-[var(--danger)]">{err}</p>}
+            {note && <p role="status">{note}</p>}
             {submitBtn("Sign in")}
+            <button type="button" onClick={forgot} disabled={busy} className="text-sm font-medium text-[var(--accent-strong)]">Forgot password?</button>
+          </form>
+        )}
+
+        {step === "reset" && (
+          <form onSubmit={finishReset} className="space-y-3">
+            <p className="text-sm">If recovery is enabled, check your email for a 6-digit code. It expires in 15 minutes.</p>
+            <input aria-label="Reset code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code" value={code}
+              className={inputCls} maxLength={6} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
+            {pwField("new-password", "New password (at least 8 characters)")}
+            {err && <p role="alert" className="text-sm text-[var(--danger)]">{err}</p>}
+            {submitBtn("Reset password")}
+            <button type="button" onClick={forgot} disabled={busy || wait > 0} className="text-sm font-medium text-[var(--accent-strong)]">
+              {wait ? `Resend in ${wait}s` : "Resend code"}
+            </button>
+            <p className="text-xs">Existing customers can enable recovery in the app under Account &amp; privacy. Contact support if you are locked out.</p>
           </form>
         )}
 
@@ -216,7 +252,7 @@ export default function Login() {
             </div>
             <input ref={nextField} className={`${inputCls} h-12 text-center text-2xl tracking-[0.5em]`} inputMode="numeric" autoComplete="one-time-code" placeholder="••••••" aria-label="Code" maxLength={6}
               value={code} onChange={(e) => { const d = e.target.value.replace(/\D/g, "").slice(0, 6); setCode(d); setErr(""); if (d.length === 6) confirm(undefined, d); }} />
-            {sent?.devCode && <p className="text-[12px] text-[var(--muted)]">Testing: the server has no email set up, so here is the code — <b>{sent.devCode}</b></p>}
+            {process.env.NODE_ENV !== "production" && sent?.devCode && <p className="text-[12px] text-[var(--muted)]">Testing: the server has no email set up, so here is the code — <b>{sent.devCode}</b></p>}
             {note && <p className="text-[13px] text-[var(--accent-strong)]">{note}</p>}
             {err && <p role="alert" className="text-sm text-[var(--danger)]">{err}</p>}
             {submitBtn("Confirm email")}
@@ -244,7 +280,7 @@ export default function Login() {
           </form>
         )}
 
-        {step !== "username" && <div className="mt-6 border-t border-[var(--border)] pt-4">
+        {process.env.NODE_ENV !== "production" && step !== "username" && <div className="mt-6 border-t border-[var(--border)] pt-4">
           <p className="mb-2 text-xs text-[var(--muted)]">Demo accounts (password <b>demo123</b>):</p>
           <div className="flex flex-wrap gap-1.5">
             {DEMO.map((d) => (

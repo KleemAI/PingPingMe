@@ -21,13 +21,13 @@ const PASSWORD_MIN = 8;
 /** Names are letters and spaces only (the server checks this too). */
 const cleanName = (v: string) => v.replace(/[0-9!@#$%^&*()_+=[\]{};:"\\|,.<>/?~`'-]/g, "").replace(/\s{2,}/g, " ");
 
-type Step = "email" | "password" | "signup" | "code";
+type Step = "email" | "password" | "signup" | "code" | "reset";
 
 export default function Login() {
   const { c, dark, toggle } = useTheme();
   const g = useGlass();
   const insets = useSafeAreaInsets();
-  const { server, checkEmail, login, signup, verifyEmail, resendCode, token, state } = useStore();
+  const { server, checkEmail, login, signup, verifyEmail, resendCode, requestReset, resetPassword, token, state } = useStore();
   const [address, setSrv] = useState<string>();
   const srv = address ?? server;
   const [step, setStep] = useState<Step>("email");
@@ -43,14 +43,14 @@ export default function Login() {
   const askCode = (s: CodeSent) => { setSent({ ...s, at: Date.now() }); setCode(""); setStep("code"); setErr(""); setPassword(""); };
   const [now, setNow] = useState(Date.now);
   useEffect(() => { // ticks for the "Resend in 42s" countdown
-    if (step !== "code") return;
+    if (step !== "code" && step !== "reset") return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [step]);
 
   if (token && state) return <Redirect href="/" />;
 
-  const go = (s: Step) => { setStep(s); setErr(""); setPassword(""); };
+  const go = (s: Step) => { setStep(s); setErr(""); setPassword(""); setCode(""); setShow(false); setNote(""); };
 
   const next = async () => {
     setErr(""); setNote("");
@@ -85,6 +85,22 @@ export default function Login() {
     try { await verifyEmail(srv, email, v); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const wait = sent ? Math.max(0, Math.ceil((sent.at + sent.retryIn - now) / 1000)) : 0;
+  const forgot = async () => {
+    if (busy) return;
+    setBusy(true); setErr("");
+    try {
+      await requestReset(srv, email);
+      go("reset"); setNow(Date.now()); setSent({ email, at: Date.now(), retryIn: 60_000 });
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const finishReset = async () => {
+    if (busy || code.length !== 6 || password.length < PASSWORD_MIN) return;
+    setBusy(true); setErr("");
+    try {
+      await resetPassword(srv, email, code, password);
+      go("password"); setSent(null); setNote("Password changed. Sign in again on each device.");
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
   const resend = async () => {
     setErr("");
     try { const s = await resendCode(srv, email); setSent({ ...s, at: Date.now() }); setNote("We sent a new code."); } catch (e) { setErr((e as Error).message); }
@@ -125,6 +141,20 @@ export default function Login() {
                   ))}
                 </View>
               </View>}
+            </>
+          ) : step === "reset" ? (
+            <>
+              <T weight="700" size={18}>Reset your password</T>
+              <T muted>If recovery is enabled for {email.trim()}, check your inbox for a 6-digit code. It expires in 15 minutes.</T>
+              <Input label="Reset code" placeholder="6-digit code" value={code} maxLength={6} keyboardType="number-pad"
+                autoComplete="one-time-code" onChangeText={v => { setCode(v.replace(/\D/g, "").slice(0, 6)); setErr(""); }} />
+              <Input label="New password" placeholder="At least 8 characters" value={password} secureTextEntry autoComplete="new-password"
+                onChangeText={v => { setPassword(v); setErr(""); }} onSubmitEditing={finishReset} />
+              {!!err && <Text style={{ color: c.danger }}>{err}</Text>}
+              <Button title="Reset password" onPress={finishReset} disabled={busy || password.length < PASSWORD_MIN || code.length !== 6} />
+              <Button variant="ghost" title={wait ? `Resend in ${wait}s` : "Resend code"} disabled={busy || wait > 0} onPress={forgot} />
+              <Button variant="ghost" title="Back to sign in" disabled={busy} onPress={() => go("password")} />
+              <T muted size={12}>Older accounts can enable recovery under Account &amp; privacy while signed in. If you are locked out, contact support.</T>
             </>
           ) : step === "code" ? (
             <>
@@ -171,7 +201,10 @@ export default function Login() {
               {!!err && <Text style={{ color: c.danger, fontSize: 13.5 }}>{err}</Text>}
               {step === "signup"
                 ? <Button title="Create account" onPress={create} />
-                : <Button title="Sign in" onPress={() => signIn()} disabled={!password} />}
+                : <>
+                    <Button title="Sign in" onPress={() => signIn()} disabled={!password || busy} />
+                    <Button title="Forgot password?" variant="ghost" onPress={forgot} disabled={busy} />
+                  </>}
               {step === "signup" && <T muted size={12}>You can buy on the P2P market straight away. Selling unlocks after verification is complete.</T>}
             </>
           )}

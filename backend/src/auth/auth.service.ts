@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ContactEntity } from "../database/entities";
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { IsNull, MoreThan } from "typeorm";
 import { Subject } from "rxjs";
 import { DISPOSABLE_DOMAINS } from "../security/limits";
@@ -39,7 +39,7 @@ export function describeBrowser(ua = "") {
 }
 const cleanName = (v?: string) => String(v ?? "").replace(/[\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/;
 /** A name is letters only (any language, incl. Gujarati marks), words separated by single spaces. */
 export const NAME_RE = /^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)*$/u;
 export const PASSWORD_MIN = 8;
@@ -65,19 +65,27 @@ export class AuthService {
     const accessToken = await this.jwt.signAsync({ sub: row.id, role: row.role, sid } satisfies TokenPayload);
     const exp = (this.jwt.decode(accessToken) as { exp?: number } | null)?.exp;
     const now = Date.now();
-    const em = this.uow.manager;
-    // keep at most MAX_DEVICES: this new one plus the 49 used most recently
-    const active = await em.find(SessionEntity, { where: { userId: row.id, revokedAt: IsNull(), expiresAt: MoreThan(now) }, order: { lastSeenAt: "DESC" } });
-    const drop = active.slice(MAX_DEVICES - 1).map((x) => x.id);
-    if (drop.length) {
-      await em.update(SessionEntity, drop, { revokedAt: now });
-      this.revoked$.next(drop);
-    }
-    const mobile = !!cleanName(ctx.deviceName);
-    await em.insert(SessionEntity, {
-      id: sid, userId: row.id, name: cleanName(ctx.deviceName) || describeBrowser(ctx.userAgent), kind: mobile ? "mobile" : ctx.userAgent ? "web" : "api",
-      ip: String(ctx.ip ?? "").slice(0, 64), createdAt: now, lastSeenAt: now, expiresAt: exp ? exp * 1000 : now + 7 * 24 * 3600_000, revokedAt: null,
+    // A login that raced a password reset must not create a fresh session with the old password.
+    const revoked = await this.uow.manager.transaction(async em => {
+      const current = await em.findOne(UserEntity, { where: { id: row.id }, lock: { mode: "pessimistic_write" } });
+      if (!current?.active || current.passwordHash !== row.passwordHash || current.role !== row.role ||
+          current.email !== row.email || current.emailVerified !== row.emailVerified) {
+        throw unauthorized("Account changed. Sign in again.");
+      }
+      // keep at most MAX_DEVICES: this new one plus the 49 used most recently
+      const active = await em.find(SessionEntity, { where: { userId: row.id, revokedAt: IsNull(), expiresAt: MoreThan(now) }, order: { lastSeenAt: "DESC" } });
+      const drop = active.slice(MAX_DEVICES - 1).map((x) => x.id);
+      if (drop.length) {
+        await em.update(SessionEntity, drop, { revokedAt: now });
+      }
+      const mobile = !!cleanName(ctx.deviceName);
+      await em.insert(SessionEntity, {
+        id: sid, userId: row.id, name: cleanName(ctx.deviceName) || describeBrowser(ctx.userAgent), kind: mobile ? "mobile" : ctx.userAgent ? "web" : "api",
+        ip: String(ctx.ip ?? "").slice(0, 64), createdAt: now, lastSeenAt: now, expiresAt: exp ? exp * 1000 : now + 7 * 24 * 3600_000, revokedAt: null,
+      });
+      return drop;
     });
+    if (revoked.length) this.revoked$.next(revoked);
     const user = toSessionUser(row);
     // `token`, `role` and `name` keep the response compatible with the existing web/mobile login screens.
     return { ok: true, accessToken, token: accessToken, role: user.role, name: user.name, user };
@@ -90,7 +98,7 @@ export class AuthService {
     await this.assertResellerActive(row);
     if (env.emailVerification && row.role === "customer" && !row.emailVerified) {
       // right password, but the email isn't confirmed yet → (re)send a code and ask for it
-      const sent = await this.codes.send(row).catch(() => ({ sent: false, retryIn: 0, devCode: undefined }));
+      const sent = await this.codes.send(row);
       throw new AppError(403, `Please confirm your email first — we sent a 6-digit code to ${row.email}`, { code: "email_unverified", email: row.email, retryIn: sent.retryIn, ...(sent.devCode ? { devCode: sent.devCode } : {}) });
     }
     return this.issue(row, ctx);
@@ -114,7 +122,7 @@ export class AuthService {
     const domain = e.split("@")[1] ?? "";
     if (DISPOSABLE_DOMAINS.has(domain) || [...DISPOSABLE_DOMAINS].some((d) => domain.endsWith(`.${d}`))) throw badRequest("Please use your own email address — temporary mailboxes aren't allowed");
     if (pw.length < PASSWORD_MIN) throw badRequest(`Password must be at least ${PASSWORD_MIN} characters`);
-    if (pw.length > 128) throw badRequest("Password is too long");
+    if (typeof password !== "string" || Buffer.byteLength(pw) > 72) throw badRequest("Password must be at most 72 bytes");
     const passwordHash = await hashPassword(pw);
     const row = await this.uow.write(SYSTEM_USER, async ({ em }) => {
       const invited = await em.createQueryBuilder(ContactEntity,"contact").addSelect("contact.inviteHash")
@@ -127,20 +135,12 @@ export class AuthService {
         await em.save(invited);
       }
       const taken = await em.findOne(UserEntity, { where: { email: e } });
-      if (taken && (taken.role !== "customer" || taken.emailVerified)) throw conflict("An account with this email already exists — sign in with your password");
-      if (taken) {
-        // someone started signing up with this email but never confirmed it — the person who can read the mail takes it over
-        taken.name = n;
-        taken.passwordHash = passwordHash;
-        if (!env.emailVerification) taken.emailVerified = true;
-        await em.save(taken);
-        if (!env.emailVerification) await this.welcome(em, taken);
-        return taken;
-      }
+      // Never replace credentials on a repeat signup, even while an OTP is outstanding.
+      if (taken) throw conflict("Account already started. Sign in or reset your password.");
       const confirmed = !!invited || !env.emailVerification; // email codes switched off → the account works at once
       // a random username they can keep or change on the "Claim your username" step
       const username = await freeRandomUsername(em);
-      const u = em.create(UserEntity, { id: newId("u"), name: n, email: e, contactId: invited?.id ?? null, username, usernameClaimed: false, role: "customer", active: true, verified: false, emailVerified: confirmed, passwordHash });
+      const u = em.create(UserEntity, { id: newId("u"), name: n, email: e, contactId: invited?.id ?? null, username, usernameClaimed: false, role: "customer", active: true, verified: false, emailVerified: confirmed, recoveryEmail: invited ? e : null, passwordHash });
       await em.save(u);
       if (confirmed) await this.welcome(em, u);
       return (await em.findOne(UserEntity, { where: { id: u.id } }))!;
@@ -162,9 +162,10 @@ export class AuthService {
     if (!row || row.role !== "customer") throw badRequest("Send a code first");
     if (row.emailVerified) throw conflict("This email is already confirmed — sign in with your password");
     if (!row.active) throw forbidden("Account disabled");
-    await this.codes.check(row, code);
+    await this.codes.check(row, code, "signup");
     const done = await this.uow.write(SYSTEM_USER, async ({ em }) => {
-      await em.update(UserEntity, { id: row.id }, { emailVerified: true });
+      const updated = await em.update(UserEntity, { id: row.id, email: row.email, role: "customer", active: true, emailVerified: false, passwordHash: row.passwordHash }, { emailVerified: true, recoveryEmail: row.email });
+      if (updated.affected !== 1) throw conflict("Account changed. Sign in again.");
       await this.welcome(em, row);
       return (await em.findOne(UserEntity, { where: { id: row.id } }))!;
     });
@@ -179,6 +180,62 @@ export class AuthService {
     return { ok: true, retryIn: sent.retryIn, ...(sent.devCode ? { devCode: sent.devCode } : {}) };
   }
 
+
+  private canRecover(row: UserEntity | null): row is UserEntity {
+    // Privileged accounts are managed separately. Legacy signups may never have proved ownership.
+    return !!row?.active && row.role === "customer" && (!row.emailVerified || row.recoveryEmail === row.email);
+  }
+
+  async enrollRecovery(user: User, code?: string) {
+    const row = await this.uow.manager.findOne(UserEntity, { where: { id: user.id } });
+    if (!env.emailVerification || !row?.active || row.role !== "customer" || !row.emailVerified)
+      throw forbidden("Email recovery is unavailable for this account.");
+    if (row.recoveryEmail === row.email) return { enabled: true };
+    if (code === undefined) {
+      const { retryIn } = await this.codes.send(row, "enroll");
+      return { enabled: false, retryIn };
+    }
+    await this.codes.check(row, code, "enroll");
+    const saved = await this.uow.manager.update(UserEntity, {
+      id: row.id, active: true, role: "customer", email: row.email, passwordHash: row.passwordHash,
+    }, { recoveryEmail: row.email });
+    if (!saved.affected) throw conflict("Account changed. Request a new code.");
+    return { enabled: true };
+  }
+
+  requestReset(email: unknown) {
+    const address = normEmail(email);
+    if (!EMAIL_RE.test(address) || address.length > 200) throw badRequest("Enter a valid email address");
+    if (!env.emailVerification) throw new AppError(503, "Password recovery is unavailable");
+    // Same response and timing whether or not the account is eligible. Never return the reset code.
+    void this.uow.manager.findOne(UserEntity, { where: { email: address } }).then(async row => {
+      if (this.canRecover(row)) await this.codes.send(row, "reset");
+    }).catch(() => Logger.warn("Recovery email could not be sent", "Auth"));
+    return { ok: true, retryIn: 60_000 };
+  }
+
+  async resetPassword(email: unknown, code: unknown, password: unknown) {
+    if (!env.emailVerification) throw new AppError(503, "Password recovery is unavailable");
+    if (typeof password !== "string" || password.length < PASSWORD_MIN || Buffer.byteLength(password) > 72)
+      throw badRequest("Use at least 8 characters and at most 72 bytes.");
+    const row = await this.uow.manager.findOne(UserEntity, { where: { email: normEmail(email) } });
+    if (!this.canRecover(row)) throw badRequest("Invalid or expired code. Check your email or request another code.");
+    await this.codes.check(row, code, "reset");
+    const passwordHash = await hashPassword(password);
+    const revoked = await this.uow.write(SYSTEM_USER, async ({ em }) => {
+      const changed = await em.update(UserEntity, {
+        id: row.id, email: row.email, active: true, role: "customer", passwordHash: row.passwordHash,
+        emailVerified: row.emailVerified,
+      }, { passwordHash, emailVerified: true, recoveryEmail: row.email });
+      if (changed.affected !== 1) throw conflict("Account changed. Request a fresh code.");
+      if (!row.emailVerified) await this.welcome(em, row);
+      const result = await em.createQueryBuilder().update(SessionEntity).set({ revokedAt: Date.now() })
+        .where("user_id = :id AND revoked_at IS NULL", { id: row.id }).returning("id").execute();
+      return (result.raw as { id: string }[]).map(r => r.id);
+    });
+    if (revoked.length) this.revoked$.next(revoked);
+    return { ok: true };
+  }
 
   /** Validates the token and re-checks the account, so disabling a user or suspending a reseller takes effect at once. */
   async verify(token?: string | null): Promise<User> {
