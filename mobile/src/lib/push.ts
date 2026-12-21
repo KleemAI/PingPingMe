@@ -36,7 +36,7 @@ type Data = { type?: string; id?: string; kind?: string; callId?: string; media?
  */
 export async function dismissCallNotices(callId: string) {
   if (Platform.OS === "web") return;
-  CallNotify?.cancel(callId);
+  try { CallNotify?.cancel(callId); } catch { /* unavailable native module */ }
   try {
     const shown = await Notifications.getPresentedNotificationsAsync();
     for (const n of shown) {
@@ -171,7 +171,7 @@ export function usePushNotifications() {
           token: push, platform: Platform.OS === "android" && CallNotify?.enableMessagePreview ? "android-p" : Platform.OS,
         };
         const res = await api(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        if (!res.ok) throw new Error(`server said ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
+        if (!res.ok) throw new Error(`server said ${res.status}`);
         if (cancelled) return;
         registered = native;
         setLastPushToken(push);
@@ -184,11 +184,13 @@ export function usePushNotifications() {
         }
         done = true;
         tries = 0;
-      } catch (e) {
+      } catch {
         done = false;
         console.warn(sellerOnly ? "Seller approval notification registration failed. Retrying." :
-          `Push sign-up failed, calls and messages won't ring while the app is closed: ${(e as Error)?.message ?? e}`);
-        if (!cancelled) timer = setTimeout(() => void register(), [30_000, 120_000, 300_000][Math.min(tries++, 2)]);
+          "Notification registration failed. Retrying.");
+        // Preserve a rotation that arrived while the previous registration was in flight.
+        const retry = queued ?? changed;
+        if (!cancelled) timer = setTimeout(() => void register(retry), [30_000, 120_000, 300_000][Math.min(tries++, 2)]);
       } finally {
         busy = false;
         const next = queued;

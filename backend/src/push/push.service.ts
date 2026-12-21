@@ -81,8 +81,8 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** POST /push/unregister { token } */
-  async unregister(user: User, token: unknown) {
-    await this.uow.manager.delete(PushTokenEntity, { token: String(token ?? ""), userId: user.id });
+  async unregister(user: User, sid: string, token: unknown) {
+    await this.uow.manager.delete(PushTokenEntity, { token: String(token ?? ""), userId: user.id, sessionId: sid });
     return { ok: true };
   }
 
@@ -147,13 +147,21 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     return s?.business?.name || "New message";
   }
 
+  // Expiry does not emit a revocation event. Check the session for every delivery path,
+  // including normal Android/iOS devices and paginated group notifications.
+  private activeDevices(ids: string[]): Promise<{ token: string; platform: string }[]> {
+    if (!ids.length) return Promise.resolve([]);
+    return this.uow.manager.query(
+      `SELECT p.token, p.platform FROM push_tokens p
+       JOIN sessions s ON s.id=p.session_id AND s.user_id=p.user_id
+       JOIN users u ON u.id=p.user_id AND u.active
+       WHERE p.user_id=ANY($1::text[]) AND s.revoked_at IS NULL AND s.expires_at > now()`, [ids]);
+  }
+
   /** Sends now (used by notify after commit). Exported for tests. */
   async send(userIds: string[], push: Push) {
     for (let i = 0; i < userIds.length; i += TOKEN_PAGE) {
-      const rows: { token: string; platform:string }[] = await this.uow.manager.query(
-        `SELECT token, platform FROM push_tokens p WHERE user_id = ANY($1::text[])
-         AND (platform <> 'p2p-only' OR EXISTS (SELECT 1 FROM sessions s WHERE s.id=p.session_id
-           AND s.user_id=p.user_id AND s.revoked_at IS NULL AND s.expires_at > now()))`, [userIds.slice(i, i + TOKEN_PAGE)]);
+      const rows = await this.activeDevices(userIds.slice(i, i + TOKEN_PAGE));
       await this.deliverByPlatform(rows, push);
     }
   }
@@ -165,8 +173,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         `SELECT user_id FROM group_members WHERE group_id = $1 AND user_id > $2 ORDER BY user_id LIMIT ${TOKEN_PAGE}`, [groupId, after]);
       if (!page.length) return;
       const ids = await this.recipients(page.map((r) => r.user_id).filter((id) => id !== senderId), push);
-      const rows: { token: string; platform:string }[] = ids.length
-        ? await this.uow.manager.query(`SELECT token, platform FROM push_tokens WHERE user_id = ANY($1::text[])`, [ids]) : [];
+      const rows = await this.activeDevices(ids);
       await this.deliverByPlatform(rows, push);
       if (page.length < TOKEN_PAGE) return;
       after = page[page.length - 1].user_id;
@@ -194,6 +201,25 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     ]);
   }
 
+  private async ringingDevices(tokens: string[], push: Push) {
+    const rows: { token: string; started: string }[] = await this.uow.manager.query(
+      `SELECT p.token, extract(epoch FROM coalesce(cp.entered_at, c.created_at)) * 1000 AS started
+       FROM push_tokens p JOIN sessions s ON s.id=p.session_id AND s.user_id=p.user_id
+       JOIN chat_call_participants cp ON cp.user_id=p.user_id AND cp.call_id=$2
+       JOIN chat_calls c ON c.id=cp.call_id
+       WHERE p.token=ANY($1::text[]) AND p.platform <> 'p2p-only' AND s.revoked_at IS NULL
+         AND s.expires_at > now() AND cp.rung AND cp.state='ringing' AND c.state <> 'ended'`,
+      [tokens, push.data.callId]);
+    const remaining = new Map<string, number>();
+    const window = push.ttl ?? 0;
+    const now = Date.now();
+    for (const row of rows) {
+      const seconds = Math.floor(window - Math.max(0, now - Number(row.started)) / 1000);
+      if (seconds >= 3) remaining.set(row.token, seconds);
+    }
+    return remaining;
+  }
+
   /** Waits for room under RATE notifications / second (shared by every send of this server). */
   private async gate(n: number) {
     const now = Date.now();
@@ -209,26 +235,37 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     if (process.env.EXPO_ACCESS_TOKEN) headers.authorization = `Bearer ${process.env.EXPO_ACCESS_TOKEN}`;
     const batches: string[][] = [];
     for (let i = 0; i < tokens.length; i += EXPO_BATCH) batches.push(tokens.slice(i, i + EXPO_BATCH));
-    const body = (batch: string[]) => JSON.stringify(batch.map((to) => ({ to, ...(push.silent ? {} : { title: push.title, body: push.body, sound: push.sound ?? "default", channelId: push.channelId ?? CHANNEL }), data: push.data, priority: "high", ...(push.ttl ? { ttl: push.ttl } : {}) })));
     const one = async (batch: string[]) => {
       let res: Response | undefined;
       for (let attempt = 0; attempt < RETRIES; attempt++) {
         await this.gate(batch.length);
-        res = await fetch(SEND_URL(), { method: "POST", headers, signal: AbortSignal.timeout(15_000), body: body(batch) });
+        // The queue or a retry may outlive the call. Check each participant again
+        // and give the handset only the remaining time on that invitation.
+        const rings = push.data.type === "call" ? await this.ringingDevices(batch, push) : undefined;
+        if (rings) batch = batch.filter(token => rings.has(token));
+        if (!batch.length) return;
+        const body = JSON.stringify(batch.map(to => {
+          const ttl = rings?.get(to) ?? push.ttl;
+          return { to, ...(push.silent ? {} : { title: push.title, body: push.body,
+            sound: push.sound ?? "default", channelId: push.channelId ?? CHANNEL }),
+            data: rings ? { ...push.data, ring: String(ttl) } : push.data,
+            priority: "high", ...(ttl ? { ttl } : {}) };
+        }));
+        res = await fetch(SEND_URL(), { method: "POST", headers, signal: AbortSignal.timeout(15_000), body });
         if (res.status !== 429 && res.status < 500) break;
         // too many / Expo trouble: back off (Retry-After when given) and slow the whole gate down with it
         const wait = Math.max(Number(res.headers.get("retry-after")) * 1000 || 0, 1000 * 2 ** attempt);
         this.nextSlot = Math.max(this.nextSlot, Date.now() + wait);
       }
-      if (!res?.ok) { this.log.warn(`Expo push: HTTP ${res?.status} ${(await res?.text().catch(() => "")) ?? ""}`.slice(0, 1000)); return; }
+      if (!res?.ok) { this.log.warn(`Expo push: HTTP ${res?.status}`); return; }
       const out = (await res.json().catch(() => ({}))) as { data?: Ticket[]; errors?: unknown };
-      if (out.errors) this.log.warn(`Expo push: ${JSON.stringify(out.errors).slice(0, 1000)}`);
+      if (out.errors) this.log.warn("Expo returned push errors");
       const gone: string[] = [];
       const sent = new Map<string, string>(); // ticket id → token, for the receipt check
       (out.data ?? []).forEach((d, j) => {
         if (d.status === "ok" && d.id) sent.set(d.id, batch[j]);
         if (d.status !== "error") return;
-        this.log.warn(`Expo push ticket error ${d.details?.error ?? "?"}: ${d.message ?? ""} (${batch[j]?.slice(0, 30)}…)`);
+        this.log.warn(`Expo push ticket error ${d.details?.error ?? "?"}`);
         if (d.details?.error === "DeviceNotRegistered") gone.push(batch[j]);
       });
       if (gone.length) await this.uow.manager.delete(PushTokenEntity, { token: In(gone) });
@@ -249,15 +286,15 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         const gone: string[] = [];
         for (let i = 0; i < ids.length; i += RECEIPT_BATCH) {
           const res = await fetch(url, { method: "POST", headers, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ ids: ids.slice(i, i + RECEIPT_BATCH) }) });
-          if (!res.ok) { this.log.warn(`Expo receipts: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 1000)}`); continue; }
+          if (!res.ok) { this.log.warn(`Expo receipts: HTTP ${res.status}`); continue; }
           const out = (await res.json().catch(() => ({}))) as { data?: Record<string, Ticket>; errors?: unknown };
-          if (out.errors) this.log.warn(`Expo receipts: ${JSON.stringify(out.errors).slice(0, 1000)}`);
+          if (out.errors) this.log.warn("Expo returned receipt errors");
           for (const [id, r] of Object.entries(out.data ?? {})) {
             if (r.status !== "error") continue;
             const token = sent.get(id) ?? "";
             const e = r.details?.error ?? "?";
             // InvalidCredentials / MismatchSenderId: the FCM V1 key on Expo doesn't fit this app's Firebase project → nothing is delivered
-            this.log.warn(`Expo push receipt error ${e}: ${r.message ?? ""} (${token.slice(0, 30)}…)`);
+            this.log.warn(`Expo push receipt error ${e}`);
             if (e === "DeviceNotRegistered" && token) gone.push(token);
           }
         }

@@ -25,5 +25,5 @@ export class PushController {
   }
 
   @Post("unregister") @HttpCode(200)
-  unregister(@CurrentUser() u: User, @Body() b: { token?: string }) { return this.push.unregister(u, b?.token); }
+  unregister(@CurrentUser() u: User, @CurrentSession() sid: string, @Body() b: { token?: string }) { return this.push.unregister(u, sid, b?.token); }
 }

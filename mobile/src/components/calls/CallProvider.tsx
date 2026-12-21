@@ -103,6 +103,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (incomingId && meId && enabled) void myDevice(meId, api, token ?? "").catch(() => {});
   }, [incomingId, meId, enabled, api, token]);
   const currentRef = useRef(current);
+  // Responses from an old login or an earlier reconnect must never replace newer call state.
+  const session = useRef(0);
+  const refresh = useRef(0);
+  useLayoutEffect(() => () => { session.current++; refresh.current++; }, [token, meId, enabled]);
   const meRef = useRef(meId);
   useLayoutEffect(() => { meRef.current = meId; });
   const busyAction = useRef(false);
@@ -130,7 +134,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const ring = useCallback((call: CallView) => {
     const mine = myPart(call, meRef.current);
-    if (call.state === "ended" || (call.createdBy.id === meRef.current && !call.ringStartedAt) || mine?.state !== "ringing") return;
+    if (call.state === "ended" || remainingRingMs(call) <= 0 || (call.createdBy.id === meRef.current && !call.ringStartedAt) || mine?.state !== "ringing") return;
     const cur = currentRef.current;
     const inc = incomingRef.current;
     if (cur?.call.id === call.id) return; // already answered here
@@ -159,19 +163,25 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const refreshActive = useCallback(() => {
     if (!enabled) return;
+    const request = ++refresh.current;
     calls.active().then((r) => {
+      if (request !== refresh.current) return;
       setGroupCalls(r.groups.filter((g) => g.state !== "ended"));
       for (const c of r.incoming) ring(c);
       // the overlay rings for a call that stopped ringing for me while the app wasn't listening (no socket replay):
       // look it up and let changed() clear it; can't look it up → clear it anyway
       const inc = incomingRef.current;
       if (inc && !r.incoming.some((c) => c.id === inc.id)) {
-        calls.get(inc.id).then(changed).catch(() => { if (incomingRef.current?.id === inc.id) putIncoming(null); });
+        calls.get(inc.id).then(c => {
+          if (request === refresh.current && incomingRef.current === inc) changed(c);
+        }).catch(() => {
+          if (request === refresh.current && incomingRef.current === inc) putIncoming(null);
+        });
       }
       // the call we're in ended while the app wasn't listening (a personal call isn't in either list)
       const cur = currentRef.current;
       if (cur && (cur.call.kind === "personal" || !r.groups.some((g) => g.id === cur.call.id))) {
-        calls.get(cur.call.id).then((c) => { if (c.state === "ended") changed(c); }).catch(() => {});
+        calls.get(cur.call.id).then((c) => { if (request === refresh.current && c.state === "ended") changed(c); }).catch(() => {});
       }
     }).catch(() => {});
   }, [enabled, calls, ring, changed, putIncoming]);
@@ -179,9 +189,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   // a push for a call: still ringing → show it; over → say so (taps only)
   const acceptRef = useRef<(asVoice?: boolean) => Promise<void>>(async () => {});
   const fromPush = useCallback(async (callId: string, missed: boolean, quiet: boolean, answer = false) => {
+    const login = session.current;
     try {
       const call = await calls.get(callId);
-      if (!missed && call.state !== "ended" && myPart(call, meRef.current)?.state === "ringing") {
+      if (login !== session.current) return;
+      if (!missed && remainingRingMs(call) > 0 && call.state !== "ended" && myPart(call, meRef.current)?.state === "ringing") {
         // "Answer" on the call notification: answer this call straight away. Not through ring(), which would decline it
         // as "busy" if an older overlay (unseen while the app was in the background) were still up.
         if (answer && !currentRef.current) {
@@ -203,6 +215,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (!missed && (st === "missed" || st === "ringing")) toast("Missed call");
       }
     } catch {
+      if (login !== session.current) return;
       // couldn't look it up (no connection…): the ring stops and the app doesn't stay over the lock screen
       CallNotify?.cancel(callId);
       if (!incomingRef.current && !currentRef.current) CallNotify?.clearLockScreen();

@@ -120,8 +120,10 @@ export class AuthController {
   /** Signs this device out: ends its session on the server and clears the session cookie. */
   @Public() @Post("logout") @HttpCode(200)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    await this.auth.logout(tokenFrom(req)).catch(() => {});
-    clearSessionCookie(res);
+    // A transient database error must not acknowledge revocation. The app retries sign-out.
+    try { await this.auth.logout(tokenFrom(req)); }
+    catch { throw new AppError(503, "Sign-out could not be confirmed. Please retry."); }
+    finally { clearSessionCookie(res); }
     return { ok: true };
   }
 

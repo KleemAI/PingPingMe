@@ -17,32 +17,54 @@ function post(url: string, init: RequestInit, ms = 8000) {
   return fetch(url, { ...init, method: "POST", signal: ctl.signal }).finally(() => clearTimeout(timer));
 }
 
-/** Remember a sign-out until the server confirmed it (until then the server still sends this phone that account's pushes). */
+// Serialize only local queue edits. A slow network request must not delay another sign-out.
+let editing: Promise<void> = Promise.resolve();
+function updateQueue(change: (pending: Pending[]) => Pending[]) {
+  const update = editing.then(async () => {
+    const raw = await storage.get(PENDING);
+    const parsed = raw ? JSON.parse(raw) : [];
+    // Upgrade the previous single-entry format in place.
+    const pending: Pending[] = Array.isArray(parsed) ? parsed : [parsed];
+    const entries = change(pending);
+    if (entries === pending) return;
+    if (entries.length) await storage.set(PENDING, JSON.stringify(entries));
+    else if (raw) await storage.remove(PENDING);
+  });
+  editing = update.catch(() => {});
+  return update;
+}
+
 export async function queueLogout(server: string, token: string) {
   const p: Pending = { server, token, push: registered };
   registered = null;
-  await storage.set(PENDING, JSON.stringify(p)).catch(() => {});
+  await updateQueue(entries => [...entries.filter(e => e.token !== token || e.server !== server), p]).catch(() => {});
 }
 
-/** Tell the server about a queued sign-out: drop this phone's push token, end the session. Retried until it gets through. */
+async function confirmLogout(p: Pending) {
+  const base = p.server.replace(/\/$/, "");
+  const headers = { Authorization: `Bearer ${p.token}`, "content-type": "application/json" };
+  if (p.push && p.push !== registered) {
+    await post(`${base}/api/v1/push/unregister`, { headers, body: JSON.stringify({ token: p.push }) }).catch(() => {});
+  }
+  const res = await post(`${base}/api/v1/auth/logout`, { headers });
+  if (!res.ok && res.status !== 401) return;
+  await updateQueue(entries => entries.filter(e => e.token !== p.token || e.server !== p.server));
+}
+
 let flushing: Promise<void> | null = null;
+let requested = false;
 export function flushLogout() {
+  requested = true;
   flushing ??= (async () => {
     try {
-      const raw = await storage.get(PENDING).catch(() => null);
-      if (!raw) return;
-      const p = JSON.parse(raw) as Pending;
-      const base = p.server.replace(/\/$/, "");
-      const headers = { Authorization: `Bearer ${p.token}`, "content-type": "application/json" };
-      // (not when this phone already registered the same token again for a new sign-in)
-      if (p.push && p.push !== registered) {
-        await post(`${base}/api/v1/push/unregister`, { headers, body: JSON.stringify({ token: p.push }) }).catch(() => {});
-      }
-      // any answer (200, or 401 = that session is already gone) means the server knows; no answer → try again later
-      await post(`${base}/api/v1/auth/logout`, { headers });
-      await storage.remove(PENDING).catch(() => {});
+      do {
+        requested = false;
+        let entries: Pending[] = [];
+        await updateQueue(pending => { entries = pending; return pending; });
+        for (const item of entries) await confirmLogout(item).catch(() => {});
+      } while (requested);
     } catch {
-      // server unreachable: kept, tried again on the next launch / return to the app
+      // Secure storage may be unavailable while locked. Retry on foreground.
     } finally {
       flushing = null;
     }
