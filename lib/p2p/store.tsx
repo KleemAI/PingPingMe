@@ -11,7 +11,7 @@ import { useStore } from "@/lib/client/store";
 import { quietly, track } from "@/lib/client/busy";
 import type { Merchant, P2PAd, P2POrder, P2PState, PayTo, PaymentMethod } from "./types";
 
-export const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
+export { inr } from "@/mobile/src/shared/p2pMoney";
 export const pct = (n: number) => `${n.toFixed(2)}%`;
 export const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -198,7 +198,7 @@ export function useP2P() {
 
 export const STATUS: Record<P2POrder["status"], { label: string; tone: "amber" | "blue" | "green" | "gray" | "red" }> = {
   pending_payment: { label: "Waiting for payment", tone: "amber" },
-  paid: { label: "Paid · waiting for release", tone: "blue" },
+  paid: { label: "Buyer marked paid", tone: "blue" },
   completed: { label: "Completed", tone: "green" },
   cancelled: { label: "Cancelled", tone: "gray" },
   appeal: { label: "In appeal", tone: "red" },

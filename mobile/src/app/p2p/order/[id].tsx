@@ -46,7 +46,7 @@ export default function OrderScreen() {
   const other = merchant(role === "buyer" ? o.sellerId : o.buyerId);
   const seller = merchant(o.sellerId);
   const left = o.expiresAt - now;
-  const payTo = o.paymentMethod === "UPI" ? seller?.payTo?.upi ?? seller?.payTo?.bank : seller?.payTo?.bank ?? seller?.payTo?.upi;
+  const payTo = o.paymentMethod === "UPI" ? seller?.payTo?.upi : seller?.payTo?.bank;
   const headline = {
     pending_payment: role === "buyer" ? `Pay ${inr(o.amount)} to the seller` : `Waiting for ${other?.name ?? "the buyer"} to pay`,
     paid: role === "buyer" ? "Payment sent — waiting for the seller" : `${other?.name ?? "The buyer"} says they paid ${inr(o.amount)}`,
@@ -150,12 +150,12 @@ export default function OrderScreen() {
         {role === "buyer" && o.status === "pending_payment" && (
           <Card title="Pay the seller" icon="wallet-outline">
             <View style={{ padding: 16, gap: 12 }}>
-              <T size={13.5}>Send exactly <T weight="700" size={13.5}>{inr(o.amount)}</T> from your own UPI or bank app. Don&apos;t write product names in the payment note.</T>
+              <T size={13.5}>Send exactly <T weight="700" size={13.5}>{inr(o.amount)}</T> via {o.paymentMethod}. Check the recipient name in your payment app before sending.</T>
               <View style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, gap: 4 }}>
-                <T muted size={12}>{o.paymentMethod === "UPI" ? "UPI ID" : "Account"}</T>
-                <T weight="700" size={17} style={{ userSelect: "text" }}>{payTo ?? "—"}</T>
+                <T muted size={12}>{o.paymentMethod === "UPI" ? "UPI ID" : "Account number and IFSC"}</T>
+                <T weight="700" size={17} style={{ userSelect: "text" }}>{payTo ?? "Payment details unavailable. Do not transfer money."}</T>
                 <T muted size={12}>Account name: {seller?.payTo?.accountName ?? "—"}</T>
-                <T muted size={11.5}>Press and hold to copy.</T>
+                {!!payTo && <T muted size={11.5}>Press and hold to copy.</T>}
               </View>
               <Button variant="outline" icon="attach-outline" title={proof ? `Proof: ${proof.name}` : "Attach payment screenshot (optional)"} onPress={pickProof} />
               <Button title="I have paid — notify seller" onPress={() => ask("Have you paid?", `Only continue if ${inr(o.amount)} has left your account.`, "Yes, I paid", markPaid)} />
@@ -184,7 +184,7 @@ export default function OrderScreen() {
               {o.proof
                 ? <Button variant="outline" icon="image-outline" title={`View proof: ${o.proof.name}`} onPress={() => Platform.OS === "web" ? saveOrderFile(session, o.proof!) : openFile(o.proof!)} />
                 : <T muted size={13}>No proof attached.</T>}
-              <T size={13.5}>• Open your own bank / UPI app — not just a screenshot.{"\n"}• <T weight="700" size={13.5}>{inr(o.amount)}</T> has arrived in {payTo ?? "your account"}.{"\n"}• The sender&apos;s name matches {other?.name}.</T>
+              <T size={13.5}>• Open your bank or UPI app. A screenshot alone cannot confirm payment.{"\n"}• Check that {payTo ?? "your account"} received <T weight="700" size={13.5}>{inr(o.amount)}</T>.{"\n"}• Check that the sender matches {other?.name}.</T>
               <Button title={`Release ${o.qty} ${o.qty === 1 ? "unit" : "units"}`} onPress={() => ask("Release the goods?", `Only if ${inr(o.amount)} is in your account. This can't be undone.`, "Release", () => run("p2p.release", { id: o.id }, "Released — order completed"))} />
               {o.status === "paid" && <Button variant="outline" title="Payment not received — appeal" onPress={() => setAppealOpen(true)} />}
             </View>

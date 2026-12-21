@@ -100,7 +100,7 @@ export default function OrderPage() {
   const other = merchant(role === "buyer" ? o.sellerId : o.buyerId)!;
   const seller = merchant(o.sellerId)!;
   const left = o.expiresAt - now;
-  const payTo = o.paymentMethod === "UPI" ? seller.payTo?.upi ?? seller.payTo?.bank : seller.payTo?.bank ?? seller.payTo?.upi;
+  const payTo = o.paymentMethod === "UPI" ? seller.payTo?.upi : seller.payTo?.bank;
   const pending = stillPending(outbox, o.messages, (m) => ({ id: m.id, mine: m.from === role, text: m.text, files: m.attachments?.map((x) => x.id) ?? [] }));
   const run = async (p: Promise<Result>) => { const r = await p; setErr(r.ok ? "" : r.error); return r.ok; };
 
@@ -172,12 +172,19 @@ export default function OrderPage() {
           {role === "buyer" && o.status === "pending_payment" && (
             <Card className="space-y-4 p-5">
               <h2 className="text-[16px] font-semibold">Pay the seller</h2>
-              <p className="text-[14px] text-[var(--muted)]">Send exactly <strong className="text-[var(--text)]">{inr(o.amount)}</strong> from your own UPI or bank app. Don&apos;t write product names in the payment note.</p>
+              <p className="text-[14px] text-[var(--muted)]">Send exactly <strong className="text-[var(--text)]">{inr(o.amount)}</strong> via {o.paymentMethod}. Check the recipient name in your payment app before sending.</p>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3 py-2.5"><div className="text-[12px] text-[var(--muted)]">Method</div><div className="font-semibold">{o.paymentMethod}</div></div>
                 <div className="flex items-center justify-between gap-2 rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3 py-2.5">
-                  <div className="min-w-0"><div className="text-[12px] text-[var(--muted)]">{o.paymentMethod === "UPI" ? "UPI ID" : "Account"}</div><div className="truncate font-semibold">{payTo}</div></div>
-                  <button type="button" aria-label="Copy" onClick={() => { navigator.clipboard?.writeText(payTo ?? ""); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="glass-pill flex h-9 items-center gap-1 rounded-full px-3 text-[12.5px] font-semibold hover:brightness-110"><Copy size={13} /> {copied ? "Copied" : "Copy"}</button>
+                  <div className="min-w-0"><div className="text-[12px] text-[var(--muted)]">{o.paymentMethod === "UPI" ? "UPI ID" : "Account number and IFSC"}</div><div className="break-all font-semibold">{payTo ?? "Payment details unavailable. Do not transfer money."}</div></div>
+                  <button type="button" aria-label="Copy" disabled={!payTo} onClick={async () => {
+                    if (!payTo) return;
+                    try {
+                      await navigator.clipboard.writeText(payTo);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    } catch { setErr("Copy failed. Select the payment details and copy them manually."); }
+                  }} className="glass-pill flex h-9 items-center gap-1 rounded-full px-3 text-[12.5px] font-semibold hover:brightness-110"><Copy size={13} /> {copied ? "Copied" : "Copy"}</button>
                 </div>
                 <div className="rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3 py-2.5"><div className="text-[12px] text-[var(--muted)]">Account name</div><div className="font-semibold">{seller.payTo?.accountName ?? "—"}</div></div>
               </div>
@@ -226,9 +233,9 @@ export default function OrderPage() {
                 <div className="min-w-[260px] flex-1 space-y-3">
                   <h2 className="text-[16px] font-semibold">Check before you release</h2>
                   <ul className="list-disc space-y-1.5 pl-5 text-sm">
-                    <li>Open your own bank / UPI app — not just the screenshot.</li>
-                    <li><strong>{inr(o.amount)}</strong> has arrived in <strong>{payTo}</strong>.</li>
-                    <li>The sender&apos;s name matches <strong>{other.name}</strong>.</li>
+                    <li>Open your bank or UPI app. A screenshot alone cannot confirm payment.</li>
+                    <li>Check that <strong>{payTo ?? "your account"}</strong> received <strong>{inr(o.amount)}</strong>.</li>
+                    <li>Check that the sender matches <strong>{other.name}</strong>.</li>
                   </ul>
                   <label className="flex min-h-10 items-start gap-2.5 text-[14px]">
                     <input type="checkbox" checked={checked} onChange={(e) => { setChecked(e.target.checked); setErr(""); }} className="mt-1 h-4 w-4 accent-[var(--accent)]" />

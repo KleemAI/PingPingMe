@@ -12,7 +12,7 @@ import { track } from "./busy";
  * The server enforces every rule (stock holds, who may pay / release / cancel, who may sell).
  */
 
-export const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
+export { inr } from "../shared/p2pMoney";
 export const pct = (n: number) => `${n.toFixed(1)}%`;
 export const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -42,7 +42,7 @@ export const METHODS = ["UPI", "IMPS", "Bank transfer"] as const;
 
 export const STATUS: Record<P2POrder["status"], { label: string; tone: "amber" | "blue" | "green" | "gray" | "red" }> = {
   pending_payment: { label: "Waiting for payment", tone: "amber" },
-  paid: { label: "Paid · waiting for release", tone: "blue" },
+  paid: { label: "Buyer marked paid", tone: "blue" },
   completed: { label: "Completed", tone: "green" },
   cancelled: { label: "Cancelled", tone: "gray" },
   appeal: { label: "In appeal", tone: "red" },

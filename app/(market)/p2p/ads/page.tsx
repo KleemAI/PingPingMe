@@ -11,7 +11,7 @@ import { InstantBadge, Stat } from "../_components/bits";
 /** Suggestions only — sellers can type any product. */
 const SUGGESTED = ["Smart Watch S2", "Bluetooth Speaker Mini", "Laptop Stand", "Power Bank 20000mAh"];
 const METHODS: PaymentMethod[] = ["UPI", "IMPS", "Bank transfer"];
-const num = (v: string) => Number(v.replace(/[^\d.]/g, ""));
+const num = (v: string) => Number(v.trim().replace(/,/g, ""));
 
 /** The sell-only options as edited in the form; `current` is the delivery file already on the ad. */
 type Opt = { askEmail: boolean; delivery: "manual" | "auto"; link: string; file: File | null; current?: P2PAttachment };
@@ -79,7 +79,7 @@ export default function MyAds() {
   const held = (adId: string) => s.orders.filter((o) => o.adId === adId && ["pending_payment", "paid", "appeal"].includes(o.status)).reduce((n, o) => n + o.qty, 0);
 
   const products = Array.from(new Set([...SUGGESTED, ...s.ads.map((a) => a.product)])).sort();
-  const [f, setF] = useState({ side: "sell" as "sell" | "buy", product: "", price: "", qty: "", min: "", max: "", window: "30", terms: "", payments: ["UPI"] as PaymentMethod[] });
+  const [f, setF] = useState({ side: "sell" as "sell" | "buy", product: "", price: "", qty: "", min: "", max: "", window: "30", terms: "", payments: [me.payTo?.bank && !me.payTo.upi ? "Bank transfer" : "UPI"] as PaymentMethod[] });
   const pending = f.side === "sell" && !canSell;
   const [opt, setOpt] = useState<Opt>(NO_OPT);
   const [err, setErr] = useState("");
@@ -104,6 +104,8 @@ export default function MyAds() {
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (f.side === "sell" && canSell && f.payments.some(m => m === "UPI" ? !me.payTo?.upi : !me.payTo?.bank))
+      return setErr("Add the selected payment details in Profile or choose another payment method.");
     const o = f.side === "sell" ? toOptions(opt) : undefined;
     if (typeof o === "string") return setErr(o);
     setBusy(true);
@@ -120,7 +122,7 @@ export default function MyAds() {
     <div className="space-y-5">
       {toRelease.map((o) => (
         <Link key={o.id} href={`/p2p/order/${o.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-[14px] text-amber-900 transition hover:bg-amber-500/15 dark:text-amber-200">
-          <span><strong>{o.ref} is paid.</strong> {s.merchants.find((m) => m.id === o.buyerId)?.name} says they sent {inr(o.amount)} — check your account and release {o.qty} × {o.product}.</span>
+          <span><strong>{o.ref} marked paid by buyer.</strong> {s.merchants.find((m) => m.id === o.buyerId)?.name} says they sent {inr(o.amount)} — check your account and release {o.qty} × {o.product}.</span>
           <span className="font-semibold">Review order →</span>
         </Link>
       ))}

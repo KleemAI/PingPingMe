@@ -176,7 +176,11 @@ test("pending ads respect the configured seller approval and payment requirement
   assert.equal((await market(other.token)).ads.find(a => a.id === pending).pendingReason, "payment");
   assert.ok(!(await market(buyer.token)).ads.some(a => a.id === pending));
   assert.equal((await act(other.token, "p2p.ad.create", AD)).status, 400, "needs payment details");
-  await ok(other.token, "p2p.payTo", { bank: "SBI ••1234", accountName: "Other Person" });
+  assert.equal((await act(other.token, "p2p.payTo", { bank: "SBI ••1234", accountName: "Other Person" })).status, 400);
+  await ok(other.token, "p2p.payTo", { bank: "000000123456 TEST0000001", accountName: "Other Person" });
+  assert.ok(!(await market(buyer.token)).ads.some(a => a.id === pending), "bank details alone do not enable UPI");
+  assert.equal((await act(other.token, "p2p.ad.create", AD)).status, 400);
+  await ok(other.token, "p2p.payTo", { upi: "demo@sample", accountName: "Other Person" });
   const ad = await ok(other.token, "p2p.ad.create", AD);
   assert.ok((await market(buyer.token)).ads.some(a => a.id === pending && a.online));
   await ok(other.token, "p2p.ad.toggle", { id: pending });

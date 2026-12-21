@@ -44,9 +44,9 @@ export default function P2PProfile() {
 
       <Card title="Where buyers pay you" icon="wallet-outline">
         <View style={{ padding: 16, gap: 12 }}>
-          <T muted size={12.5}>Needed before you sell. Only the buyer of an open order sees these details.</T>
+          <T muted size={12.5}>Buyers see your account name and the payment details for their selected method while an order is open. You can change those details once the order closes.</T>
           <Input label="UPI ID" value={f.upi} onChangeText={set("upi")} autoCapitalize="none" placeholder="name@bank" maxLength={100} />
-          <Input label="Bank account (optional)" value={f.bank} onChangeText={set("bank")} placeholder="e.g. HDFC ••4421" maxLength={100} />
+          <Input label="Account number and IFSC (optional)" value={f.bank} onChangeText={set("bank")} placeholder="Full account number, space, IFSC" autoCapitalize="characters" maxLength={100} />
           <Input label="Account holder name" value={f.accountName} onChangeText={set("accountName")} maxLength={100} />
           <Button title="Save payment details" disabled={(!f.upi.trim() && !f.bank.trim()) || !f.accountName.trim()}
             onPress={() => run("p2p.payTo", { upi: f.upi.trim() || undefined, bank: f.bank.trim() || undefined, accountName: f.accountName.trim() }, "Payment details saved")} />

@@ -16,7 +16,7 @@ export default function MyAds() {
   return (
     <ScrollPad>
       {toRelease.map((o) => (
-        <Button key={o.id} variant="outline" icon="alert-circle-outline" title={`${o.ref} is paid — check & release`} onPress={() => router.push({ pathname: "/p2p/order/[id]", params: { id: o.id } })} />
+        <Button key={o.id} variant="outline" icon="alert-circle-outline" title={`${o.ref} — verify payment`} onPress={() => router.push({ pathname: "/p2p/order/[id]", params: { id: o.id } })} />
       ))}
       <Button icon="add" title="Post an ad" onPress={() => router.push("/p2p/new-ad")} />
       {mine.length === 0 && <Card><Empty icon="megaphone-outline" title="No ads yet" text="Post an ad to sell your stock, or a Buy ad to find sellers." /></Card>}

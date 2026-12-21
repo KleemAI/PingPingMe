@@ -25,9 +25,9 @@ function PayToCard() {
   return (
     <Card title={<span className="flex items-center gap-2"><Wallet size={16} /> Where buyers pay you</span>} className="text-[14px]">
       <form onSubmit={save} className="space-y-3 p-4" noValidate>
-        <p className="text-[13px] text-[var(--muted)]">Needed before you sell. Only the buyer of an open order sees these details.</p>
+        <p className="text-[13px] text-[var(--muted)]">Buyers see your account name and the payment details for their selected method while an order is open. You can change those details once the order closes.</p>
         <Field label="UPI ID"><input value={f.upi} onChange={set("upi")} placeholder="name@bank" maxLength={100} className={`${inputCls} h-10`} /></Field>
-        <Field label="Bank account (optional)" hint="e.g. HDFC ••4421 — bank name and last digits are enough"><input value={f.bank} onChange={set("bank")} maxLength={100} className={`${inputCls} h-10`} /></Field>
+        <Field label="Bank account (optional)" hint="Enter your full account number, a space and the IFSC."><input value={f.bank} onChange={set("bank")} maxLength={100} className={`${inputCls} h-10`} /></Field>
         <Field label="Account holder name"><input value={f.accountName} onChange={set("accountName")} maxLength={100} className={`${inputCls} h-10`} /></Field>
         {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm font-medium ${msg.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>{msg.text}</p>}
         <Button type="submit" disabled={busy} className="!h-10">Save payment details</Button>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { minimumUnits, maximumUnits, subtotal } from "@/shared/p2pMoney";
 import { Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Typography";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,14 +34,15 @@ export default function Checkout() {
   const m = merchant(a.merchantId);
   const plan = a.plans?.find((x) => x.id === planId);
   const price = plan?.price ?? a.price;
-  const maxQty = Math.max(1, Math.min(a.availableQty, Math.floor(a.maxAmount / price)));
-  const minQty = Math.max(1, Math.ceil(a.minAmount / price));
-  const n = Math.min(Math.max(qty, 1), maxQty);
-  const total = n * price;
+  const maxQty = Math.min(a.availableQty, maximumUnits(a.maxAmount, price));
+  const minQty = Math.max(1, minimumUnits(a.minAmount, price));
+  const n = Math.min(Math.max(qty, minQty), maxQty);
+  const total = subtotal(price, n);
   const own = a.merchantId === s.meId;
   const iBuy = a.side === "sell";
   const blocked = !iBuy && !canSell;
   const tooFew = n < minQty;
+  const methodMissing = !a.payments.includes(method);
   // the seller asked for an email (e.g. to activate the product on it)
   const askEmail = iBuy && !!a.askEmail;
   const mail = email.trim().toLowerCase();
@@ -49,7 +51,7 @@ export default function Checkout() {
   const place = async () => {
     setBusy(true);
     try {
-      const orderId = await run("p2p.order", { adId: a.id, qty: n, paymentMethod: method, planId: plan?.id, email: askEmail ? mail : undefined }, "Order created — now pay the seller");
+      const orderId = await run("p2p.order", { adId: a.id, qty: n, paymentMethod: method, planId: plan?.id, email: askEmail ? mail : undefined }, iBuy ? "Order created — now pay the seller" : "Order created — wait for payment");
       if (typeof orderId === "string") router.replace({ pathname: "/p2p/order/[id]", params: { id: orderId } });
     } finally { setBusy(false); }
   };
@@ -137,7 +139,8 @@ export default function Checkout() {
           <Pressable onPress={() => setQty(Math.min(maxQty, n + 1))} accessibilityLabel="More" style={box}><Ionicons name="add" size={22} color={g.text} /></Pressable>
           <Text style={{ color: g.muted, fontSize: 14, flex: 1, textAlign: "right" }}>Max {maxQty}</Text>
         </View>
-        {tooFew && <Text style={{ fontSize: 13.5, color: c.danger }}>This seller takes orders of at least {minQty}.</Text>}
+        {methodMissing && <Text style={{ color: c.danger }}>Choose an available payment method.</Text>}
+        {tooFew && <Text style={{ fontSize: 13.5, color: c.danger }}>Insufficient stock for the minimum order of {minQty}.</Text>}
 
         {askEmail && (
           <View style={{ gap: 6 }}>
@@ -179,8 +182,8 @@ export default function Checkout() {
             <Text style={{ fontSize: 13, color: c.noteText, textAlign: "center" }}>{SELL_BLOCKED} See your status ›</Text>
           </Pressable>
         )}
-        <Pressable onPress={place} disabled={own || blocked || busy || tooFew || !mailOk || (!!a.plans?.length && !plan)}
-          style={({ pressed }) => ({ height: 56, borderRadius: 18, backgroundColor: g.chipOn, boxShadow: g.pillGlow, alignItems: "center", justifyContent: "center", opacity: own || blocked || busy || tooFew || !mailOk ? 0.4 : pressed ? 0.85 : 1 })}>
+        <Pressable onPress={place} disabled={own || blocked || busy || tooFew || methodMissing || !mailOk || (!!a.plans?.length && !plan)}
+          style={({ pressed }) => ({ height: 56, borderRadius: 18, backgroundColor: g.chipOn, boxShadow: g.pillGlow, alignItems: "center", justifyContent: "center", opacity: own || blocked || busy || tooFew || methodMissing || !mailOk ? 0.4 : pressed ? 0.85 : 1 })}>
           <Text style={{ fontSize: 19, fontWeight: "800", color: g.chipOnText }}>{busy ? "Creating…" : "Create order"}</Text>
         </Pressable>
         <Text style={{ fontSize: 14, color: g.muted, textAlign: "center" }}>Next: pay the seller directly</Text>

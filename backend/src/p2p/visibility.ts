@@ -11,7 +11,8 @@ export const publicAd = `ad.online AND EXISTS (
       (seller.role IN ('admin', 'agent') OR seller.verified)
       AND EXISTS (
         SELECT 1 FROM p2p_profiles pay WHERE pay.user_id = seller.id
-          AND (coalesce(pay.upi, '') <> '' OR coalesce(pay.bank, '') <> '')
+          AND (('UPI' = ANY(ad.payments) AND coalesce(pay.upi, '') <> '')
+            OR (ad.payments && ARRAY['IMPS','Bank transfer'] AND coalesce(pay.bank, '') <> ''))
       )
     ))
 )`;

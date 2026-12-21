@@ -19,6 +19,9 @@ const MIN = 60_000;
 const METHODS = ["UPI", "IMPS", "Bank transfer"] as const;
 const PAY_WINDOWS = [15, 30, 45, 60];
 const ACTIVE = ["pending_payment", "paid", "appeal"];
+type Destinations = { upi: unknown; bank: unknown };
+const supports = (profile: Destinations | null | undefined, method: string) =>
+  method === "UPI" ? !!profile?.upi : (method === "IMPS" || method === "Bank transfer") && !!profile?.bank;
 const MAX_ADS = 20; // per user, online + offline
 const MAX_OPEN_BUYS = 5; // unpaid orders a buyer may hold at once (stops people locking up stock)
 const UPI_RE = /^[\w.-]{2,}@[a-zA-Z][\w]{1,}$/;
@@ -37,9 +40,13 @@ const kindOf = (role: string) => (role === "reseller" ? "reseller" : role === "c
 /** The automatic delivery of an ad or order, or undefined when it has none. */
 const deliveryOf = (x: { deliveryLink: string | null; deliveryFile: Attachment | null }): P2PDelivery | undefined =>
   x.deliveryLink || x.deliveryFile ? clean({ link: x.deliveryLink ?? undefined, file: x.deliveryFile ?? undefined }) as P2PDelivery : undefined;
-const round2 = (n: number) => Math.round(n * 100) / 100;
+const money = (v: unknown, field: string) => {
+  const n = num(v, field);
+  if (Math.round(n * 100) / 100 !== n) throw badRequest("Use at most two decimal places for rupee amounts");
+  return n;
+};
 const num = (v: unknown, field: string) => {
-  const n = typeof v === "string" ? Number(v.replace(/[^\d.]/g, "")) : Number(v);
+  const n = typeof v === "string" || typeof v === "number" ? Number(v) : NaN;
   if (!Number.isFinite(n)) throw badRequest(`Enter ${field}`);
   return n;
 };
@@ -97,35 +104,42 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const ids = [...new Set([me, ...ads.map((a) => a.merchantId), ...allOrders.flatMap((o) => [o.buyerId, o.sellerId])])];
     const orderIds = allOrders.map((o) => o.id);
     // payment details: always your own; a seller's only for your open purchases from them
-    const payToIds = [me, ...orders.filter((o) => o.buyerId === me && ACTIVE.includes(o.status)).map((o) => o.sellerId)];
-    const [users, stats, messages, profiles] = await Promise.all([
+    const purchases = orders.filter(o => o.buyerId === me && ACTIVE.includes(o.status));
+    const payToIds = [me, ...purchases.map(o => o.sellerId)];
+    const [users, stats, messages, profiles, destinations] = await Promise.all([
       em.find(UserEntity, { where: { id: In(ids) } }),
       this.stats(ids),
       orderIds.length ? em.find(P2PMessageEntity, { where: { orderId: In(orderIds) }, order: { at: "ASC", seq: "ASC" } }) : Promise.resolve([] as P2PMessageEntity[]),
       em.find(P2PProfileEntity, { where: { userId: In(payToIds) } }),
+      // Public listings need availability flags only. Never load unrelated payment addresses.
+      em.query("SELECT user_id, coalesce(upi,'') <> '' AS upi, coalesce(bank,'') <> '' AS bank FROM p2p_profiles WHERE user_id = ANY($1)",
+        [[...new Set(ads.filter(a => a.side === "sell").map(a => a.merchantId))]]) as Promise<{user_id: string; upi: boolean; bank: boolean}[]>,
     ]);
     // each product's rating: the 👍 / 👎 buyers gave on its orders
     const adRatings: { ad_id: string; pos: string; total: string }[] = ads.length ? await em.query(
       `SELECT ad_id, count(*) FILTER (WHERE rating = 'positive') AS pos, count(*) AS total FROM p2p_orders
         WHERE ad_id = ANY($1) AND rating IS NOT NULL GROUP BY ad_id`, [ads.map((a) => a.id)]) : [];
     const rated = new Map(adRatings.map((r) => [r.ad_id, { pos: Number(r.pos), total: Number(r.total) }]));
-    const ownProfile = profiles.find((p) => p.userId === me);
+    const available = new Map(destinations.map(p => [p.user_id, p]));
+    const allowed = (a: P2PAdEntity) => a.side === "buy" ? a.payments : a.payments.filter(m => supports(available.get(a.merchantId), m));
     const ownSeller = users.find((u) => u.id === me);
     const pendingReason = (a: P2PAdEntity): P2PAd["pendingReason"] => {
       if (a.merchantId !== me || a.side !== "sell" || !a.online) return;
       if (!ownSeller || !canSell(ownSeller)) return "verification";
-      if (!ownProfile?.upi && !ownProfile?.bank) return "payment";
+      if (!allowed(a).length) return "payment";
     };
 
     const merchants: P2PMerchant[] = users.map((u) => {
       const st = stats.get(u.id);
       const prof = profiles.find((x) => x.userId === u.id);
+      const canSee = (method: "upi" | "bank") => u.id === me || purchases.some(o =>
+        o.sellerId === u.id && (o.paymentMethod === "UPI" ? "upi" : "bank") === method);
       const verified = canSell(u);
       return clean({
         id: u.id, name: u.name, kind: kindOf(u.role), verification: verified ? "verified" : "none", verified,
         trades: st?.trades ?? 0, cancelled: st?.cancelled ?? 0, ratingsPos: st?.pos ?? 0, ratingsTotal: st?.total ?? 0,
         avgReleaseMin: Math.round(st?.rel ?? 0), avgReleaseSec: st?.sales ? Math.round((st.rel ?? 0) * 60) : undefined, sales: st?.sales ?? 0, joinedAt: new Date(u.createdAt).getTime(),
-        payTo: prof ? clean({ upi: prof.upi ?? undefined, bank: prof.bank ?? undefined, accountName: prof.accountName }) : u.id === me ? { accountName: u.name } : undefined,
+        payTo: prof ? clean({ upi: canSee("upi") ? prof.upi ?? undefined : undefined, bank: canSee("bank") ? prof.bank ?? undefined : undefined, accountName: prof.accountName }) : u.id === me ? { accountName: u.name } : undefined,
       }) as P2PMerchant;
     });
     const msgs = new Map<string, P2POrder["messages"]>();
@@ -156,9 +170,9 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       ...(faceSimulation && { faceSimulation }),
       ...(faceCamera && { faceCamera }),
       merchants,
-      ads: ads.map((a): P2PAd => clean({
+      ads: ads.filter(a => a.merchantId === me || allowed(a).length).map((a): P2PAd => clean({
         id: a.id, merchantId: a.merchantId, side: a.side as P2PAd["side"], product: a.product, price: a.price, totalQty: a.totalQty,
-        availableQty: a.availableQty, minAmount: a.minAmount, maxAmount: a.maxAmount, payments: a.payments as P2PPaymentMethod[],
+        availableQty: a.availableQty, minAmount: a.minAmount, maxAmount: a.maxAmount, payments: (a.merchantId === me ? a.payments : allowed(a)) as P2PPaymentMethod[],
         payWindowMin: a.payWindowMin, terms: a.terms ?? undefined, featured: a.featured,
         online: a.online && !pendingReason(a), pendingReason: pendingReason(a), createdAt: a.createdAt,
         category: a.category ?? undefined, image: a.image ?? undefined, unit: a.unit ?? undefined, plans: a.plans?.length ? a.plans : undefined,
@@ -227,9 +241,9 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     throw notFound("Order");
   }
 
-  private async hasPayTo(tx: Tx, userId: string) {
+  private async hasPayTo(tx: Tx, userId: string, methods: string[]) {
     const p = await tx.em.findOne(P2PProfileEntity, { where: { userId } });
-    return !!(p && (p.upi || p.bank));
+    return methods.every(m => supports(p, m));
   }
 
   private async cancelOrder(tx: Tx, o: P2POrderEntity, by: "buyer" | "expired" | "team", reason: string, note: string) {
@@ -290,7 +304,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       price = plan.price;
       product = `${a.product} · ${plan.label}`.slice(0, 80);
     }
-    const amount = round2(qty * price);
+    const amount = qty * Math.round(price * 100) / 100;
     if (amount < a.minAmount || amount > a.maxAmount) throw badRequest(`Order amount must be between ₹${a.minAmount.toLocaleString("en-IN")} and ₹${a.maxAmount.toLocaleString("en-IN")}`);
     const method = oneOf(p.paymentMethod, METHODS, "payment method");
     if (!a.payments.includes(method)) throw badRequest("Pick a payment method this ad accepts");
@@ -300,10 +314,10 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const sellerId = iBuy ? owner.id : tx.user.id;
     if (iBuy) {
       if (!canSell(owner)) throw conflict("This seller can't sell right now");
-      if (!(await this.hasPayTo(tx, owner.id))) throw conflict("This seller hasn't added payment details yet");
+      if (!(await this.hasPayTo(tx, owner.id, [method]))) throw conflict("Payment method no longer available. Refresh the listing.");
     } else {
       if (!canSell(tx.user)) throw forbidden(SELL_BLOCKED);
-      if (!(await this.hasPayTo(tx, tx.user.id))) throw badRequest("Add where buyers pay you (P2P → Profile) before selling");
+      if (!(await this.hasPayTo(tx, tx.user.id, [method]))) throw badRequest("Add details for the selected payment method in Profile before selling");
     }
     const open = await tx.em.count(P2POrderEntity, { where: { buyerId, status: "pending_payment" } });
     if (open >= MAX_OPEN_BUYS) throw conflict(iBuy ? "Pay or cancel your unpaid orders first" : "This buyer has too many unpaid orders right now");
@@ -326,7 +340,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     await tx.em.save(o);
     a.availableQty -= qty;
     await tx.em.save(a);
-    await this.sys(tx, o.id, `Order created. ${qty} unit${qty > 1 ? "s" : ""} held for the buyer for ${a.payWindowMin} minutes.`);
+    await this.sys(tx, o.id, `Order total is ${rupees(amount)} via ${method}. ${qty} unit${qty > 1 ? "s" : ""} held for the buyer for ${a.payWindowMin} minutes.`);
 
     // ring the ad owner (Zomato-style): a full-screen alert in their open apps, a loud push when the phone app is closed.
     // buyerName is whoever placed the order — on a buy ad that is the seller.
@@ -354,7 +368,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     o.proof = proof ?? null;
     await tx.em.save(o);
     await this.sys(tx, o.id, `Buyer marked the order as paid${proof ? " · proof attached" : ""}.`);
-    this.tell(tx, [o.sellerId], o, "Payment sent", `${tx.user.name} says they sent ${rupees(o.amount)} for ${units(o.qty)} of ${o.product} — check your account, then release.`, { loud: true });
+    this.tell(tx, [o.sellerId], o, "Buyer marked the order paid", `${tx.user.name} says they sent ${rupees(o.amount)} for ${units(o.qty)} of ${o.product} — check your account, then release.`, { loud: true });
   }
 
   /** p2p.release { id } — seller confirms the money arrived and releases the goods. Cannot be undone. */
@@ -446,22 +460,21 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
   /** Unapproved sellers can save their ad before setting up payments. */
   async createAd(tx: Tx, p: Payload) {
     const side = oneOf(p.side, ["sell", "buy"] as const, "side");
-    if (side === "sell" && canSell(tx.user)) {
-      if (!(await this.hasPayTo(tx, tx.user.id))) throw badRequest("Add where buyers pay you (P2P → Profile) before posting a Sell ad");
-    }
     const product = String(p.product ?? "").trim().replace(/\s+/g, " ");
     if (!product) throw badRequest("Enter the product name");
     if (product.length > 80) throw badRequest("Keep the product name under 80 characters");
-    const price = round2(num(p.price, "a price per unit"));
+    const price = money(p.price, "a price per unit");
     if (!(price > 0) || price > 10_000_000) throw badRequest("Enter a price per unit");
     const totalQty = Number(p.totalQty);
     if (!Number.isInteger(totalQty) || totalQty < 1 || totalQty > 1_000_000) throw badRequest("Enter the quantity as a whole number");
-    const minAmount = round2(num(p.minAmount, "the min order"));
-    const maxAmount = round2(num(p.maxAmount, "the max order"));
+    const minAmount = money(p.minAmount, "the min order");
+    const maxAmount = money(p.maxAmount, "the max order");
     if (!(minAmount > 0) || !(maxAmount >= minAmount) || maxAmount > 1_000_000_000) throw badRequest("Max order must be at least the min order");
     if (minAmount < price) throw badRequest("Min order must be at least the price of one unit");
     const payments = [...new Set((Array.isArray(p.payments) ? p.payments : []).map(String))];
     if (!payments.length || payments.some((m) => !(METHODS as readonly string[]).includes(m))) throw badRequest("Pick at least one payment method");
+    if (side === "sell" && canSell(tx.user) && !(await this.hasPayTo(tx, tx.user.id, payments)))
+      throw badRequest("Add details in Profile for each selected payment method before selling");
     const payWindowMin = Number(p.payWindowMin);
     if (!PAY_WINDOWS.includes(payWindowMin)) throw badRequest("Pick a payment time");
     const category = optStr(p.category, 40) ?? null;
@@ -474,7 +487,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const plans = (Array.isArray(p.plans) ? p.plans : []).slice(0, 8).map((x, i) => {
       const o = (x ?? {}) as Record<string, unknown>;
       const label = String(o.label ?? "").trim().slice(0, 30);
-      const pp = round2(Number(o.price));
+      const pp = money(o.price, "a plan price");
       if (!label || !(pp > 0) || pp > 10_000_000) throw badRequest("Each plan needs a name and a price");
       return { id: `pl${i + 1}`, label, price: pp, ...(o.soldOut ? { soldOut: true } : {}) };
     });
@@ -504,7 +517,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     if (!a) throw notFound("Ad");
     if (a.side === "sell") {
       if (!canSell(tx.user)) throw forbidden(SELL_BLOCKED);
-      if (!(await this.hasPayTo(tx, tx.user.id))) throw conflict("Add payment details before publishing");
+      if (!a.online && !(await this.hasPayTo(tx, tx.user.id, a.payments))) throw conflict("Add the listed payment details before publishing");
     }
     a.online = !a.online;
     await tx.em.save(a);
@@ -514,10 +527,23 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
   /** p2p.payTo { upi?, bank?, accountName } — where buyers send money. Shown only to your buyers on open orders. */
   async setPayTo(tx: Tx, p: Payload) {
     const upi = optStr(p.upi, 100);
-    const bank = optStr(p.bank, 100);
+    const bank = optStr(p.bank, 100)?.toUpperCase().replace(/\s+/g, " ") ?? null;
+    if (bank && !/^\d{6,34} [A-Z]{4}0[A-Z0-9]{6}$/.test(bank))
+      throw badRequest("Enter an account number of 6 to 34 digits, a space and the 11-character IFSC.");
     if (!upi && !bank) throw badRequest("Add a UPI ID or a bank account");
     if (upi && !UPI_RE.test(upi)) throw badRequest("UPI ID looks like name@bank");
     const accountName = str(p.accountName, "Account holder name", 100);
+    // All P2P writes share the transaction lock. Keep the destination stable
+    // until release or cancellation, without retaining a copy of bank data on each order.
+    await this.expireDue(tx);
+    const previous = await tx.em.findOneBy(P2PProfileEntity, { userId: tx.user.id });
+    const open = await tx.em.find(P2POrderEntity, {
+      select: { paymentMethod: true }, where: { sellerId: tx.user.id, status: In(ACTIVE) },
+    });
+    if (previous && open.some(o => previous.accountName !== accountName ||
+        (o.paymentMethod === "UPI" ? previous.upi !== upi : previous.bank !== bank))) {
+      throw conflict("Finish your open orders before changing the payment details used by those orders.");
+    }
     await tx.em.save(P2PProfileEntity, { userId: tx.user.id, upi, bank, accountName, updatedAt: Date.now() });
   }
 }

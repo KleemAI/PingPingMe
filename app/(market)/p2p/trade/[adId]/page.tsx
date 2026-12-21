@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { minimumUnits, maximumUnits, subtotal } from "@/mobile/src/shared/p2pMoney";
 import { ChevronLeft, Clock, Mail, ShieldCheck } from "lucide-react";
 import { inr, isEmail, SELL_BLOCKED, useP2P } from "@/lib/p2p/store";
 import type { PaymentMethod } from "@/lib/p2p/types";
@@ -18,7 +19,7 @@ export default function TradePage() {
   const [planId, setPlanId] = useState(() => a?.plans?.find((x) => !x.soldOut)?.id);
   const startPrice = a?.plans?.find((x) => x.id === planId)?.price ?? a?.price ?? 1;
   // start at the smallest quantity this ad allows (e.g. 10 units for bulk-only ads)
-  const [qty, setQty] = useState(() => String(a ? Math.max(1, Math.ceil(a.minAmount / startPrice)) : 1));
+  const [qty, setQty] = useState(() => String(a ? Math.max(1, minimumUnits(a.minAmount, startPrice)) : 1));
   const [method, setMethod] = useState<PaymentMethod | "">(a?.payments[0] ?? "");
   const [email, setEmail] = useState("");
   const [err, setErr] = useState("");
@@ -33,9 +34,9 @@ export default function TradePage() {
   const price = plan?.price ?? a.price;
   const needsPlan = !!a.plans?.length && !plan;
   const n = Number(qty);
-  const total = Number.isFinite(n) ? n * price : 0;
-  const minQty = Math.ceil(a.minAmount / price);
-  const maxQty = Math.min(a.availableQty, Math.floor(a.maxAmount / price));
+  const total = Number.isFinite(n) ? subtotal(price, n) : 0;
+  const minQty = minimumUnits(a.minAmount, price);
+  const maxQty = Math.min(a.availableQty, maximumUnits(a.maxAmount, price));
   const own = a.merchantId === s.meId;
   const blocked = !iBuy && !canSell;
   const askEmail = iBuy && !!a.askEmail;
@@ -43,7 +44,8 @@ export default function TradePage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (needsPlan) return setErr("Pick a plan");
-    if (!method) return setErr("Pick a payment method");
+    if (!Number.isInteger(n) || n < minQty || n > maxQty) return setErr("Check the quantity and available stock");
+    if (!method || !a.payments.includes(method)) return setErr("Pick a payment method");
     const mail = email.trim().toLowerCase();
     if (askEmail && !mail) return setErr("Enter the email for activation");
     if (askEmail && !isEmail(mail)) return setErr("Enter a valid email for activation");

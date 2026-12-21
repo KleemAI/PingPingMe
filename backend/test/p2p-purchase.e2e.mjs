@@ -35,6 +35,33 @@ test("verified seller → purchase with proof → release → private, repeatabl
   assert.ok(buyer);
   const other = await login("rahul@example.in");
   await act(seller,"p2p.payTo",{upi:"qa@sample", accountName:"TechHub Traders"});
+  const destination = { upi: "qa@sample", bank: "000000123456 TEST0000001", accountName: "TechHub Traders" };
+  const offer = {side:"sell", product:"Paise test", price:99.49, totalQty:3,
+    minAmount:99.49, maxAmount:298.47, payments:["UPI","IMPS","Bank transfer"], payWindowMin:15};
+  const status = async (token,type,payload) => (await request(token,"/actions",{type,payload})).status;
+  await t.test("only configured methods are public and the payee stays fixed during an order", async () => {
+    assert.equal(await status(seller,"p2p.ad.create",offer),400);
+    await act(seller,"p2p.payTo",destination);
+    assert.equal(await status(seller,"p2p.ad.create",{...offer,price:99.489}),400);
+    const adId = await act(seller,"p2p.ad.create",offer);
+    const address = async () => (await state(buyer)).merchants.find(m => m.id === market.meId).payTo;
+    assert.equal(await address(),undefined);
+    for (const paymentMethod of offer.payments) {
+      const id = await act(buyer,"p2p.order",{adId,qty:3,paymentMethod,amount:1});
+      const order = (await state(buyer)).orders.find(o => o.id === id);
+      assert.equal(order.amount,298.47);
+      const method = paymentMethod === "UPI" ? "upi" : "bank";
+      assert.deepEqual(await address(), { accountName: destination.accountName, [method]: destination[method] });
+      assert.equal(await status(seller,"p2p.payTo",{...destination,[method]:undefined}),409);
+      assert.equal(await status(seller,"p2p.payTo",{...destination,accountName:"Changed"}),409);
+      await act(buyer,"p2p.cancel",{id});
+      assert.equal(await address(),undefined);
+    }
+    await act(seller,"p2p.payTo",{...destination,upi:undefined});
+    assert.deepEqual((await state(buyer)).ads.find(a => a.id === adId).payments,["IMPS","Bank transfer"]);
+    assert.equal(await status(buyer,"p2p.order",{adId,qty:1,paymentMethod:"UPI"}),409);
+    await act(seller,"p2p.payTo",destination);
+  });
   const bytes = Buffer.from("PingPingMe digital product\n"+randomUUID()+"\n");
   const filename = "QA Study Notes.txt";
   const file = await upload(seller,filename,bytes);
@@ -80,6 +107,8 @@ test("verified seller → purchase with proof → release → private, repeatabl
   assert.equal((await request(seller,"/actions",{type:"p2p.release",payload:{id}})).status,409);
   const proof = await upload(buyer,"sample-proof.png",Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==","base64"),"image/png");
   await act(buyer,"p2p.paid",{id,proof});
+  assert.equal(await status(seller,"p2p.payTo",{...destination,upi:"changed@sample"}),409);
+  assert.equal(await status(buyer,"p2p.paid",{id}),409);
   const paid = await order(id);
   assert.equal(paid.status,"paid");
   assert.equal(paid.delivery,undefined);
@@ -91,6 +120,7 @@ test("verified seller → purchase with proof → release → private, repeatabl
   const updated = await upload(seller,"Revision.txt",Buffer.from("updated contents"));
   await act(seller,"p2p.ad.options",{id:adId,delivery:"auto",deliveryFile:updated});
   await act(seller,"p2p.release",{id});
+  await act(seller,"p2p.payTo",{...destination,upi:"changed@sample"});
   const done = await order(id);
   assert.equal(done.status,"completed");
   assert.equal(done.delivery.file.id,file);

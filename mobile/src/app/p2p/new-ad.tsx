@@ -4,6 +4,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
+import { subtotal } from "@/shared/p2pMoney";
 import { useTheme } from "@/lib/theme";
 import { useStore } from "@/lib/store";
 import { inr, METHODS, useP2P } from "@/lib/p2p";
@@ -13,7 +14,7 @@ import { ScrollPad } from "@/components/ScrollPad";
 import { AdPictureEditor } from "@/components/p2p/AdPictureEditor";
 
 const CATEGORIES = ["Courses", "AI tools", "Clothing", "3D Models", "Games", "Subscriptions", "Electronics"];
-const num = (v: string) => Number(v.replace(/[^\d.]/g, ""));
+const num = (v: string) => Number(v.trim().replace(/,/g, ""));
 type Plan = { label: string; price: string; soldOut: boolean };
 /** Email + delivery options of a sell ad, as the form holds them. */
 type Opts = { askEmail: boolean; auto: boolean; link: string; file: { id: string; name: string } | null };
@@ -132,7 +133,7 @@ function NewAd() {
   const [picture, setPicture] = useState<ImagePicker.ImagePickerAsset>();
   const [choosing, setChoosing] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [payments, setPayments] = useState<PaymentMethod[]>(["UPI"]);
+  const [payments, setPayments] = useState<PaymentMethod[]>([me.payTo?.bank && !me.payTo.upi ? "Bank transfer" : "UPI"]);
   const [opts, setOpts] = useState<Opts>(() => optsOf());
   const [err, setErr] = useState("");
   const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(""); };
@@ -174,13 +175,16 @@ function NewAd() {
     if (usePlans ? plans.some((p) => !p.label.trim() || !(num(p.price) > 0)) : !(num(f.price) > 0)) return setErr(usePlans ? "Each plan needs a name and a price" : "Enter the price");
     if (usePlans && plans.every((p) => p.soldOut)) return setErr("At least one plan must be available");
     if (!Number.isInteger(qty) || qty < 1) return setErr("Enter how many you have, as a whole number");
+    if (prices.some(x => subtotal(x, 1) !== x)) return setErr("Use at most two decimal places for prices");
     if (!payments.length) return setErr("Pick at least one payment method");
+    if (canSell && payments.some(m => m === "UPI" ? !me.payTo?.upi : !me.payTo?.bank))
+      return setErr("Add the selected payment details in Profile or choose another payment method.");
     const o = optsPayload(opts);
     if ("error" in o) return setErr(String(o.error));
     const low = Math.min(...prices), high = Math.max(...prices);
     await run("p2p.ad.create", {
       side: "sell", product: f.product.trim(), category: f.category.trim() || undefined, unit: f.unit.trim() || undefined, image: image?.id,
-      price: low, totalQty: qty, minAmount: low, maxAmount: Math.round(high * qty), payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined,
+      price: low, totalQty: qty, minAmount: low, maxAmount: subtotal(high, qty), payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined,
       plans: usePlans ? plans.map((p) => ({ label: p.label.trim(), price: num(p.price), soldOut: p.soldOut || undefined })) : undefined,
       ...o,
     }, canSell ? "Your product is live on the market" : "Ad saved in My ads. Pending verification.");
