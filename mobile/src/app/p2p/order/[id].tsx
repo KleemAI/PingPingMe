@@ -3,6 +3,7 @@ import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } fro
 import { useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
+import { saveOrderFile } from "@/lib/orderDownload";
 import { useStore } from "@/lib/store";
 import { screenSurface, useTheme } from "@/lib/theme";
 import { time } from "@/lib/format";
@@ -23,7 +24,8 @@ const ask = (title: string, msg: string, ok: string, fn: () => unknown, destruct
 export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
-  const { upload, openFile, toast } = useStore();
+  const session = useStore();
+  const { upload, openFile, toast } = session;
   const { order, merchant, myRole, now, run, say } = useP2P();
   const [proof, setProof] = useState<{ uri: string; name: string; mimeType?: string; file?: Blob } | null>(null);
   const [appealOpen, setAppealOpen] = useState(false);
@@ -100,7 +102,7 @@ export default function OrderScreen() {
         <Card>
           <View style={{ padding: 16, gap: 12 }}>
             <KV k="Product" v={o.product} />
-            <KV k="Quantity" v={`${o.qty} units × ${inr(o.price)}`} />
+            <KV k="Quantity" v={`${o.qty} ${o.qty === 1 ? "unit" : "units"} × ${inr(o.price)}`} />
             <KV k={role === "buyer" ? "You pay" : "You receive"} v={<T weight="700" size={17} color={c.accentStrong}>{inr(o.amount)}</T>} />
             <KV k="Payment" v={o.paymentMethod} />
             {!!o.buyerEmail && (role === "seller"
@@ -129,7 +131,7 @@ export default function OrderScreen() {
                 </View>
               )}
               {!!o.delivery.file && (
-                <Button variant={o.delivery.link ? "outline" : "primary"} icon="download-outline" title={`Download ${o.delivery.file.name}`} onPress={() => openFile(o.delivery!.file!)} />
+                <Button variant={o.delivery.link ? "outline" : "primary"} icon="download-outline" title={`Download ${o.delivery.file.name}`} onPress={() => saveOrderFile(session, o.delivery!.file!)} />
               )}
               {role === "seller" && <T muted size={12.5}>{o.status === "completed" ? "The buyer has it now." : "The buyer gets this as soon as you release the order."}</T>}
             </View>
@@ -173,17 +175,17 @@ export default function OrderScreen() {
         )}
 
         {role === "seller" && o.status === "pending_payment" && (
-          <Card><T muted size={13.5} style={{ padding: 14 }}>{o.qty} units are held for this order. Don&apos;t release anything until the buyer marks it paid and you see the money in your account. If time runs out, the order is cancelled and the stock returns to your ad.</T></Card>
+          <Card><T muted size={13.5} style={{ padding: 14 }}>{o.qty} {o.qty === 1 ? "unit is" : "units are"} held for this order. Don&apos;t release anything until the buyer marks it paid and you see the money in your account. If time runs out, the order is cancelled and the stock returns to your ad.</T></Card>
         )}
 
         {role === "seller" && (o.status === "paid" || o.status === "appeal") && (
           <Card title="Check before you release" icon="shield-checkmark-outline">
             <View style={{ padding: 16, gap: 12 }}>
               {o.proof
-                ? <Button variant="outline" icon="image-outline" title={`View proof: ${o.proof.name}`} onPress={() => openFile(o.proof!)} />
+                ? <Button variant="outline" icon="image-outline" title={`View proof: ${o.proof.name}`} onPress={() => Platform.OS === "web" ? saveOrderFile(session, o.proof!) : openFile(o.proof!)} />
                 : <T muted size={13}>No proof attached.</T>}
               <T size={13.5}>• Open your own bank / UPI app — not just a screenshot.{"\n"}• <T weight="700" size={13.5}>{inr(o.amount)}</T> has arrived in {payTo ?? "your account"}.{"\n"}• The sender&apos;s name matches {other?.name}.</T>
-              <Button title={`Release ${o.qty} units`} onPress={() => ask("Release the goods?", `Only if ${inr(o.amount)} is in your account. This can't be undone.`, "Release", () => run("p2p.release", { id: o.id }, "Released — order completed"))} />
+              <Button title={`Release ${o.qty} ${o.qty === 1 ? "unit" : "units"}`} onPress={() => ask("Release the goods?", `Only if ${inr(o.amount)} is in your account. This can't be undone.`, "Release", () => run("p2p.release", { id: o.id }, "Released — order completed"))} />
               {o.status === "paid" && <Button variant="outline" title="Payment not received — appeal" onPress={() => setAppealOpen(true)} />}
             </View>
           </Card>
