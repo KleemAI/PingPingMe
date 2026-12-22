@@ -1,0 +1,147 @@
+#!/usr/bin/python3
+"""Create an encrypted Neon snapshot. Run only in the backup systemd unit."""
+import datetime as dt
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+import tempfile
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path("/var/backups/pingpingme/daily")
+CERT = Path("/etc/pingpingme-backup/recipient.pem")
+BIN = Path("/usr/lib/postgresql/18/bin")
+BASE = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "HOME": "/tmp"}
+TIMEOUT = 900
+
+
+def run(*cmd, env=BASE, **kw):
+    return sp.run(cmd, env=env, check=True, timeout=TIMEOUT, **kw)
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def pg_env(tmp):
+    u = urlsplit(os.environ["DATABASE_URL"])
+    if (u.scheme not in ("postgres", "postgresql") or not u.hostname or
+            not u.hostname.endswith(".neon.tech") or "-pooler." in u.hostname or not u.password):
+        raise RuntimeError("Expected the direct Neon database endpoint")
+    fields = [u.hostname, str(u.port or 5432), unquote(u.path[1:]), unquote(u.username), unquote(u.password)]
+    if any(not v or "\n" in v or "\r" in v for v in fields):
+        raise RuntimeError("Invalid database settings")
+    password_file = tmp / "pgpass"
+    password_file.write_text(":".join(v.replace("\\", "\\\\").replace(":", "\\:") for v in fields) + "\n")
+    return dict(BASE, PGHOST=fields[0], PGPORT=fields[1], PGDATABASE=fields[2], PGUSER=fields[3],
+                PGPASSFILE=str(password_file), PGSSLMODE="verify-full", PGCHANNELBINDING="require",
+                PGSSLROOTCERT="/etc/ssl/certs/ca-certificates.crt", PGCONNECT_TIMEOUT="20",
+                PGAPPNAME="pingpingme-backup", PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=600000")
+
+
+def dump(tmp):
+    env = pg_env(tmp)
+    file = tmp / "database.dump"
+    # The manifest and pg_dump must see identical rows, even during live writes.
+    with sp.Popen([BIN / "psql", "-XqAtw", "-v", "ON_ERROR_STOP=1"], env=env,
+                  stdin=sp.PIPE, stdout=sp.PIPE, text=True) as sql:
+        try:
+            sql.stdin.write("""BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT pg_export_snapshot();
+SELECT format('SELECT json_build_array(%L, count(*)) FROM %I.%I', schemaname||'.'||tablename,schemaname,tablename)
+FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') AND schemaname !~ '^pg_' ORDER BY 1
+\\gexec
+\\echo READY
+""")
+            sql.stdin.flush()
+            snapshot = sql.stdout.readline().strip()
+            if not re.fullmatch(r"[0-9A-Fa-f-]+", snapshot):
+                raise RuntimeError("Unable to get a consistent database snapshot")
+            counts = {}
+            for line in sql.stdout:
+                if line.strip() == "READY":
+                    break
+                name, count = json.loads(line)
+                counts[name] = count
+            else:
+                raise RuntimeError("Could not count source tables")
+            if not {"public.users", "public.files", "public.p2p_seller_reviews"}.issubset(counts):
+                raise RuntimeError("Unexpected database schema")
+            run(BIN / "pg_dump", "-w", "-Fc", "--snapshot=" + snapshot,
+                "--lock-wait-timeout=15s", "--file", file, env=env)
+        finally:
+            sql.stdin.close()
+            sql.wait(timeout=20)
+    if sql.returncode:
+        raise RuntimeError("Database snapshot failed")
+    run(BIN / "pg_restore", "--list", file, stdout=sp.DEVNULL)
+    (tmp / "counts.json").write_text(json.dumps(counts, sort_keys=True))
+    (tmp / "SHA256SUMS").write_text("".join(sha(tmp / n) + "  " + n + "\n" for n in ("database.dump", "counts.json")))
+    return len(counts)
+
+
+def seal(tmp, dest):
+    archive = tmp / "snapshot.tar"
+    run("tar", "-cf", archive, "-C", tmp, "database.dump", "counts.json", "SHA256SUMS")
+    (tmp / "database.dump").unlink()
+    # A one-run second recipient allows decryption checks without the owner's private key.
+    key, cert = tmp / "verify.key", tmp / "verify.crt"
+    run("openssl", "req", "-newkey", "rsa:3072", "-nodes", "-x509", "-days", "1",
+        "-subj", "/CN=One-time backup verification", "-keyout", key, "-out", cert, stderr=sp.DEVNULL)
+    args = []
+    for recipient in (CERT, cert):
+        args.extend(["-recip", recipient, "-keyopt", "rsa_padding_mode:oaep", "-keyopt", "rsa_oaep_md:sha256"])
+    run("openssl", "cms", "-encrypt", "-binary", "-aes-256-gcm", "-in", archive, "-outform", "DER", "-out", dest, *args)
+    recovered = tmp / "checked.tar"
+    run("openssl", "cms", "-decrypt", "-binary", "-inform", "DER", "-in", dest,
+        "-recip", cert, "-inkey", key, "-out", recovered)
+    key.unlink()
+    if sha(archive) != sha(recovered):
+        raise RuntimeError("Backup readback mismatch")
+    if os.environ.get("PPM_RESTORE_DRILL") == "yes":
+        # Only the private, network-isolated restore service may read this tmpfs copy.
+        if not Path("/run/ppm-drill").is_mount():
+            raise RuntimeError("Missing isolated drill mount")
+        shutil.copyfile(recovered, "/run/ppm-drill/checked.tar")
+
+
+def main():
+    os.umask(0o077)
+    if not Path("/tmp").is_mount() or ROOT.is_symlink() or ROOT.stat().st_mode & 0o077:
+        raise RuntimeError("Expected a private temporary mount and root-only backup directory")
+    with (ROOT / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        now = dt.datetime.now(dt.timezone.utc)
+        stamp = now.strftime("%Y%m%dT%H%M%SZ")
+        final = ROOT / ("ppm-" + stamp + ".cms")
+        if final.exists():
+            raise RuntimeError("Duplicate backup timestamp")
+        with tempfile.TemporaryDirectory(dir="/tmp") as work, tempfile.TemporaryDirectory(dir=ROOT) as stage:
+            tmp = Path(work)
+            tables = dump(tmp)
+            pending = Path(stage) / "encrypted"
+            seal(tmp, pending)
+            with pending.open("rb") as fd:
+                os.fsync(fd.fileno())
+            pending.rename(final)
+            directory = os.open(ROOT, os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        print("Backup verified", final.name, "tables", tables, "bytes", final.stat().st_size, "SHA256", sha(final), flush=True)
+        # Only expire this job's artifacts after success. Keep at least seven good snapshots.
+        managed = sorted(p for p in ROOT.iterdir() if re.fullmatch(r"ppm-[0-9]{8}T[0-9]{6}Z\.cms", p.name)
+                         and not p.is_symlink() and p.is_file())
+        for path in managed[:-7]:
+            if path.stat().st_mtime < now.timestamp() - 30 * 86400:
+                path.unlink()
+
+
+if __name__ == "__main__":
+    main()

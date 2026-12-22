@@ -1,0 +1,26 @@
+[Unit]
+Description=Encrypted PingPingMe Neon database backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/pingpingme-staging/api.env
+ExecStart=/usr/local/sbin/pingpingme-backup
+UMask=0077
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle
+TemporaryFileSystem=/tmp:mode=0700,size=1G
+ProtectSystem=strict
+ReadWritePaths=/var/backups/pingpingme/daily
+ProtectHome=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+LimitCORE=0
+MemoryMax=2G

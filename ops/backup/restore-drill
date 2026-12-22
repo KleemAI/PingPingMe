@@ -1,0 +1,53 @@
+#!/bin/bash
+# Run as root. The backup and private decryption check take place in memory.
+set -euo pipefail
+systemd-run --quiet --pipe --wait --collect -p RuntimeMaxSec=1800 \
+  -p EnvironmentFile=/etc/pingpingme-staging/api.env -p Environment=PPM_RESTORE_DRILL=yes \
+  -p TemporaryFileSystem=/tmp:mode=0700,size=1G -p TemporaryFileSystem=/run/ppm-drill:mode=0700,size=512M \
+  -p ProtectSystem=strict -p ProtectHome=yes -p PrivateDevices=yes -p LimitCORE=0 \
+  -p ReadWritePaths=/var/backups/pingpingme/daily -p MemoryMax=2G /bin/bash -se <<'DRILL'
+set -euo pipefail
+umask 077
+/usr/local/sbin/pingpingme-backup
+exec unshare --net env -i PATH=/usr/sbin:/usr/bin:/bin /bin/bash -se <<'ISOLATED'
+set -euo pipefail
+test -z "$(awk 'NR>2 && $1!="lo:" {print $1}' /proc/net/dev)"
+test "$(findmnt -n -o FSTYPE -T /run/ppm-drill)" = tmpfs
+test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
+cd /run/ppm-drill
+tar -xf checked.tar database.dump counts.json SHA256SUMS
+sha256sum -c SHA256SUMS
+chmod 0711 /tmp
+install -d -m700 -o postgres -g postgres /tmp/cluster
+pg=/usr/lib/postgresql/18/bin
+aspg=(runuser -u postgres --)
+(
+  cd /tmp/cluster
+  "${aspg[@]}" "$pg/initdb" -D data --auth=trust --no-locale --encoding=UTF8 >/dev/null
+  "${aspg[@]}" "$pg/pg_ctl" -D data -l pg.log -o "-h '' -k /tmp/cluster -p 55895" -w start
+)
+stop_cluster() { (cd /tmp/cluster; "${aspg[@]}" "$pg/pg_ctl" -D data -m fast -w stop); }
+trap stop_cluster EXIT
+export PGHOST=/tmp/cluster PGPORT=55895 PGUSER=postgres PGDATABASE=postgres
+"$pg/psql" -Xq -v ON_ERROR_STOP=1 -c 'CREATE ROLE restore_check LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE'
+"$pg/createdb" -O restore_check drill
+export PGUSER=restore_check PGDATABASE=drill
+"$pg/pg_restore" --no-owner --no-privileges --exit-on-error --single-transaction -d drill < database.dump
+"$pg/psql" -XqAt -v ON_ERROR_STOP=1 > result.jsonl <<'SQL'
+SELECT format('SELECT json_build_array(%L, count(*)) FROM %I.%I', schemaname||'.'||tablename,schemaname,tablename)
+FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') AND schemaname !~ '^pg_' ORDER BY 1
+\gexec
+SQL
+python3 - <<'PY'
+import json
+with open('counts.json') as f:
+    expected = json.load(f)
+with open('result.jsonl') as f:
+    actual = dict(json.loads(row) for row in f)
+if expected != actual or not actual:
+    raise SystemExit("Restore does not match the original snapshot")
+print("Restored and matched",len(actual),"tables,",sum(actual.values()),"rows,",actual["public.users"],"accounts,",actual["public.files"],"file records")
+PY
+"$pg/psql" -XqAt -v ON_ERROR_STOP=1 -c "SELECT count(*)||' restored sequences' FROM pg_sequences WHERE schemaname='public'"
+ISOLATED
+DRILL
