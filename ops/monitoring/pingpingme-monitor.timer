@@ -1,0 +1,11 @@
+[Unit]
+Description=Check PingPingMe every minute
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=60s
+AccuracySec=2s
+Unit=pingpingme-monitor.service
+
+[Install]
+WantedBy=timers.target

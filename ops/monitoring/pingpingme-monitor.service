@@ -1,0 +1,28 @@
+[Unit]
+Description=PingPingMe availability and backup checks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/pingpingme-staging/seller.env
+EnvironmentFile=/etc/pingpingme-monitor/alerts.env
+StateDirectory=pingpingme-monitor
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I -B /usr/local/sbin/pingpingme-monitor
+TimeoutStartSec=51s
+UMask=0077
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+InaccessiblePaths=/etc/pingpingme-staging /etc/pingpingme-seller /etc/pingpingme-livekit /root
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+MemoryMax=160M
+TasksMax=24
+LimitCORE=0
