@@ -190,7 +190,7 @@ function EditModal({ r, onClose }: { r: Reseller | null; onClose: () => void }) 
   if (created) {
     return (
       <Modal open onClose={onClose} title="Reseller invited">
-        <p className="text-sm">Portal login created for <b>{f.email}</b> with temporary password <code className="rounded bg-[var(--panel-2)] px-1.5 py-0.5">{f.password || "welcome123"}</code>.</p>
+        <p className="text-sm">Portal login created for <b>{f.email}</b> with the temporary password you entered.</p>
         <p className="mt-2 text-sm text-[var(--muted)]">Next: review their documents, mark them verified, then approve & activate. Until then they can&apos;t sign in or get assignments.</p>
         <div className="mt-4 flex justify-end"><Button onClick={onClose}>Done</Button></div>
       </Modal>
@@ -216,7 +216,7 @@ function EditModal({ r, onClose }: { r: Reseller | null; onClose: () => void }) 
         <Field label="Service areas">
           <div className="flex flex-wrap gap-1.5">{s.areas.map((c) => <Chip key={c} on={f.serviceAreas.includes(c)} onClick={() => toggle("serviceAreas", c)}>{c}</Chip>)}</div>
         </Field>
-        {!r && <Field label="Temporary portal password" hint="Leave blank for 'welcome123'. Share it securely; they should change it later."><input className={inputCls} value={f.password} onChange={set("password")} minLength={6} /></Field>}
+        {!r && <Field label="Temporary portal password" hint="Use a unique password of at least 8 characters and share it securely."><input type="password" autoComplete="new-password" className={inputCls} value={f.password} onChange={set("password")} minLength={8} required /></Field>}
         <div className="flex justify-end gap-2 pt-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button>{r ? "Save" : "Invite reseller"}</Button></div>
       </form>
     </Modal>

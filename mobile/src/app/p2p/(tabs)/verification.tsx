@@ -51,6 +51,7 @@ function SellerVerification({ enabled }: { enabled: boolean }) {
   return (
     <>
       {view !== "unavailable" && <Progress step={step} />}
+      {view === "face" && s.sellerReview?.reason && <T>Changes requested · {s.sellerReview.reason}</T>}
       {view === "face" ? <FaceCheck /> : view === "review" ? <SellerReview key={s.sellerReview?.status} /> : (
         <Card title={verificationInfo[view][0]} icon="shield-checkmark-outline">
           <View style={{ padding: 16, gap: 14 }}>

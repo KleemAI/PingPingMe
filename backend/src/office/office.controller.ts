@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Res } from "
 import type { Response } from "express";
 import type { User } from "../common/contract";
 import type { Payload } from "../common/util";
-import { AllowCustomer, CurrentUser, Roles } from "../auth/decorators";
+import { AllowCustomer, CurrentUser, FileLink, Roles } from "../auth/decorators";
 import { OfficeService } from "./office.service";
 
 /**
@@ -32,7 +32,7 @@ export class OfficeController {
   }
 
   /** Download as a real file: .docx / .xlsx / .pptx / .pdf (accepts `?access_token=`, so it works as a link) */
-  @Get(":id/export")
+  @Get(":id/export") @FileLink()
   async export(@CurrentUser() u: User, @Param("id") id: string, @Res() res: Response) {
     const f = await this.office.export(u, id);
     const ascii = f.name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "'");

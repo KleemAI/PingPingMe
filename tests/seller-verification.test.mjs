@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { recentApproval, sellerProgress, verificationSteps } from "../mobile/src/shared/sellerReview.ts";
+import { recentApproval, reviewPreview, sellerProgress, verificationSteps } from "../mobile/src/shared/sellerReview.ts";
+
+test("Private previews reject unavailable, unexpected, empty and oversized files before rendering", async () => {
+  const headers = { "content-type": "application/pdf" };
+  await assert.rejects(reviewPreview(new Response("Unavailable", { status: 404, headers }), "pdf"), /unavailable/);
+  await assert.rejects(reviewPreview(new Response("text", { headers }), "png"), /unavailable/);
+  await assert.rejects(reviewPreview(new Response("", { headers }), "pdf"), /size/);
+  await assert.rejects(reviewPreview(new Response(new Uint8Array(5 * 1024 * 1024 + 1), { headers }), "pdf"), /size/);
+});
 
 test("A seller can open Verification before creating an ad or when checks are unavailable", () => {
   assert.equal(sellerProgress({}, false, false, true).view, "start");

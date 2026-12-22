@@ -12,7 +12,7 @@ import { badRequest, conflict, forbidden, notFound, unauthorized } from "../comm
 import { newId } from "../common/util";
 import { SYSTEM_USER } from "../common/system-user";
 import type { LinkedDevice, User } from "../common/contract";
-import { checkPassword, hashPassword } from "./password";
+import { checkPassword, hashPassword, newPassword } from "./password";
 import { ensureContact } from "../customer/customer-link";
 import { EmailVerification } from "./email-verification.service";
 import { AppError } from "../common/errors";
@@ -42,7 +42,7 @@ const cleanName = (v?: string) => String(v ?? "").replace(/[\u0000-\u001f]/g, ""
 const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/;
 /** A name is letters only (any language, incl. Gujarati marks), words separated by single spaces. */
 export const NAME_RE = /^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)*$/u;
-export const PASSWORD_MIN = 8;
+export { PASSWORD_MIN } from "./password";
 
 const normEmail = (v: unknown) => String(v ?? "").toLowerCase().trim();
 
@@ -116,13 +116,11 @@ export class AuthService {
   async signup(name: unknown, email: unknown, password: unknown, ctx: SignInContext = {}, invite?: string) {
     const n = String(name ?? "").trim().replace(/\s+/g, " ");
     const e = normEmail(email);
-    const pw = String(password ?? "");
+    const pw = newPassword(password);
     if (n.length < 2 || n.length > 60 || !NAME_RE.test(n)) throw badRequest("Name can only contain letters and spaces");
     if (!EMAIL_RE.test(e) || e.length > 200) throw badRequest("Enter a valid email address");
     const domain = e.split("@")[1] ?? "";
     if (DISPOSABLE_DOMAINS.has(domain) || [...DISPOSABLE_DOMAINS].some((d) => domain.endsWith(`.${d}`))) throw badRequest("Please use your own email address — temporary mailboxes aren't allowed");
-    if (pw.length < PASSWORD_MIN) throw badRequest(`Password must be at least ${PASSWORD_MIN} characters`);
-    if (typeof password !== "string" || Buffer.byteLength(pw) > 72) throw badRequest("Password must be at most 72 bytes");
     const passwordHash = await hashPassword(pw);
     const row = await this.uow.write(SYSTEM_USER, async ({ em }) => {
       const invited = await em.createQueryBuilder(ContactEntity,"contact").addSelect("contact.inviteHash")
@@ -216,12 +214,11 @@ export class AuthService {
 
   async resetPassword(email: unknown, code: unknown, password: unknown) {
     if (!env.emailVerification) throw new AppError(503, "Password recovery is unavailable");
-    if (typeof password !== "string" || password.length < PASSWORD_MIN || Buffer.byteLength(password) > 72)
-      throw badRequest("Use at least 8 characters and at most 72 bytes.");
+    const pw = newPassword(password);
     const row = await this.uow.manager.findOne(UserEntity, { where: { email: normEmail(email) } });
     if (!this.canRecover(row)) throw badRequest("Invalid or expired code. Check your email or request another code.");
     await this.codes.check(row, code, "reset");
-    const passwordHash = await hashPassword(password);
+    const passwordHash = await hashPassword(pw);
     const revoked = await this.uow.write(SYSTEM_USER, async ({ em }) => {
       const changed = await em.update(UserEntity, {
         id: row.id, email: row.email, active: true, role: "customer", passwordHash: row.passwordHash,

@@ -65,9 +65,55 @@ test("manual seller review, corrections, confirmation and publication", { skip: 
   const sink = smtp(receipts);
   t.after(() => sink.close());
   const admin = await login("nisha@company.in");
-  const agent = await login("arjun@company.in");
-  const customer = await login("rahul@example.in");
+  let agent = await login("arjun@company.in");
+  let db;
+  if (process.env.P2P_REVIEW_FIXTURE === "true") {
+    assert.equal(process.env.NODE_ENV, "test");
+    const url = new URL(process.env.DATABASE_URL);
+    assert.equal(url.hostname, "127.0.0.1");
+    assert.match(url.pathname, /^\/qa_review_[a-f0-9]+$/);
+    assert.equal(url.search, "");
+    const pg = (await import("pg")).default;
+    db = new pg.Client({ connectionString: url.href });
+    await db.connect();
+    t.after(() => db.end());
+  }
+  let customer;
+  const applicant = db ? "application@example.invalid" : "rahul@example.in";
+  if (db) {
+    const signupMail = smtp(receipts);
+    await new Promise((resolve, reject) => signupMail.once("error", reject).listen(Number(process.env.SMTP_PORT), "127.0.0.1", resolve));
+    try {
+      const signup = await post("", "/auth/signup", { email: applicant, name: "Test Seller", password: "Sample-test-2026" });
+      assert.equal(signup.status, 201);
+      const result = await signup.json();
+      assert.equal(result.needsVerification, true);
+      assert.equal(result.accessToken, undefined);
+      assert.equal(result.devCode, undefined);
+      const code = receipts.pop()?.body.match(/\n(\d{6})\n/)?.[1];
+      assert.ok(code);
+      const confirmed = await post("", "/auth/verify-email", { email: applicant, code });
+      assert.equal(confirmed.status, 200);
+      customer = (await confirmed.json()).accessToken;
+      assert.ok(customer);
+    } finally { signupMail.close(); }
+  } else customer = await login(applicant);
   const reseller = await login("farhan@metroelec.in");
+  if (db) {
+    for (const password of [undefined, "short", "welcome123", "界".repeat(25)]) {
+      const bad = await act(admin, "reseller.create", { email: "new@example.invalid", password });
+      assert.equal(bad.status, 400);
+      assert.match((await bad.json()).error, /password|8 characters/i);
+    }
+    const otherSession = await login("arjun@company.in");
+    const change = newPassword => act(agent, "me.password", { currentPassword: "demo123", newPassword });
+    assert.equal((await change("short")).status, 400);
+    assert.equal((await get(otherSession, "/p2p")).status, 200);
+    assert.equal((await change("Example-agent-2026")).status, 200);
+    for (const token of [agent, otherSession]) assert.equal((await get(token, "/p2p")).status, 401);
+    agent = (await (await post("", "/auth/login", { email: "arjun@company.in", password: "Example-agent-2026" })).json()).accessToken;
+    assert.ok(agent);
+  }
   const notices = new Map();
   for (const token of [customer, reseller, admin]) {
     const socket = io(process.env.API_URL, { auth: { token }, transports: ["websocket"], reconnection: false });
@@ -86,7 +132,7 @@ test("manual seller review, corrections, confirmation and publication", { skip: 
   assert.equal((await upload(customer)).status, 409);
   const queue = async () => (await state(admin)).sellerApplications;
   for (const seller of [customer, reseller]) {
-    const email = seller === customer ? "rahul@example.in" : "farhan@metroelec.in";
+    const email = seller === customer ? applicant : "farhan@metroelec.in";
     const { meId } = await state(seller);
     const other = seller === customer ? reseller : customer;
     const { result: id } = await (await act(seller, "p2p.ad.create", ad)).json();
@@ -102,6 +148,16 @@ test("manual seller review, corrections, confirmation and publication", { skip: 
     const attempt = (await (await act(seller, "p2p.face.camera", { step: "begin" })).json()).result;
     await new Promise(resolve => setTimeout(resolve, 1100));
     assert.equal((await act(seller, "p2p.face.camera", { step: "finish", attempt, result: "passed" })).status, 200);
+    const expire = async () => db.query("UPDATE p2p_test_camera_checks SET started_at=now()-interval '31 minutes' WHERE user_id=$1", [meId]);
+    if (db) {
+      await expire();
+      assert.equal((await state(seller)).faceCamera, "ready");
+      assert.equal((await upload(seller)).status, 409);
+      const fresh = (await (await act(seller, "p2p.face.camera", { step: "begin" })).json()).result;
+      assert.ok(fresh);
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      assert.equal((await act(seller, "p2p.face.camera", { step: "finish", attempt: fresh, result: "passed" })).status, 200);
+    }
     assert.equal((await upload(seller, 1, true, false)).status, 400);
     assert.equal((await upload(seller, 0)).status, 400);
     assert.equal((await upload(seller, 2)).status, 400);
@@ -129,11 +185,28 @@ test("manual seller review, corrections, confirmation and publication", { skip: 
     assert.equal((await post(admin, item, approve)).status, 409);
     const current = (await queue()).find(r => r.email === email);
     const url = path + "/" + current.id;
+    if (db) {
+      await expire();
+      assert.equal((await act(seller, "p2p.face.camera", { step: "begin" })).status, 409);
+      assert.equal((await fetch(api + url + "/files/0?access_token=" + encodeURIComponent(admin))).status, 401);
+      const suspend = seller === customer ? "UPDATE users SET active=$2 WHERE id=$1" :
+        "UPDATE resellers SET status=CASE WHEN $2 THEN 'active' ELSE 'pending' END WHERE id=(SELECT reseller_id FROM users WHERE id=$1)";
+      await db.query(suspend, [meId, false]);
+      assert.ok(!(await queue()).some(r => r.id === current.id));
+      assert.equal((await get(admin, url + "/files/0")).status, 404);
+      assert.equal((await post(admin, url, approve)).status, 409);
+      await db.query(suspend, [meId, true]);
+    }
     for (let i = 0; i <= count; i++) {
       const res = await get(admin, url + "/files/" + i);
       assert.equal(res.status, 200);
       assert.match(res.headers.get("cache-control"), /no-store/);
       assert.match(await res.text(), i === 0 ? /SAMPLE ID/ : /SAMPLE MONTH/);
+    }
+    if (db) {
+      const logs = await db.query("SELECT text FROM activity_log WHERE entity_id=$1 AND sensitive AND text LIKE 'Seller review file %'", [meId]);
+      assert.equal(logs.rowCount, count + 1);
+      assert.doesNotMatch(JSON.stringify(logs.rows), /@|SAMPLE|private-example/);
     }
     assert.equal((await post(admin, url, { ...approve, statementChecked: false })).status, 409);
     if (seller === customer) {
@@ -183,6 +256,7 @@ test("manual seller review, corrections, confirmation and publication", { skip: 
       assert.equal((await state(seller)).faceCamera, "ready");
     }
   }
+  if (db) assert.equal((await db.query("SELECT 1 FROM p2p_review_documents")).rowCount, 0);
   assert.equal(receipts.length, 2);
   assert.equal(notices.get(customer).length, 1);
   assert.equal(notices.get(reseller).length, 1);

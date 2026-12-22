@@ -8,6 +8,7 @@ import { ResellerEntity, UserEntity } from "../database/entities";
 import { type Tx, UnitOfWork } from "../database/unit-of-work.service";
 import { PushService } from "../push/push.service";
 import { Mailer } from "../mail/mailer.service";
+import { recentPass } from "./face-camera";
 import { eligible, faceCameraEnabled, requirePendingAd } from "./face-simulation";
 import { checkReviewKey, openEvidence, sealEvidence, type Evidence } from "./review-files";
 
@@ -16,10 +17,15 @@ function requireReviewMode() {
 }
 
 // The local movement exercise is a prerequisite, never an identity or document decision.
-async function requireCamera(tx: Tx, id: string) {
-  const [passed] = await tx.em.query("SELECT 1 FROM p2p_test_camera_checks WHERE user_id=$1 AND result='passed'", [id]);
+async function requireCamera(tx: Tx, id: string, fresh = false) {
+  const [passed] = await tx.em.query(`SELECT ${recentPass} AS recent FROM p2p_test_camera_checks WHERE user_id=$1 AND result='passed'`, [id]);
+  if (fresh && passed && !passed.recent) throw conflict("Camera check expired. Retake it before submitting documents.");
   if (!passed) throw conflict("Complete the live face check first");
 }
+
+// Used for both the admin queue and each individual file, including saved links.
+const reviewable = `u.active AND NOT u.verified AND (u.role='customer' OR
+  (u.role='reseller' AND EXISTS (SELECT 1 FROM resellers s WHERE s.id=u.reseller_id AND s.status='active')))`;
 
 async function activeSeller(tx: Tx, id: string) {
   const seller = await tx.em.findOneBy(UserEntity, { id, active: true, verified: false });
@@ -60,7 +66,7 @@ export class SellerReviewService implements OnModuleInit {
         (extract(epoch FROM r.submitted_at)*1000)::double precision AS "submittedAt",
         ARRAY(SELECT d.ext FROM p2p_review_documents d WHERE d.review_id=r.id ORDER BY slot) AS documents
         FROM p2p_seller_reviews r JOIN users u ON u.id=r.seller_id
-        WHERE r.status IN ('pending','email_pending') AND u.active AND NOT u.verified
+        WHERE r.status IN ('pending','email_pending') AND ${reviewable}
         ORDER BY r.submitted_at`);
       return { sellerApplications };
     }
@@ -76,7 +82,7 @@ export class SellerReviewService implements OnModuleInit {
     return this.uow.write(user, async tx => {
       const seller = await requirePendingAd(tx);
       await activeSeller(tx, seller);
-      await requireCamera(tx, seller);
+      await requireCamera(tx, seller, true);
       const [row] = await tx.em.query("SELECT status FROM p2p_seller_reviews WHERE seller_id=$1", [seller]);
       if (row && row.status !== "changes") throw conflict("A review is already in progress");
       const id = randomUUID();
@@ -96,13 +102,20 @@ export class SellerReviewService implements OnModuleInit {
   async document(admin: User, id: string, slot: number) {
     requireReviewMode();
     if (admin.role !== "admin") throw forbidden("Admins only");
-    const [row] = await this.uow.manager.query(`SELECT d.ext, d.data FROM p2p_review_documents d
-      JOIN p2p_seller_reviews r ON r.id=d.review_id WHERE r.id=$1 AND r.status='pending' AND d.slot=$2`, [id, slot]);
-    if (!row) throw notFound("Document");
-    const data = openEvidence(id, slot, row.ext, row.data);
-    await this.uow.manager.query(`UPDATE p2p_review_documents SET opened_by=array_append(opened_by,$3)
-      WHERE review_id=$1 AND slot=$2 AND NOT $3=ANY(opened_by)`, [id, slot, admin.id]);
-    return { data, ext: row.ext as "png" | "jpg" | "pdf" };
+    if (!Number.isInteger(slot) || slot < 0 || slot > 3) throw notFound("Document");
+    return this.uow.manager.transaction(async em => {
+      const [row] = await em.query(`SELECT r.seller_id, d.ext, d.data FROM p2p_review_documents d
+        JOIN p2p_seller_reviews r ON r.id=d.review_id JOIN users u ON u.id=r.seller_id
+        JOIN users a ON a.id=$3 AND a.active AND a.role='admin'
+        WHERE r.id=$1 AND r.status='pending' AND d.slot=$2 AND ${reviewable}
+        FOR UPDATE OF r`, [id, slot, admin.id]);
+      if (!row) throw notFound("Document");
+      const data = openEvidence(id, slot, row.ext, row.data);
+      await em.query(`UPDATE p2p_review_documents SET opened_by=array_append(opened_by,$3)
+        WHERE review_id=$1 AND slot=$2 AND NOT $3=ANY(opened_by)`, [id, slot, admin.id]);
+      await this.audit.log({ em, user: admin }, "user", row.seller_id, `Seller review file ${slot + 1} accessed`, true);
+      return { data, ext: row.ext as "png" | "jpg" | "pdf" };
+    });
   }
 
   async decide(admin: User, id: string, body: Payload) {
@@ -112,8 +125,9 @@ export class SellerReviewService implements OnModuleInit {
     if (!["changes", "approve", "retry"].includes(action)) throw badRequest("Invalid review decision");
     const attempt = randomUUID();
     const recipient = await this.uow.write(admin, async tx => {
+      if (!await tx.em.existsBy(UserEntity, { id: admin.id, active: true, role: "admin" })) throw forbidden("Admins only");
       const [r] = await tx.em.query(`SELECT seller_id,status,
-        mail_started > now()-interval '5 minutes' AS busy FROM p2p_seller_reviews WHERE id=$1`, [id]);
+        mail_started > now()-interval '5 minutes' AS busy FROM p2p_seller_reviews WHERE id=$1 FOR UPDATE`, [id]);
       if (!r || r.status !== (action === "retry" ? "email_pending" : "pending")) throw conflict("Review already changed. Refresh and try again.");
       if (r.busy) throw conflict("Confirmation email is already being sent");
       const seller = await activeSeller(tx, r.seller_id);
@@ -126,9 +140,9 @@ export class SellerReviewService implements OnModuleInit {
       }
       await requireCamera(tx, seller.id);
       if (action === "approve") {
-        const [check] = await tx.em.query(`SELECT count(*)::int AS total, bool_and($2=ANY(opened_by)) AS opened
+        const [check] = await tx.em.query(`SELECT array_agg(slot ORDER BY slot) AS slots, bool_and($2=ANY(opened_by)) AS opened
           FROM p2p_review_documents WHERE review_id=$1`, [id, admin.id]);
-        if (![2,4].includes(check.total) || !check.opened || body.identityChecked !== true || body.statementChecked !== true) {
+        if (!["0,1", "0,1,2,3"].includes(check.slots?.join(",")) || !check.opened || body.identityChecked !== true || body.statementChecked !== true) {
           throw conflict("Open every file and confirm both the ID and three months of statements");
         }
         await tx.em.query(`UPDATE p2p_seller_reviews SET status='email_pending', reviewer=$2, reviewed_at=now() WHERE id=$1`, [id, admin.id]);

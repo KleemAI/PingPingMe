@@ -17,11 +17,12 @@ export function readCookie(header: string | undefined, name = SESSION_COOKIE): s
 }
 
 /** Token from the Authorization header, the session cookie, or `?access_token=` (links opened in a new tab). */
-export function tokenFrom(req: Pick<Request, "headers"> & { query?: unknown }): string | undefined {
+export function tokenFrom(req: Pick<Request, "headers"> & { query?: unknown }, allowLink = false): string | undefined {
   const header = req.headers.authorization;
   if (header?.startsWith("Bearer ")) return header.slice(7);
   const cookie = readCookie(req.headers.cookie);
   if (cookie) return cookie;
+  if (!allowLink) return undefined;
   const q = (req.query as Record<string, unknown> | undefined)?.access_token;
   return typeof q === "string" ? q : undefined;
 }

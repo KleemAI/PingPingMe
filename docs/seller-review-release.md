@@ -2,6 +2,10 @@
 
 Use a dedicated staging database and fictional documents for testing. The on-device camera exercise checks for a blink and a prompted head turn. Its result comes from the client. It cannot establish identity, match an ID photo or replace independent checks by a reviewer.
 
+The movement check expires 30 minutes after it starts. Sellers must use a current check for each submission, including corrections. An open review and a pending email can finish later. A disabled production review service blocks new approvals.
+
+The queue and private file endpoint exclude inactive sellers and suspended resellers. Admins must open every file in the same application and confirm the identity and statement checks. Each successful file request creates a sensitive audit entry without file contents, file names or contact details. Clients preview files in memory using the bundled viewer. The server records file access, not evidence that a human actually reviewed the file. Return unreadable files for correction. The document rows are deleted on correction or approval. Pending files remain until a decision is made.
+
 ## Release setup
 
 1. Build the backend with its locked dependencies and run `npm run prepare:camera` in the backend directory. Include `public/p2p-camera` with its generated vendor assets, `public/office` and `dist` in the release. Serve the API and camera assets over HTTPS. The reverse proxy must allow four 5 MiB files plus multipart overhead.

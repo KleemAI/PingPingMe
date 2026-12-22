@@ -8,7 +8,7 @@ import { useTheme } from "@/lib/theme";
 import { useStore } from "@/lib/store";
 import { useP2P } from "@/lib/p2p";
 import { formFile } from "@/lib/media";
-import { fileIssue, reviewConsent, reviewPath, reviewResult, reviewText, reviewTypes, statementHelp, uploadHelp } from "@/shared/sellerReview";
+import { fileIssue, reviewConsent, reviewPath, reviewResult, reviewText, reviewTypes, statementHelp, uploadHelp, uploadWindow } from "@/shared/sellerReview";
 
 export function Check({ value, onChange, label }: { value: boolean; onChange: (checked: boolean) => void; label: string }) {
   const { c } = useTheme();
@@ -36,7 +36,7 @@ function append(data: FormData, key: string, file: Pick) {
 }
 
 export function SellerReview() {
-  const { api } = useStore();
+  const { api, toast } = useStore();
   const { s, me, reload, run } = useP2P();
   const { c } = useTheme();
   const [id, setId] = useState<Pick[]>([]);
@@ -82,7 +82,13 @@ export function SellerReview() {
       body.append("consent", "true");
       append(body, "identity", id[0]);
       bank.forEach(file => append(body, "statement", file));
-      await reviewResult(await api(reviewPath, { method: "POST", body }));
+      const response = await api(reviewPath, { method: "POST", body });
+      if (response.status === 409) {
+        toast("Verification changed. Check your current step and try again.");
+        await reload();
+        return;
+      }
+      await reviewResult(response);
       await reload();
     } catch (e) { setError((e as Error).message || "Check your connection and try again."); }
     finally { setBusy(false); }
@@ -92,7 +98,8 @@ export function SellerReview() {
     {process.env.EXPO_PUBLIC_API_URL === "https://api-test.pingpingme.now" &&
       <T weight="600">Test server. Use sample files only. Do not upload real IDs or bank statements.</T>}
     <View style={{ padding: 16, gap: 12 }}>
-      <T weight="600" color={c.accentStrong} size={14}>Live face check passed</T>
+      <T weight="600" color={c.accentStrong} size={14}>Movement check passed</T>
+      <T muted size={13}>{uploadWindow}</T>
       {!!review?.reason && <View style={{ backgroundColor: c.note, padding: 12, borderRadius: 12, gap: 4 }}>
         <T weight="600" color={c.noteText}>Changes requested</T><T color={c.noteText}>{review.reason}</T>
       </View>}

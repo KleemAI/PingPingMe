@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, realpathSync, statSync } from "node:fs";
 import { env } from "../config/env";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, sep } from "node:path";
 import { badRequest } from "../common/errors";
 
 export const MAX_REVIEW_SIZE = 5 * 1024 * 1024;
@@ -13,7 +13,12 @@ function documentKey(create: boolean) {
   if (env.isProd) {
     const keyPath = process.env.P2P_REVIEW_KEY_FILE;
     if (!keyPath || !isAbsolute(keyPath)) throw new Error("Set an absolute P2P_REVIEW_KEY_FILE outside the release directory");
-    const bytes = readFileSync(keyPath);
+    const path = realpathSync(keyPath);
+    const stat = statSync(path);
+    if (path.startsWith(realpathSync(join(__dirname, "../..")) + sep) || !stat.isFile() || (stat.mode & 0o027)) {
+      throw new Error("Store the review key outside the release, readable only by the owner and service group");
+    }
+    const bytes = readFileSync(path);
     if (bytes.length !== 32) throw new Error("P2P_REVIEW_KEY_FILE must contain exactly 32 bytes");
     return bytes;
   }

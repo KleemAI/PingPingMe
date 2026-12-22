@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { badRequest, conflict, forbidden } from "../common/errors";
 import { Payload, need, newId, oneOf, optStr, str } from "../common/util";
 import { AuditService } from "../audit/audit.service";
-import { hashPassword } from "../auth/password";
+import { hashPassword, newPassword } from "../auth/password";
 import { ResellerEntity, SettingsEntity, UserEntity } from "../database/entities";
 import type { Tx } from "../database/unit-of-work.service";
 
@@ -16,7 +16,10 @@ export class ResellersService {
   async create(tx: Tx, p: Payload) {
     if (tx.user.role !== "admin") throw forbidden("Admins only");
     const s = need(await tx.em.findOne(SettingsEntity, { where: { id: 1 } }), "Settings");
+    const temp = newPassword(p.password);
+    if (temp.trim().toLowerCase() === "welcome123") throw badRequest("Choose a unique temporary password");
     const email = str(p.email, "Email", 200).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest("Invalid email");
     if (await tx.em.count(UserEntity, { where: { email } })) throw conflict("A login with this email already exists");
     const r = tx.em.create(ResellerEntity, {
       id: newId("r"), name: str(p.name, "Business name", 200), contactPerson: str(p.contactPerson, "Contact person", 200),
@@ -27,7 +30,6 @@ export class ResellersService {
     });
     if (!r.categories.length || !r.serviceAreas.length) throw badRequest("Choose at least one category and service area");
     await tx.em.save(r);
-    const temp = p.password && String(p.password).length >= 6 ? String(p.password) : "welcome123";
     await tx.em.insert(UserEntity, {
       id: newId("u"), name: `${r.contactPerson.split(" ")[0]} (${r.name})`, email, role: "reseller", resellerId: r.id, active: true,
       passwordHash: await hashPassword(temp),

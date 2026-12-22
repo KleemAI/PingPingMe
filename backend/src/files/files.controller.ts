@@ -3,7 +3,7 @@ import { UploadLimitGuard } from "../security/upload-limit.guard";
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Response } from "express";
 import type { User } from "../common/contract";
-import { AllowCustomer, CurrentUser } from "../auth/decorators";
+import { AllowCustomer, CurrentUser, FileLink } from "../auth/decorators";
 import { env } from "../config/env";
 import { FilesService } from "./files.service";
 
@@ -29,7 +29,7 @@ export class FilesController {
   }
 
   /** Permission-checked download. Accepts `?access_token=` so it works in links. */
-  @Get(":id")
+  @Get(":id") @FileLink()
   async download(@CurrentUser() u: User, @Param("id") id: string, @Res() res: Response) {
     const f = await this.files.download(u, id);
     res.set({

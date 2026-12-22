@@ -87,7 +87,7 @@ function TeamTab() {
           <Field label="Email"><input type="email" className={inputCls} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Role"><select className={inputCls} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}><option value="agent">Operations agent</option><option value="admin">Owner / admin</option></select></Field>
-            <Field label="Temporary password"><input className={inputCls} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} minLength={6} required /></Field>
+            <Field label="Temporary password"><input type="password" autoComplete="new-password" className={inputCls} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} minLength={8} required /></Field>
           </div>
           <div className="flex justify-end gap-2 pt-2"><Button type="button" variant="ghost" onClick={() => setAdd(false)}>Cancel</Button><Button>Add</Button></div>
         </form>

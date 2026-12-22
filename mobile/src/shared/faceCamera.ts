@@ -1,6 +1,6 @@
 /** Device-only movement exercise. The server never accepts it as identity proof. */
 export const steps = {
-  ready: "Show just your face. Blink and turn your head when asked. Video stays on this device.",
+  ready: "Show just your face. Blink and turn your head when asked. Video stays on this device. Submit your files within 30 minutes.",
   no_face: "No face detected. Move into good light and face the camera.",
   multiple: "More than one face detected. Try again with only you in the frame.",
   motion: "We couldn’t confirm the movements. Blink slowly and follow the arrow.",

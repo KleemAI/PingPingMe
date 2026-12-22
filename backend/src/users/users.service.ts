@@ -1,24 +1,33 @@
+import { env } from "../config/env";
 import { faceCameraEnabled } from "../p2p/face-simulation";
 import { Injectable } from "@nestjs/common";
 import { badRequest, conflict, forbidden } from "../common/errors";
 import { Payload, need, newId, oneOf, str } from "../common/util";
 import { AuditService } from "../audit/audit.service";
-import { checkPassword, hashPassword } from "../auth/password";
+import { AuthService } from "../auth/auth.service";
+import { SessionEntity } from "../database/entities";
+import { checkPassword, hashPassword, newPassword } from "../auth/password";
 import { UserEntity } from "../database/entities";
 import type { Tx } from "../database/unit-of-work.service";
 
 /** Team members (admins and agents). Reseller logins are created with the reseller. */
 @Injectable()
 export class UsersService {
-  constructor(private readonly audit: AuditService) {}
+  constructor(private readonly audit: AuditService, private readonly auth: AuthService) {}
+
+  private async revokeSessions(tx: Tx, userId: string) {
+    const rows = await tx.em.createQueryBuilder().update(SessionEntity).set({ revokedAt: Date.now() })
+      .where("user_id = :userId AND revoked_at IS NULL", { userId }).returning("id").execute();
+    const ids = rows.raw.map((row: { id: string }) => row.id);
+    if (ids.length) tx.afterCommit(async () => this.auth.revoked$.next(ids));
+  }
 
   async create(tx: Tx, p: Payload) {
     if (tx.user.role !== "admin") throw forbidden("Admins only");
     const email = str(p.email, "Email", 200).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest("Invalid email");
     if (await tx.em.count(UserEntity, { where: { email } })) throw conflict("Email already in use");
-    const pw = String(p.password ?? "");
-    if (pw.length < 6) throw badRequest("Password must be at least 6 characters");
+    const pw = newPassword(p.password);
     const u = tx.em.create(UserEntity, {
       id: newId("u"), name: str(p.name, "Name", 200), email, role: oneOf(p.role, ["admin", "agent"] as const, "role"), active: true, passwordHash: await hashPassword(pw),
     });
@@ -33,15 +42,13 @@ export class UsersService {
     if (u.role === "reseller") throw badRequest("Manage reseller logins from the reseller page");
     if (u.role === "customer") throw badRequest("Manage customers from the Customers page");
     if (u.id === tx.user.id && (p.active === false || (p.role && p.role !== "admin"))) throw conflict("You can't demote or disable yourself");
+    const previousRole = u.role;
     if (p.role) u.role = oneOf(p.role, ["admin", "agent"] as const, "role");
     if (typeof p.active === "boolean") u.active = p.active;
     if (typeof p.name === "string") u.name = str(p.name, "Name", 200);
-    if (p.password !== undefined) {
-      const pw = String(p.password);
-      if (pw.length < 6) throw badRequest("Password must be at least 6 characters");
-      u.passwordHash = await hashPassword(pw);
-    }
+    if (p.password !== undefined) u.passwordHash = await hashPassword(newPassword(p.password));
     await tx.em.save(u);
+    if (p.password !== undefined || !u.active || previousRole !== u.role) await this.revokeSessions(tx, u.id);
     await this.audit.log(tx, "user", u.id, `Team member ${u.name} updated (${u.role}${u.active ? "" : ", disabled"}${p.password !== undefined ? ", password reset" : ""})`, true);
   }
 
@@ -49,10 +56,10 @@ export class UsersService {
   async verifyCustomer(tx: Tx, p: Payload) {
     const u = need(await tx.em.findOne(UserEntity, { where: { id: String(p.id ?? ""), role: "customer" } }), "Customer");
     const verified = p.verified !== false;
-    if (faceCameraEnabled()) {
+    if (env.isProd || faceCameraEnabled()) {
       if (tx.user.role !== "admin") throw forbidden("Admins only");
       if (verified) throw conflict("Review the seller's documents in Market → Verification");
-      if (u.verified) {
+      if (u.verified && (faceCameraEnabled() || (await tx.em.query("SELECT to_regclass('p2p_seller_reviews') AS reviews"))[0].reviews)) {
         await tx.em.query("DELETE FROM p2p_seller_reviews WHERE seller_id=$1", [u.id]);
         await tx.em.query("DELETE FROM p2p_test_camera_checks WHERE user_id=$1", [u.id]);
       }
@@ -68,10 +75,9 @@ export class UsersService {
   async changeOwnPassword(tx: Tx, p: Payload) {
     const u = need(await tx.em.findOne(UserEntity, { where: { id: tx.user.id } }), "User");
     if (!(await checkPassword(String(p.currentPassword ?? ""), u.passwordHash))) throw badRequest("Current password is wrong");
-    const pw = String(p.newPassword ?? "");
-    if (pw.length < 6) throw badRequest("Password must be at least 6 characters");
-    u.passwordHash = await hashPassword(pw);
+    u.passwordHash = await hashPassword(newPassword(p.newPassword));
     await tx.em.save(u);
+    await this.revokeSessions(tx, u.id);
     await this.audit.log(tx, "user", u.id, "Password changed", true);
   }
 }

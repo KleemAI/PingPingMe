@@ -44,6 +44,7 @@ function SellerVerification() {
   return (
     <>
       {view !== "unavailable" && <Progress step={step} />}
+      {view === "face" && s.sellerReview?.reason && <p role="alert">Changes requested · {s.sellerReview.reason}</p>}
       {view === "face" ? <FaceCheck /> : view === "review" ? <SellerReview key={s.sellerReview?.status} /> : (
         <Card className="space-y-2 p-5">
           <h2 className="text-lg font-semibold">{verificationInfo[view][0]}</h2>

@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import Image from "next/image";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { BadgeCheck, Clock3, FileCheck2, FileUp, Landmark, ShieldCheck } from "lucide-react";
 import { Card, inputCls } from "@/components/ui";
 import { useP2P } from "@/lib/p2p/store";
 import type { SellerApplication } from "@/lib/p2p/types";
 import { bankCheck, fileIssue, fileLabel, idCheck, reviewConsent, reviewPath, reviewResult, reviewText,
-  reviewTypes, statementHelp, uploadHelp } from "@/mobile/src/shared/sellerReview";
+  reviewTypes, statementHelp, uploadHelp, uploadWindow, reviewPreview, movementNotice } from "@/mobile/src/shared/sellerReview";
 
 const button = "min-h-11 rounded-xl bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--on-primary)] disabled:opacity-50";
 const secondary = "min-h-11 rounded-xl border border-[var(--border-strong)] px-3 text-sm font-semibold hover:bg-[var(--hover)] disabled:opacity-50";
@@ -48,7 +49,9 @@ export function SellerReview() {
     setBusy(true);
     setError("");
     try {
-      await reviewResult(await fetch(reviewPath, { method: "POST", body }));
+      const response = await fetch(reviewPath, { method: "POST", body });
+      if (response.status === 409) await refresh();
+      await reviewResult(response);
       await refresh();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -57,8 +60,11 @@ export function SellerReview() {
   return <Card className="space-y-4 p-4">
     <div className="flex items-center gap-3">
       <ShieldCheck className="shrink-0 text-[var(--accent-strong)]" size={28} aria-hidden />
-      <div><p className={muted}>Live face check passed</p><h2 className="text-lg font-semibold">Submit documents for review</h2></div>
+      <div><p className={muted}>Movement check passed</p><h2 className="text-lg font-semibold">Submit documents for review</h2></div>
     </div>
+    <p className={muted}>{uploadWindow}</p>
+    {process.env.NEXT_PUBLIC_REALTIME_URL === "https://api-test.pingpingme.now" &&
+      <p role="alert">Test server. Use sample files only. Do not upload real IDs or bank statements.</p>}
     {review?.reason && <p role="alert" className="rounded-xl bg-amber-500/10 p-3 text-sm"><strong>Changes requested</strong><br />{review.reason}</p>}
     {!id && !bank.length && <button className="text-sm font-semibold text-[var(--accent-strong)]" disabled={busy}
       onClick={async () => { const reply = await cameraCheck({ step: "reset" }); if (!reply.ok) setError(reply.error); }}>Retake face check</button>}
@@ -95,6 +101,41 @@ function Application({ item, onDone }: { item: SellerApplication; onDone: (messa
   const [error, setError] = useState("");
   const mail = item.status === "email_pending";
   const url = reviewPath + "/" + item.id;
+  const [preview, setPreview] = useState<{ slot: number; uri: string }>();
+  const [opened, setOpened] = useState<number[]>([]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const complete = item.documents.length > 0 && item.documents.every((_, i) => opened.includes(i));
+  const openFile = async (slot: number) => {
+    setError("");
+    setPreview(undefined);
+    setBusy(true);
+    try {
+      const uri = await reviewPreview(await fetch(url + "/files/" + slot, { cache: "no-store" }), item.documents[slot]);
+      setPreview({ slot, uri });
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const loaded = useCallback(() => {
+    if (preview) setOpened(prev => prev.includes(preview.slot) ? prev : [...prev, preview.slot]);
+  }, [preview]);
+  const failed = () => {
+    setPreview(undefined);
+    setError("Couldn't display this file. Ask for a readable copy.");
+  };
+  useLayoutEffect(() => {
+    if (!preview || !frame.current) return;
+    const viewer = frame.current.contentWindow;
+    const receive = (event: MessageEvent) => {
+      if (!viewer || event.origin !== location.origin || event.source !== viewer || typeof event.data !== "string") return;
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (message?.type === "ready") viewer.postMessage(JSON.stringify({ office: "load", url: preview.uri, editable: false }), location.origin);
+      if (message?.type === "loaded") loaded();
+      if (message?.type === "error") failed();
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [preview, loaded]);
   const decide = async (action: "approve" | "changes" | "retry") => {
     setBusy(true);
     setError("");
@@ -114,15 +155,22 @@ function Application({ item, onDone }: { item: SellerApplication; onDone: (messa
       <button className={button} disabled={busy} onClick={() => decide("retry")}>Retry approval email</button>
     </> : <>
       <p className={muted}>Device reported blink and head turn · {new Date(item.submittedAt).toLocaleDateString("en-IN")}</p>
-      <p className={muted}>Download and check every file. Delete local copies after review.</p>
+      <p className={muted}>{movementNotice}</p>
+      <p className={muted}>Files opened · {opened.length} of {item.documents.length}</p>
       <div className="flex flex-wrap gap-2">
-        {item.documents.map((ext, slot) => <a className={secondary + " inline-flex items-center gap-2"} key={slot} href={url + "/files/" + slot} download>
+        {item.documents.map((ext, slot) => <button className={secondary + " inline-flex items-center gap-2"} key={slot} disabled={busy} onClick={() => openFile(slot)}>
           <FileCheck2 size={16} aria-hidden />{fileLabel(slot, item.documents.length)} · {ext.toUpperCase()}
-        </a>)}
+        </button>)}
       </div>
-      <label className="flex gap-2 text-sm"><input type="checkbox" checked={identityChecked} onChange={e => setId(e.target.checked)} />{idCheck}</label>
-      <label className="flex gap-2 text-sm"><input type="checkbox" checked={statementChecked} onChange={e => setBank(e.target.checked)} />{bankCheck}</label>
-      <button className={button} disabled={busy || !identityChecked || !statementChecked || !!reason.trim()} onClick={() => decide("approve")}>Approve &amp; send email</button>
+      {preview && <div className="space-y-2">
+        {item.documents[preview.slot] === "pdf"
+          ? <iframe key={preview.slot} ref={frame} className="h-[60vh] w-full" title="Private PDF" src="/office-editor/pdf.html" />
+          : <Image unoptimized className="max-h-[65vh] w-full object-contain" width={800} height={900} src={preview.uri} alt="Private document" onLoad={loaded} onError={failed} />}
+        <button className={secondary} onClick={() => setPreview(undefined)}>Close document</button>
+      </div>}
+      <label className="flex gap-2 text-sm"><input type="checkbox" disabled={!complete} checked={identityChecked} onChange={e => setId(e.target.checked)} />{idCheck}</label>
+      <label className="flex gap-2 text-sm"><input type="checkbox" disabled={!complete} checked={statementChecked} onChange={e => setBank(e.target.checked)} />{bankCheck}</label>
+      <button className={button} disabled={busy || !complete || !identityChecked || !statementChecked || !!reason.trim()} onClick={() => decide("approve")}>Approve &amp; send email</button>
       <details className="text-sm">
         <summary className="cursor-pointer py-2 font-semibold">Request corrections</summary>
         <textarea className={inputCls + " mb-2"} aria-label="Corrections needed" placeholder="Explain what needs to change. Leave out private details." maxLength={300} value={reason} onChange={e => setReason(e.target.value)} />

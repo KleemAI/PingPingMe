@@ -356,9 +356,10 @@ const team: Record<string, Handler> = {
       verification: "unverified", status: "pending", availability: "available", joinedAt: Date.now(),
     };
     if (!r.categories.length || !r.serviceAreas.length) throw new HttpError(400, "Choose at least one category and service area");
+    const temp = p.password;
+    if (typeof temp !== "string" || temp.trim().length < 8 || Buffer.byteLength(temp) > 72 || temp.trim().toLowerCase() === "welcome123")
+      throw new HttpError(400, "Choose a unique temporary password of at least 8 characters and at most 72 bytes.");
     db.resellers.push(r);
-    // portal login (invite) — temporary password shown once to the admin
-    const temp = p.password && String(p.password).length >= 6 ? String(p.password) : "welcome123";
     db.users.push({ id: newId("u"), name: `${r.contactPerson.split(" ")[0]} (${r.name})`, email: r.email.toLowerCase(), role: "reseller", resellerId: r.id, active: true, passwordHash: hashPassword(temp) });
     log(db, user, "reseller", r.id, `Reseller invited (pending approval)`, true);
     return r.id;
@@ -482,8 +483,8 @@ const team: Record<string, Handler> = {
     requireAdmin(user);
     const email = str(p.email, "Email", 200).toLowerCase();
     if (db.users.some((u) => u.email === email)) throw new HttpError(409, "Email already in use");
-    const pw = String(p.password ?? "");
-    if (pw.length < 6) throw new HttpError(400, "Password must be at least 6 characters");
+    const pw = p.password;
+    if (typeof pw !== "string" || pw.trim().length < 8 || Buffer.byteLength(pw) > 72) throw new HttpError(400, "Use at least 8 characters and at most 72 bytes.");
     const u: User = { id: newId("u"), name: str(p.name, "Name", 200), email, role: oneOf(p.role, ["admin", "agent"] as const, "role"), active: true, passwordHash: hashPassword(pw) };
     db.users.push(u);
     log(db, user, "user", u.id, `Team member ${u.name} added as ${u.role}`, true);

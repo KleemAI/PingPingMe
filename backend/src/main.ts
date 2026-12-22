@@ -60,7 +60,7 @@ async function bootstrap() {
   const httpsOptions = cert && key ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined;
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: false, httpsOptions });
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    if (/^\/api\/(?:v1\/)?auth\//.test(req.url)) _res.setHeader("Cache-Control", "no-store");
+    if (/^\/api\/(?:v1\/)?(?:auth|p2p)(?:\/|$)/i.test(req.path)) _res.setHeader("Cache-Control", "no-store");
     for (const [re, to] of LEGACY) if (re.test(req.url)) { req.url = req.url.replace(re, to); break; }
     next();
   });
