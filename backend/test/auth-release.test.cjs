@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 
-test('production signup, recovery, legacy enrollment and session revocation', { skip: !process.env.AUTH_TEST_DATABASE }, async t => {
+test('production signup, direct password recovery, optional enrollment and session revocation', { skip: !process.env.AUTH_TEST_DATABASE }, async t => {
   const url = new URL(process.env.AUTH_TEST_DATABASE);
   assert.equal(url.hostname, '127.0.0.1');
   assert.match(url.pathname, /^\/ppm_auth_qa[a-z0-9_]*$/);
@@ -85,16 +85,34 @@ test('production signup, recovery, legacy enrollment and session revocation', { 
   assert.equal((await post('login',creds)).status,401);
   const third=(await post('login',{email,password:replacement})).data.accessToken;
   assert(third);
+  // Simulate an older customer with no prior recovery enrollment and no signed-in browser.
   await db.query('update users set recovery_email=null where email=$1',[email]);
+  await db.query("update email_codes set created_at=now()-interval '2 minutes' where user_id=(select id from users where email=$1)",[email]);
   assert.deepEqual(await request(),unknown);
-  await wait(150);
-  assert.equal(mails.length,2);
+  for(let i=0;i<40&&mails.length<3;i++)await wait(50);
+  assert.equal(mails.length,3);
+  assert.match(mails.at(-1).subject,/Reset/);
+  const direct=mails.at(-1).code;
+  const stored=async()=> (await db.query('select recovery_email from users where email=$1',[email]))[0].recovery_email;
+  assert.equal(await stored(),null);
+  const fresh=rand();
+  const directReset=code=>post('reset-password',{email,password:fresh,code});
+  assert.equal((await directReset(direct==='000000'?'000001':'000000')).status,400);
+  assert.equal(await stored(),null);
+  assert.equal((await directReset(direct)).status,200);
+  assert.equal(await stored(),email);
+  assert.equal((await directReset(direct)).status,400);
+  assert.equal((await post('me',null,third)).status,401);
+  const fourth=(await post('login',{email,password:fresh})).data.accessToken;
+  assert(fourth);
+  // Older mobile clients can still verify their email separately.
+  await db.query('update users set recovery_email=null where email=$1',[email]);
   assert.equal((await post('recovery-email',{})).status,401);
-  assert.equal((await post('recovery-email',{},third)).data.enabled,false);
+  assert.equal((await post('recovery-email',{},fourth)).data.enabled,false);
   const enrollment=mails.at(-1).code;
   assert.match(mails.at(-1).subject,/Verify/);
   assert.equal((await reset(enrollment)).status,400);
-  assert.equal((await post('recovery-email',{code:enrollment},third)).data.enabled,true);
+  assert.equal((await post('recovery-email',{code:enrollment},fourth)).data.enabled,true);
   const other=rand()+'@example.invalid';
   const start=await post('signup',{...signup,email:other});
   assert.equal(start.status,201);
@@ -117,4 +135,33 @@ test('production signup, recovery, legacy enrollment and session revocation', { 
   await assert.rejects(codes.check(u,todo,'signup'));
   await codes.check(u,todo,'todo');
   await assert.rejects(codes.check(u,todo,'todo'));
+});
+
+test('only eligible customer inboxes receive reset codes and public responses stay identical', async t => {
+  const { AuthService } = require('../dist/auth/auth.service');
+  const { env } = require('../dist/config/env');
+  t.mock.getter(env,'emailVerification',()=>true);
+  const email = 'customer@example.invalid';
+  const customer = { email, role:'customer', active:true, emailVerified:true, recoveryEmail:null };
+  let row;
+  const sent = [];
+  const manager = { findOne: async () => row };
+  const codes = { send: async (u,purpose) => sent.push([u.email,purpose]) };
+  const auth = new AuthService(null,{manager},codes);
+  const request = async account => {
+    row = account;
+    const response = auth.requestReset(email);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(response,{ok:true,retryIn:60000});
+  };
+  for (const account of [null,{...customer,active:false},{...customer,recoveryEmail:'another@example.invalid'},
+    ...['agent','admin','reseller'].map(role=>({...customer,role}))]) {
+    await request(account);
+    await assert.rejects(auth.resetPassword(email,'000000','sample-password'), e=>e.getStatus()===400);
+  }
+  assert.deepEqual(sent,[]);
+  for (const account of [customer,{...customer,emailVerified:false},{...customer,recoveryEmail:email}]) {
+    await request(account);
+    assert.deepEqual(sent.shift(),[email,'reset']);
+  }
 });

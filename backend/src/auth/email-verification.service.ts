@@ -7,19 +7,14 @@ import { env } from "../config/env";
 import { EmailCodeEntity, UserEntity } from "../database/entities";
 import { UnitOfWork } from "../database/unit-of-work.service";
 import { Mailer } from "../mail/mailer.service";
+import { verificationCodeEmail } from "../mail/verification-code";
 
-const TTL = 15 * 60_000;
+const TTL_MINUTES = 15;
 const COOLDOWN = 60_000;
 const MAX_TRIES = 5;
-const messages = {
-  signup: ["Confirm your PingPingMe email", "confirm this email address"],
-  todo: ["Your PingPingMe To-Do code", "change your To-Do password"],
-  enroll: ["Verify your recovery email", "enable password recovery"],
-  reset: ["Reset your PingPingMe password", "reset your sign-in password and sign out all devices"],
-};
-type Purpose = keyof typeof messages;
 // Prefixes keep independent lifetimes without altering the existing database schema.
 const prefix = { signup: "signup", todo: "todo", reset: "reset", enroll: "enroll" };
+type Purpose = keyof typeof prefix;
 const digest = (u: UserEntity, purpose: Purpose, id: string, code: string) =>
   createHmac("sha256", env.jwtSecret).update(JSON.stringify([purpose, id, u.id, u.email, u.passwordHash, code])).digest("hex");
 
@@ -42,13 +37,11 @@ export class EmailVerification {
       if (n >= 6) throw new AppError(429, "Too many codes sent. Try again in an hour.");
       await em.query("DELETE FROM email_codes WHERE user_id=$1 AND created_at<$2", [user.id, new Date(now - 86_400_000)]);
       await em.update(EmailCodeEntity, where, { attempts: MAX_TRIES });
-      await em.insert(EmailCodeEntity, { id, userId: user.id, codeHash: digest(user, purpose, id, code), attempts: 0, expiresAt: now + TTL, createdAt: now });
+      await em.insert(EmailCodeEntity, { id, userId: user.id, codeHash: digest(user, purpose, id, code), attempts: 0, expiresAt: now + TTL_MINUTES * 60_000, createdAt: now });
       return 0;
     });
     if (wait) return { sent: false, retryIn: wait };
-    const [subject, action] = messages[purpose];
-    const text = `Use this code to ${action} in PingPingMe.\n\n${code}\n\nIt expires in 15 minutes. Do not share it with anyone. If you did not request this, ignore this email.`;
-    const html = `<p>Use this code to ${action} in PingPingMe.</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>It expires in 15 minutes. Do not share it with anyone. If you did not request this, ignore this email.</p>`;
+    const { subject, text, html } = verificationCodeEmail(purpose, code, TTL_MINUTES);
     const ok = await this.mail.sendCode(user.email, subject, text, html, id);
     if (!ok && (this.mail.codeConfigured || env.isProd || !env.emailDevCodes)) {
       await this.uow.manager.delete(EmailCodeEntity, { id });

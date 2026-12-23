@@ -60,13 +60,14 @@ function RecoveryEmail() {
   };
   return <View style={{ padding: 14, gap: 8 }}>
     <T weight="600">Password recovery</T>
-    <T muted>{stage === "enabled" ? "Enabled for " + cs.me.email : stage === "confirm"
-      ? "Enter the code sent to " + cs.me.email + ". It expires in 15 minutes."
-      : "Confirm your email so you can reset a forgotten password."}</T>
+    <T muted>{stage === "enabled" ? "Verified email · " + cs.me.email : stage === "confirm"
+      ? "Enter the latest code from “Verify your recovery email” sent to " + cs.me.email + ". It expires in 15 minutes."
+      : "You can request a reset code directly from Forgot password at sign-in. Verifying your email here is optional."}</T>
     {stage === "confirm" && <Input label="Email code" value={code} maxLength={6} keyboardType="number-pad"
       autoComplete="one-time-code" onChangeText={v => setCode(v.replace(/\D/g, "").slice(0, 6))} />}
-    {stage !== "enabled" && <Button variant="outline" title={stage === "confirm" ? "Confirm code" : "Check or enable recovery"}
+    {stage !== "enabled" && <Button variant="outline" title={stage === "confirm" ? "Confirm code" : "Verify email"}
       disabled={busy || (stage === "confirm" && code.length !== 6)} onPress={() => submit(stage === "confirm")} />}
+    {stage === "idle" && <Button variant="ghost" title="I already have a code" disabled={busy} onPress={() => setStage("confirm")} />}
     {stage === "confirm" && <Button variant="ghost" title="Request another code" disabled={busy} onPress={() => submit(false)} />}
   </View>;
 }

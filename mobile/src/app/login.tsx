@@ -53,8 +53,10 @@ export default function Login() {
   const go = (s: Step) => { setStep(s); setErr(""); setPassword(""); setCode(""); setShow(false); setNote(""); };
 
   const next = async () => {
-    setErr(""); setNote("");
+    if (busy) return;
+    setBusy(true); setErr(""); setNote("");
     try { go((await checkEmail(srv, email)) ? "password" : "signup"); } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
   };
   const signIn = async (em = email, pw = password) => {
     setErr("");
@@ -87,10 +89,13 @@ export default function Login() {
   const wait = sent ? Math.max(0, Math.ceil((sent.at + sent.retryIn - now) / 1000)) : 0;
   const forgot = async () => {
     if (busy) return;
+    const address = email.trim().toLowerCase();
+    if (!address) return setErr("Enter your sign-in email to get a reset code.");
     setBusy(true); setErr("");
     try {
-      await requestReset(srv, email);
-      go("reset"); setNow(Date.now()); setSent({ email, at: Date.now(), retryIn: 60_000 });
+      await requestReset(srv, address);
+      setEmail(address);
+      go("reset"); setNow(Date.now()); setSent({ email: address, at: Date.now(), retryIn: 60_000 });
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const finishReset = async () => {
@@ -129,7 +134,7 @@ export default function Login() {
               )}
               <Input label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" placeholder="you@example.in" onSubmitEditing={next} returnKeyType="next" />
               {!!err && <Text style={{ color: c.danger, fontSize: 13.5 }}>{err}</Text>}
-              <Button title="Continue" onPress={next} disabled={!email.trim()} />
+              <Button title="Continue" onPress={next} disabled={!email.trim() || busy} />
               <T muted size={12.5}>New here? Enter your email and we&apos;ll help you create an account.</T>
               {process.env.EXPO_PUBLIC_APP_ENV !== "production" && <View style={{ borderTopWidth: 1, borderColor: c.border, paddingTop: 12, gap: 8 }}>
                 <T muted size={12}>Demo accounts (password demo123)</T>
@@ -145,7 +150,7 @@ export default function Login() {
           ) : step === "reset" ? (
             <>
               <T weight="700" size={18}>Reset your password</T>
-              <T muted>If recovery is enabled for {email.trim()}, check your inbox for a 6-digit code. It expires in 15 minutes.</T>
+              <T muted>If {email} belongs to an active customer account, look for “Reset your PingPingMe password”. Enter the 6-digit code within 15 minutes.</T>
               <Input label="Reset code" placeholder="6-digit code" value={code} maxLength={6} keyboardType="number-pad"
                 autoComplete="one-time-code" onChangeText={v => { setCode(v.replace(/\D/g, "").slice(0, 6)); setErr(""); }} />
               <Input label="New password" placeholder="At least 8 characters" value={password} secureTextEntry autoComplete="new-password"
@@ -154,7 +159,7 @@ export default function Login() {
               <Button title="Reset password" onPress={finishReset} disabled={busy || password.length < PASSWORD_MIN || code.length !== 6} />
               <Button variant="ghost" title={wait ? `Resend in ${wait}s` : "Resend code"} disabled={busy || wait > 0} onPress={forgot} />
               <Button variant="ghost" title="Back to sign in" disabled={busy} onPress={() => go("password")} />
-              <T muted size={12}>Older accounts can enable recovery under Account &amp; privacy while signed in. If you are locked out, contact support.</T>
+              <T muted size={13}>No email? Check the address above and your spam folder, then request a new code.</T>
             </>
           ) : step === "code" ? (
             <>

@@ -10,9 +10,11 @@
 
 ## Customer experience
 
-New self-registrations require a six-digit email code. A valid customer invitation already confirms the address. Existing accounts keep their passwords and sessions. Customers who joined before verification was required should sign in and select **Account & privacy → Check or enable recovery** in the updated app. Entering the code enables recovery for that email. Admin, team and reseller accounts are excluded from public customer recovery.
+New self-registrations require a six-digit email code. A valid customer invitation already confirms the address. Existing accounts keep their passwords and sessions until a successful reset. Admin, team and reseller accounts are excluded from public customer recovery.
 
-**Forgot password?** sends a code to eligible customers. Codes expire in 15 minutes and allow five attempts. Resends have a one-minute cooldown per purpose and an overall cap of six emails per account per hour. A successful password reset signs out all devices. The customer then signs in with their new password.
+On web or mobile, enter the registered email, select **Continue**, then select **Forgot password?** on the password screen. Active customers can receive a reset code without signing in or setting up recovery first. For older accounts with no recovery email, access to the registered inbox is sufficient to reset the password. The server records the verified address only after the reset succeeds. A different recovery address on file still blocks the public reset.
+
+Codes expire in 15 minutes and allow five attempts. Resends have a one-minute cooldown per purpose and an overall cap of six emails per account per hour. A successful password reset signs out all devices. The customer then signs in with their new password.
 
 ## Regression and rollback
 

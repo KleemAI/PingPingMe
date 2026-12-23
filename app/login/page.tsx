@@ -24,7 +24,7 @@ const PASSWORD_MIN = 8;
 const HOME: Record<string, string> = { reseller: "/portal/people", customer: "/c/people" };
 
 type Step = "email" | "password" | "signup" | "code" | "reset" | "username";
-type Body = { error?: string; role?: string; user?: { name: string; username?: string; usernameClaimed?: boolean }; exists?: boolean; needsVerification?: boolean; code?: string; email?: string; retryIn?: number; devCode?: string };
+type Body = { ok?: boolean; error?: string; role?: string; user?: { name: string; username?: string; usernameClaimed?: boolean }; exists?: boolean; needsVerification?: boolean; code?: string; email?: string; retryIn?: number; devCode?: string };
 
 export default function Login() {
   const [step, setStep] = useState<Step>("email");
@@ -143,10 +143,17 @@ export default function Login() {
   };
 
   const forgot = async () => {
+    if (busy) return;
+    const address = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(address)) {
+      nextField.current?.focus();
+      return setErr("Enter your sign-in email to get a reset code.");
+    }
     setBusy(true); setErr(""); setNote("");
-    const [ok, , data] = await call("/api/auth/forgot-password", { email });
+    const [ok, , data] = await call("/api/auth/forgot-password", { email: address });
     setBusy(false);
-    if (!ok) return setErr(data.error ?? "Could not request a code.");
+    if (!ok || !data.ok) return setErr(data.error ?? "Could not request a code.");
+    setEmail(address);
     setPassword(""); setShow(false); setCode(""); setNow(Date.now());
     setSent({ at: Date.now(), retryIn: data.retryIn ?? 60_000 }); setStep("reset");
   };
@@ -164,7 +171,7 @@ export default function Login() {
   const back = () => { setStep("email"); setShow(false); setNote(""); setCode(""); setErr(""); setPassword(""); setSent(null); };
   const pwField = (autoComplete: string, placeholder: string) => (
     <div className="relative">
-      <input ref={nextField} className={`${inputCls} h-11 pr-11`} type={show ? "text" : "password"} placeholder={placeholder} aria-label="Password"
+      <input ref={step === "reset" ? undefined : nextField} className={`${inputCls} h-11 pr-11`} type={show ? "text" : "password"} placeholder={placeholder} aria-label={step === "reset" ? "New password" : "Password"}
         value={password} onChange={(e) => { setPassword(e.target.value); setErr(""); }} autoComplete={autoComplete} />
       <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"}
         className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-[10px] text-[var(--muted)] hover:bg-[var(--hover)]">
@@ -186,7 +193,7 @@ export default function Login() {
           <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)] text-white shadow-[var(--pill-glow)]"><MessagesSquare size={24} /></span>
           <div>
             <h1 className="mb-0.5 text-xl font-semibold tracking-tight">pingpingme</h1>
-            <p className="text-sm text-[var(--muted)]">{step === "signup" ? "Create your account" : step === "username" ? "One last step" : step === "code" ? "Confirm your email" : "Sign in or create an account"}</p>
+            <p className="text-sm text-[var(--muted)]">{step === "signup" ? "Create your account" : step === "username" ? "One last step" : step === "code" ? "Confirm your email" : step === "reset" ? "Reset your password" : "Sign in or create an account"}</p>
           </div>
         </div>
 
@@ -231,8 +238,8 @@ export default function Login() {
 
         {step === "reset" && (
           <form onSubmit={finishReset} className="space-y-3">
-            <p className="text-sm">If recovery is enabled, check your email for a 6-digit code. It expires in 15 minutes.</p>
-            <input aria-label="Reset code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code" value={code}
+            <p className="text-sm">If this email belongs to an active customer account, look for <strong>Reset your PingPingMe password</strong>. Enter the 6-digit code within 15 minutes.</p>
+            <input ref={nextField} aria-label="Reset code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code" value={code}
               className={inputCls} maxLength={6} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
             {pwField("new-password", "New password (at least 8 characters)")}
             {err && <p role="alert" className="text-sm text-[var(--danger)]">{err}</p>}
@@ -240,7 +247,7 @@ export default function Login() {
             <button type="button" onClick={forgot} disabled={busy || wait > 0} className="text-sm font-medium text-[var(--accent-strong)]">
               {wait ? `Resend in ${wait}s` : "Resend code"}
             </button>
-            <p className="text-xs">Existing customers can enable recovery in the app under Account &amp; privacy. Contact support if you are locked out.</p>
+            <p className="text-[13px] text-[var(--muted)]">No email? Check the address above and your spam folder, then request a new code.</p>
           </form>
         )}
 

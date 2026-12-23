@@ -180,8 +180,9 @@ export class AuthService {
 
 
   private canRecover(row: UserEntity | null): row is UserEntity {
-    // Privileged accounts are managed separately. Legacy signups may never have proved ownership.
-    return !!row?.active && row.role === "customer" && (!row.emailVerified || row.recoveryEmail === row.email);
+    // The reset OTP verifies the sign-in address for customers without a prior binding.
+    // Never override a different recovery address through a public request.
+    return !!row?.active && row.role === "customer" && (row.recoveryEmail === null || row.recoveryEmail === row.email);
   }
 
   async enrollRecovery(user: User, code?: string) {
@@ -222,7 +223,7 @@ export class AuthService {
     const revoked = await this.uow.write(SYSTEM_USER, async ({ em }) => {
       const changed = await em.update(UserEntity, {
         id: row.id, email: row.email, active: true, role: "customer", passwordHash: row.passwordHash,
-        emailVerified: row.emailVerified,
+        emailVerified: row.emailVerified, recoveryEmail: row.recoveryEmail ?? IsNull(),
       }, { passwordHash, emailVerified: true, recoveryEmail: row.email });
       if (changed.affected !== 1) throw conflict("Account changed. Request a fresh code.");
       if (!row.emailVerified) await this.welcome(em, row);
