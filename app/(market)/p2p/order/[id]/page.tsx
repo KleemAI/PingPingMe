@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, Clock3, Copy, RotateCw, X, Download, ExternalLink, Gift, Mail, Paperclip, Zap, ThumbsDown, ThumbsUp, AlertTriangle, CheckCircle2, XCircle, Scale, Timer } from "lucide-react";
-import { inr, mmss, STATUS, useP2P, type Result } from "@/lib/p2p/store";
+import { inr, paymentCountdown, STATUS, useP2P, type Result } from "@/lib/p2p/store";
+import { extensionHours, extensionLabel, extensionPrompt, paymentDeadline, type ExtensionHours } from "@/mobile/src/shared/p2pPaymentTime";
 import type { P2POrder } from "@/lib/p2p/types";
 import { AttachmentChip, Button, Card, Pill, inputCls } from "@/components/ui";
 import { Composer } from "@/components/Thread";
@@ -77,6 +78,7 @@ export default function OrderPage() {
   const [proof, setProof] = useState<File | null>(null);
   const [checked, setChecked] = useState(false);
   const [appealOpen, setAppealOpen] = useState(false);
+  const [extending, setExtending] = useState(false);
   const [reason, setReason] = useState("");
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
@@ -103,6 +105,16 @@ export default function OrderPage() {
   const payTo = o.paymentMethod === "UPI" ? seller.payTo?.upi : seller.payTo?.bank;
   const pending = stillPending(outbox, o.messages, (m) => ({ id: m.id, mine: m.from === role, text: m.text, files: m.attachments?.map((x) => x.id) ?? [] }));
   const run = async (p: Promise<Result>) => { const r = await p; setErr(r.ok ? "" : r.error); return r.ok; };
+
+  const extendPayment = async (hours: ExtensionHours) => {
+    if (!await ask(extensionPrompt(o.expiresAt, hours))) return;
+    setExtending(true);
+    try {
+      await run(p2p.extendPayment(o.id, hours));
+    } finally {
+      setExtending(false);
+    }
+  };
 
   const headline = {
     pending_payment: role === "buyer" ? `Pay ${inr(o.amount)} to the seller` : `Waiting for ${other.name} to pay`,
@@ -133,7 +145,10 @@ export default function OrderPage() {
             {o.status === "pending_payment" && (
               <div className={`flex flex-col items-center rounded-[14px] border px-5 py-2.5 ${left < 5 * 60_000 ? "border-rose-400/40 bg-rose-500/10 text-rose-700 dark:text-rose-300" : "border-amber-400/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"}`}>
                 <span className="flex items-center gap-1 text-xs font-semibold"><Timer size={13} /> TIME LEFT TO PAY</span>
-                <span className="text-[28px] font-bold tabular-nums">{mmss(left)}</span>
+                <span className="text-[28px] font-bold tabular-nums">{paymentCountdown(left)}</span>
+                {!!o.paymentExtensionHours && (
+                  <span className="text-center text-xs">Extended by {extensionLabel(o.paymentExtensionHours)} · Due {paymentDeadline(o.expiresAt)}</span>
+                )}
               </div>
             )}
           </Card>
@@ -216,6 +231,20 @@ export default function OrderPage() {
             <Card className="space-y-2 p-5">
               <h2 className="text-[16px] font-semibold">Buyer has not paid yet</h2>
               <p className="text-[14px] text-[var(--muted)]">{o.qty} unit{o.qty === 1 ? " is" : "s are"} held for this order. Don&apos;t release anything until the buyer marks the order as paid and you see the money in your account. If time runs out, the order is cancelled and the reserved stock becomes available again.</p>
+              {left > 0 && o.paymentExtensionHours === 0 && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+                  <div>
+                    <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Clock3 size={16} /> Extend payment time</h3>
+                    <p className="mt-1 text-[13px] text-[var(--muted)]">You can extend this order once.</p>
+                  </div>
+                  <div className="flex gap-2">
+                    {extensionHours.map((hours) => (
+                      <Button key={hours} variant="outline" disabled={extending} onClick={() => extendPayment(hours)}>+{extensionLabel(hours)}</Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
             </Card>
           )}
 

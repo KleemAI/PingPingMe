@@ -7,7 +7,8 @@ import { saveOrderFile } from "@/lib/orderDownload";
 import { useStore } from "@/lib/store";
 import { screenSurface, useTheme } from "@/lib/theme";
 import { time } from "@/lib/format";
-import { inr, mmss, STATUS, useP2P } from "@/lib/p2p";
+import { inr, paymentCountdown, STATUS, useP2P } from "@/lib/p2p";
+import { extensionHours, extensionLabel, extensionPrompt, paymentDeadline, type ExtensionHours } from "@/shared/p2pPaymentTime";
 import { discardItem, retryItem, sendNow, stillPending, useOutbox } from "@/lib/outbox";
 import { Button, Card, Empty, Input, KV, Pill, Sheet, T } from "@/components/ui";
 import { MerchantLine } from "@/components/P2P";
@@ -29,6 +30,7 @@ export default function OrderScreen() {
   const { order, merchant, myRole, now, run, say } = useP2P();
   const [proof, setProof] = useState<{ uri: string; name: string; mimeType?: string; file?: Blob } | null>(null);
   const [appealOpen, setAppealOpen] = useState(false);
+  const [extending, setExtending] = useState(false);
   const [reason, setReason] = useState("");
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const o = order(id);
@@ -47,6 +49,16 @@ export default function OrderScreen() {
   const seller = merchant(o.sellerId);
   const left = o.expiresAt - now;
   const payTo = o.paymentMethod === "UPI" ? seller?.payTo?.upi : seller?.payTo?.bank;
+  const extendPayment = async (hours: ExtensionHours) => {
+    if (!await confirm(extensionPrompt(o.expiresAt, hours))) return;
+    setExtending(true);
+    try {
+      await run("p2p.extendPayment", { id: o.id, hours }, "Payment time extended");
+    } finally {
+      setExtending(false);
+    }
+  };
+
   const headline = {
     pending_payment: role === "buyer" ? `Pay ${inr(o.amount)} to the seller` : `Waiting for ${other?.name ?? "the buyer"} to pay`,
     paid: role === "buyer" ? "Payment sent — waiting for the seller" : `${other?.name ?? "The buyer"} says they paid ${inr(o.amount)}`,
@@ -89,9 +101,12 @@ export default function OrderScreen() {
             {o.status === "pending_payment" && (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", backgroundColor: left < 5 * 60_000 ? "rgba(217,58,74,0.12)" : c.note, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 }}>
                 <Ionicons name="timer-outline" size={18} color={left < 5 * 60_000 ? c.danger : c.noteText} />
-                <T weight="700" size={20} color={left < 5 * 60_000 ? c.danger : c.noteText}>{mmss(left)}</T>
+                <T weight="700" size={20} color={left < 5 * 60_000 ? c.danger : c.noteText}>{paymentCountdown(left)}</T>
                 <T size={12} color={left < 5 * 60_000 ? c.danger : c.noteText}>left to pay</T>
               </View>
+            )}
+            {o.status === "pending_payment" && !!o.paymentExtensionHours && (
+              <T muted size={13}>Extended by {extensionLabel(o.paymentExtensionHours)} · Due {paymentDeadline(o.expiresAt)}</T>
             )}
             {o.status === "cancelled" && <T muted size={13.5}>{o.cancelReason}. The stock went back to the seller.</T>}
             {o.status === "appeal" && <T muted size={13.5}>Reason: {o.appealReason}</T>}
@@ -175,7 +190,22 @@ export default function OrderScreen() {
         )}
 
         {role === "seller" && o.status === "pending_payment" && (
-          <Card><T muted size={13.5} style={{ padding: 14 }}>{o.qty} {o.qty === 1 ? "unit is" : "units are"} held for this order. Don&apos;t release anything until the buyer marks it paid and you see the money in your account. If time runs out, the order is cancelled and the reserved stock becomes available again.</T></Card>
+          <Card>
+            <View style={{ padding: 16, gap: 12 }}>
+              <T muted size={13.5}>{o.qty} {o.qty === 1 ? "unit is" : "units are"} held for this order. Don&apos;t release anything until the buyer marks it paid and you see the money in your account. If time runs out, the order is cancelled and the reserved stock becomes available again.</T>
+              {left > 0 && o.paymentExtensionHours === 0 && (
+                <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border, paddingTop: 12, gap: 6 }}>
+                  <T weight="600">Extend payment time</T>
+                  <T muted size={13}>You can extend this order once.</T>
+                  <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
+                    {extensionHours.map((hours) => (
+                      <Button key={hours} style={{ flex: 1 }} variant="outline" title={`+${extensionLabel(hours)}`} disabled={extending} onPress={() => extendPayment(hours)} />
+                    ))}
+                  </View>
+                </View>
+              )}
+            </View>
+          </Card>
         )}
 
         {role === "seller" && (o.status === "paid" || o.status === "appeal") && (

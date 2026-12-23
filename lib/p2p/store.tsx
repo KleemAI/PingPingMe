@@ -7,16 +7,14 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { P2PSkeleton } from "@/components/Skeleton";
+import type { ExtensionHours } from "@/mobile/src/shared/p2pPaymentTime";
 import { useStore } from "@/lib/client/store";
 import { quietly, track } from "@/lib/client/busy";
 import type { Merchant, P2PAd, P2POrder, P2PState, PayTo, PaymentMethod } from "./types";
 
 export { inr } from "@/mobile/src/shared/p2pMoney";
 export const pct = (n: number) => `${n.toFixed(2)}%`;
-export const mmss = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-};
+export { paymentCountdown } from "@/mobile/src/shared/p2pPaymentTime";
 
 export type Result = { ok: true; id?: string } | { ok: false; error: string };
 
@@ -49,6 +47,7 @@ type Ctx = {
   isTeam: boolean;
   isAdmin: boolean;
   placeOrder: (adId: string, qty: number, method: PaymentMethod, email?: string, planId?: string) => Promise<Result>;
+  extendPayment: (orderId: string, hours: ExtensionHours) => Promise<Result>;
   markPaid: (orderId: string, proof?: File) => Promise<Result>;
   release: (orderId: string) => Promise<Result>;
   cancel: (orderId: string, reason?: string) => Promise<Result>;
@@ -163,6 +162,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
         }
         return run("p2p.paid", { id, proof });
       },
+      extendPayment: (id, hours) => run("p2p.extendPayment", { id, hours }),
       release: (id) => run("p2p.release", { id }),
       cancel: (id, reason) => run("p2p.cancel", { id, reason }),
       appeal: (id, reason) => run("p2p.appeal", { id, reason }),

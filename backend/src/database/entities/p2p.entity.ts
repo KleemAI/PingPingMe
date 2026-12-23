@@ -53,6 +53,7 @@ export class P2POrderEntity {
   @Index() @Column({ type: "varchar", length: 20 }) status: string;
   @Column({ name: "created_at", ...TS }) createdAt: number;
   @Index() @Column({ name: "expires_at", ...TS }) expiresAt: number;
+  @Column({ name: "payment_extension_hours", type: "smallint", default: 0 }) paymentExtensionHours: 0 | 2 | 48;
   @Column({ name: "paid_at", ...TS_NULL }) paidAt: number | null;
   @Column({ type: "jsonb", nullable: true }) proof: Attachment | null;
   @Column({ name: "released_at", ...TS_NULL }) releasedAt: number | null;

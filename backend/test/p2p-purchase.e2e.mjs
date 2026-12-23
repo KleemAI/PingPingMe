@@ -75,6 +75,34 @@ test("verified seller → purchase with proof → release → private, repeatabl
   assert.equal((await request(buyer,filePath)).status,404);
   const payload = {adId,qty:1,paymentMethod:"UPI",email};
   const order = async id => (await state(buyer)).orders.find(o=>o.id===id);
+  await t.test("only the seller can add 2 hours or 2 days once per unpaid order", async () => {
+    for (const hours of [2, 48]) {
+      const id = await act(buyer, "p2p.order", payload);
+      const before = await order(id);
+      assert.equal(before.paymentExtensionHours, 0);
+      assert.equal(await status(buyer, "p2p.extendPayment", { id, hours }), 403);
+      assert.equal(await status(other, "p2p.extendPayment", { id, hours }), 404);
+      for (const invalid of [0, 24, "2", -2, 72]) {
+        assert.equal(await status(seller, "p2p.extendPayment", { id, hours: invalid }), 400);
+      }
+      const results = await Promise.all([1, 2].map(() => status(seller, "p2p.extendPayment", { id, hours })));
+      assert.deepEqual(results.sort(), [200, 409]);
+      assert.equal(await status(seller, "p2p.extendPayment", { id, hours: hours === 2 ? 48 : 2 }), 409);
+      const after = await order(id);
+      assert.equal(after.paymentExtensionHours, hours);
+      assert.equal(after.expiresAt, before.expiresAt + hours * 3600000);
+      assert.equal(after.amount, before.amount);
+      assert.equal(after.status, "pending_payment");
+      assert.equal(after.messages.length, before.messages.length + 1);
+      assert.equal(after.messages.at(-1).from, "system");
+      assert.match(after.messages.at(-1).text, hours === 2 ? /2 hours/ : /2 days/);
+      assert.equal((await state(seller)).orders.find(o => o.id === id).expiresAt, after.expiresAt);
+      assert.equal((await listing()).availableQty, 0);
+      await act(buyer, "p2p.cancel", { id });
+      assert.equal((await listing()).availableQty, 1);
+      assert.equal(await status(seller, "p2p.extendPayment", { id, hours }), 409);
+    }
+  });
   await t.test("activation email, stock hold and cancellation", async () => {
     assert.equal((await request(buyer,"/actions",{type:"p2p.order",payload:{...payload,email:""}})).status,400);
     const cancelId = await act(buyer,"p2p.order",payload);
@@ -88,6 +116,7 @@ test("verified seller → purchase with proof → release → private, repeatabl
     const admin = await login("nisha@company.in");
     const disputed = await act(buyer, "p2p.order", payload);
     await act(buyer, "p2p.paid", { id: disputed });
+    assert.equal(await status(seller, "p2p.extendPayment", { id: disputed, hours: 2 }), 409);
     await act(seller, "p2p.appeal", { id: disputed, reason: "No test payment received" });
     assert.equal((await order(disputed)).delivery, undefined);
     assert.equal((await request(buyer, filePath)).status, 404);

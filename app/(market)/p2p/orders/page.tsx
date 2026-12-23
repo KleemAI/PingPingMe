@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ListOrdered } from "lucide-react";
-import { inr, mmss, STATUS, useP2P } from "@/lib/p2p/store";
+import { inr, paymentCountdown, STATUS, useP2P } from "@/lib/p2p/store";
 import { Empty, Pill, Tabs } from "@/components/ui";
 
 type F = "active" | "completed" | "cancelled" | "all";
@@ -41,9 +41,9 @@ export default function P2POrders() {
                 <div className="text-[12.5px] text-[var(--muted)]">{o.ref} · with {other.name}</div>
               </div>
               <div className="w-28 text-[15px] font-bold">{inr(o.amount)}</div>
-              <div className="flex w-56 items-center gap-2">
+              <div className="flex w-56 flex-wrap items-center gap-2">
                 <Pill tone={STATUS[o.status].tone}>{STATUS[o.status].label}</Pill>
-                {o.status === "pending_payment" && <span className="text-[12px] tabular-nums text-[var(--muted)]">{mmss(o.expiresAt - now)}</span>}
+                {o.status === "pending_payment" && <span className="text-[12px] whitespace-nowrap tabular-nums text-[var(--muted)]">{paymentCountdown(o.expiresAt - now)}</span>}
               </div>
               {todo && <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-xs font-semibold text-white">{role === "buyer" ? "Pay now" : "Check & release"}</span>}
             </Link>

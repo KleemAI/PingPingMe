@@ -537,6 +537,7 @@ export type P2POrder = {
   status: P2POrderStatus;
   createdAt: number;
   expiresAt: number;
+  paymentExtensionHours: 0 | 2 | 48;
   paidAt?: number;
   proof?: Attachment;
   proofName?: string;

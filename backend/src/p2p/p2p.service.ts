@@ -153,6 +153,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const toOrder = (o: P2POrderEntity): P2POrder => clean({
       id: o.id, ref: o.ref, adId: o.adId, buyerId: o.buyerId, sellerId: o.sellerId, product: o.product, qty: o.qty, price: o.price, amount: o.amount,
       paymentMethod: o.paymentMethod as P2PPaymentMethod, status: o.status as P2POrder["status"], createdAt: o.createdAt, expiresAt: o.expiresAt,
+      paymentExtensionHours: o.paymentExtensionHours,
       paidAt: o.paidAt ?? undefined, proof: o.proof ?? undefined, proofName: o.proof?.name, releasedAt: o.releasedAt ?? undefined,
       cancelledAt: o.cancelledAt ?? undefined, cancelReason: o.cancelReason ?? undefined, appealReason: o.appealReason ?? undefined,
       appealResolution: o.appealResolution ?? undefined, rating: (o.rating as P2POrder["rating"]) ?? undefined,
@@ -368,6 +369,28 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       channelId: "orders", sound: "new_order.wav",
     });
     return o.id;
+  }
+
+  /** p2p.extendPayment { id, hours: 2 | 48 } — once per order, added to the existing deadline. */
+  async extendPayment(tx: Tx, p: Payload) {
+    const o = await this.order(tx, p.id);
+    if (this.role(o, tx.user) !== "seller") throw forbidden("Only the seller can extend the payment time");
+    const hours = p.hours;
+    if (hours !== 2 && hours !== 48) throw badRequest("Choose 2 hours or 2 days");
+    if (o.status !== "pending_payment") throw conflict("This order is no longer waiting for payment");
+    if (o.paymentExtensionHours !== 0) throw conflict("The payment time has already been extended");
+
+    // Check the deadline at the write itself, even if the expiry job hasn't run yet.
+    const result = await tx.em.createQueryBuilder().update(P2POrderEntity)
+      .set({ expiresAt: o.expiresAt + hours * 60 * MIN, paymentExtensionHours: hours })
+      .where({ id: o.id, status: "pending_payment", paymentExtensionHours: 0, expiresAt: o.expiresAt })
+      .andWhere("expires_at > clock_timestamp()")
+      .execute();
+    if (!result.affected) throw conflict("The payment time has ended or changed. Refresh the order.");
+
+    const duration = hours === 2 ? "2 hours" : "2 days";
+    await this.sys(tx, o.id, `The seller extended the payment time by ${duration}.`);
+    this.tell(tx, [o.buyerId], o, "Payment time extended", `You have an extra ${duration} to pay for ${o.product}.`);
   }
 
   /** p2p.paid { id, proof?: fileId } — buyer says the money has been sent. */

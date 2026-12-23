@@ -14,10 +14,7 @@ import { track } from "./busy";
 
 export { inr } from "../shared/p2pMoney";
 export const pct = (n: number) => `${n.toFixed(1)}%`;
-export const mmss = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-};
+export { paymentCountdown } from "../shared/p2pPaymentTime";
 export const completionText = (m: Merchant) => (m.trades + m.cancelled ? pct((m.trades / (m.trades + m.cancelled)) * 100) : "—");
 export const positiveText = (m: Merchant) => (m.ratingsTotal ? pct((m.ratingsPos / m.ratingsTotal) * 100) : "—");
 /** "45 sec", "8 min", "3.2 hours", "3.2 days" — how fast a seller delivers after being paid (or "New seller"). */

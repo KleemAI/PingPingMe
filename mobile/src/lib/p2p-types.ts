@@ -86,6 +86,7 @@ export type P2POrder = {
   status: P2POrderStatus;
   createdAt: number;
   expiresAt: number; // buyer must pay before this
+  paymentExtensionHours: 0 | 2 | 48;
   paidAt?: number;
   proof?: P2PAttachment;
   proofName?: string;

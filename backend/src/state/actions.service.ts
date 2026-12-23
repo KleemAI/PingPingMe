@@ -122,6 +122,7 @@ export class ActionsService {
     // P2P market — the same commands for everyone who trades (team, resellers, customers)
     const market: Record<string, Handler> = {
       "p2p.order": (t, p) => p2p.placeOrder(t, p),
+      "p2p.extendPayment": (t, p) => p2p.extendPayment(t, p),
       "p2p.paid": (t, p) => p2p.markPaid(t, p),
       "p2p.release": (t, p) => p2p.release(t, p),
       "p2p.cancel": (t, p) => p2p.cancel(t, p),

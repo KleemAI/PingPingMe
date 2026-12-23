@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 import { router } from "expo-router";
 import { useTheme } from "@/lib/theme";
-import { inr, mmss, STATUS, useP2P } from "@/lib/p2p";
+import { inr, paymentCountdown, STATUS, useP2P } from "@/lib/p2p";
 import { Avatar, Chips, Empty, Pill, T } from "@/components/ui";
 import { plain } from "@/lib/chatFormat";
 
@@ -46,9 +46,9 @@ export default function P2POrders() {
                   <T weight="700">{inr(o.amount)}</T>
                 </View>
                 <T muted size={12.5} numberOfLines={1}>{o.ref} · with {other?.name}{last && last.from !== "system" ? ` · ${plain(last.text)}` : ""}</T>
-                <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                   <Pill tone={STATUS[o.status].tone} label={STATUS[o.status].label} />
-                  {o.status === "pending_payment" && <T muted size={12}>{mmss(o.expiresAt - now)}</T>}
+                  {o.status === "pending_payment" && <T muted size={12}>{paymentCountdown(o.expiresAt - now)}</T>}
                   {todo && <Pill tone="red" label={role === "buyer" ? "Pay now" : "Check & release"} />}
                 </View>
               </View>
