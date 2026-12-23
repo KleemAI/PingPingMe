@@ -7,7 +7,7 @@ import { io, type Socket } from "socket.io-client";
 import { onTypingEvent, setTypingSocket } from "./typing";
 import { storage } from "./storage";
 import { formFile, photoPreview, shrinkPhoto } from "./media";
-import { emitOrderAlert, type OrderAlert } from "./orderAlerts";
+import { orderAlerts } from "./orderAlerts";
 import { emitCallEvent } from "./calls/events";
 import { flushLogout, queueLogout } from "./pushToken";
 import { quietly, track } from "./busy";
@@ -234,6 +234,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         mark("socketReady");
         live = true;
         setTypingSocket(socket);
+        orderAlerts.connect(id => socket?.emit("p2p_order_viewed", id));
         if (active) void peopleFeed.load(version);
         void syncState(version);
         emitCallEvent({ type: "ready" });
@@ -243,13 +244,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         void peopleFeed.load(version);
         void syncState(version);
       });
-      socket.on("p2p_order", (o: OrderAlert) => emitOrderAlert(o));
+      socket.on("p2p_order", orderAlerts.receive);
+      socket.on("p2p_order_viewed", orderAlerts.dismiss);
+      socket.on("notice", orderAlerts.notice);
       // calls: ringing, answered / declined elsewhere, ended (the call manager in components/calls handles them)
       socket.on("call:incoming", (d: { call: CallView }) => emitCallEvent({ type: "incoming", call: d?.call }));
       socket.on("call:update", (d: { call: CallView }) => emitCallEvent({ type: "update", call: d?.call }));
       socket.on("call:ended", (d: { call: CallView }) => emitCallEvent({ type: "ended", call: d?.call }));
       socket.on("typing", onTypingEvent); // "typing…" in one of my chats (lib/typing.ts)
-      socket.on("disconnect", () => { live = false; setTypingSocket(null); });
+      socket.on("disconnect", () => { live = false; setTypingSocket(null); orderAlerts.connect(); });
       socket.on("auth_error", (e: { message?: string }) => { toast(e?.message ?? "Session expired — please sign in again", "error"); clearSession(); });
     }
     const sub = AppState.addEventListener("change", (s) => {
@@ -266,7 +269,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         refresh();
       }
     }, 4000);
-    return () => { sub.remove(); clearInterval(id); setTypingSocket(null); socket?.close(); };
+    return () => { sub.remove(); clearInterval(id); setTypingSocket(null); orderAlerts.connect(); socket?.close(); };
   }, [token, peopleFeed, refresh, toast, clearSession]);
 
   /** POST to a public auth route on the given server; turns network / server problems into readable errors. */

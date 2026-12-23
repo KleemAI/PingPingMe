@@ -2,25 +2,23 @@
 import { useCalls } from "./calls/CallProvider";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { ShoppingBag } from "lucide-react";
-import { Button } from "@/components/ui";
-import { emitOrder, subscribeOrders, type NewOrder } from "@/lib/client/orderAlerts";
-import { subscribeNotices } from "@/lib/client/notices";
+import { usePathname, useRouter } from "next/navigation";
+import { ShoppingBag, X } from "lucide-react";
+import { orderAlerts } from "@/lib/client/orderAlerts";
+import { openOrderId, orderNotice, startOrderAlertTimeout, type OrderAlert } from "@/mobile/src/shared/orderAlerts";
 import { HAS_SOCKET, useStore } from "@/lib/client/store";
 import type { P2PState } from "@/lib/p2p/types";
-import { time } from "@/lib/format";
 
-const RING_MS = 60_000; // stop ringing on its own after a minute
-const inr = (n: number) => "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
-
-/**
- * Full-screen "New order" alert for P2P ad owners (like a food-delivery app).
- * Rings in a loop until "View order" / "Later", or for 60 s. Rendered once inside StoreProvider.
- */
 export function NewOrderAlert() {
   const router = useRouter();
-  const [queue, setQueue] = useState<NewOrder[]>([]);
+  const [queue, setQueue] = useState<OrderAlert[]>([]);
+  const openId = openOrderId(usePathname());
+  const [notifications] = useState(() => new Map<string, Notification>());
+  const close = useCallback((id: string) => {
+    notifications.get(id)?.close();
+    notifications.delete(id);
+    setQueue(q => q.some(x => x.id === id) ? q.filter(x => x.id !== id) : q);
+  }, [notifications]);
   const current = queue[0];
   const { state } = useStore();
   const seen = useRef<Set<string> | null>(null);
@@ -42,7 +40,7 @@ export function NewOrderAlert() {
           if (seen.current.has(o.id)) continue;
           seen.current.add(o.id);
           const by = s.merchants.find((m) => m.id === (o.buyerId === s.meId ? o.sellerId : o.buyerId));
-          emitOrder({ id: o.id, ref: o.ref, product: o.product, qty: o.qty, amount: o.amount, buyerName: by?.name ?? "Someone", paymentMethod: o.paymentMethod, expiresAt: o.expiresAt, at: o.createdAt });
+          orderAlerts.receive({ id: o.id, ref: o.ref, product: o.product, qty: o.qty, amount: o.amount, buyerName: by?.name ?? "Someone", paymentMethod: o.paymentMethod, expiresAt: o.expiresAt, at: o.createdAt });
         }
       })
       .catch(() => {});
@@ -63,33 +61,35 @@ export function NewOrderAlert() {
     return () => window.removeEventListener("pointerdown", ask);
   }, []);
 
-  useEffect(() => subscribeOrders((o) => {
-    setQueue((q) => (q.some((x) => x.id === o.id) ? q : [...q, o]));
-    // tab in the background: also show a system notification
-    if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
+  useEffect(() => orderAlerts.subscribe((o) => {
+    setQueue(q => [o, ...q]);
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
       try {
-        const n = new Notification(`New order · ${o.ref}`, {
-          body: o.side === "buy" ? `${o.buyerName} wants to sell you ${o.qty} × ${o.product} · ${inr(o.amount)}` : `${o.buyerName} ordered ${o.qty} × ${o.product} · ${inr(o.amount)}`,
-          tag: `p2p-order-${o.id}`,
-        });
+        const { title, body } = orderNotice(o);
+        const n = new Notification(title, { body, tag: `p2p-order-${o.id}`, silent: true });
+        notifications.set(o.id, n);
+        n.onclose = () => notifications.delete(o.id);
         n.onclick = () => {
+          close(o.id);
           window.focus();
           router.push(`/p2p/order/${o.id}`);
-          setQueue((q) => q.filter((x) => x.id !== o.id));
-          n.close();
         };
       } catch { /* some browsers only allow notifications from a service worker */ }
     }
-  }), [router]);
+  }, close), [router, close, notifications]);
 
-  // The order moved on (paid, cancelled, expired…) while its alert was still up: it isn't new any more — drop it.
-  useEffect(() => subscribeNotices((n) => {
-    const id = n.data?.type === "p2p-order" && n.data.kind !== "new" && n.data.kind !== "message" && n.data.kind !== "appeal" ? n.data.id : undefined;
-    if (id) setQueue((q) => q.filter((x) => x.id !== id));
-  }), []);
+  useEffect(() => {
+    orderAlerts.view(openId);
+    return () => orderAlerts.view(undefined);
+  }, [openId]);
+  useEffect(() => () => {
+    notifications.forEach(n => n.close());
+    notifications.clear();
+  }, [notifications]);
 
   // Ring while any order is waiting; stop when the queue is empty.
-  const ringing = useCalls().phase === "idle" && queue.length > 0;
+  const showing = !!current && current.id !== openId;
+  const ringing = useCalls().phase === "idle" && showing;
   useEffect(() => {
     if (!ringing) return;
     const a = new Audio("/sounds/new-order.wav");
@@ -98,53 +98,34 @@ export function NewOrderAlert() {
     return () => { a.pause(); a.src = ""; };
   }, [ringing]);
 
-  // Give up after 60 s per order: drop it and move on to the next one.
+  // Keep the notification available if the seller misses the banner.
   useEffect(() => {
-    if (!current) return;
-    const t = setTimeout(() => setQueue((q) => q.filter((x) => x.id !== current.id)), RING_MS);
-    return () => clearTimeout(t);
-  }, [current]);
+    if (showing) return startOrderAlertTimeout(() => setQueue([]));
+  }, [showing]);
 
-  const close = useCallback((id: string) => setQueue((q) => q.filter((x) => x.id !== id)), []);
-
-  if (!current) return null;
-  const more = queue.length - 1;
-  const price = current.qty ? current.amount / current.qty : current.amount;
+  if (!showing) return null;
+  const { title, body } = orderNotice(current);
+  const view = () => {
+    close(current.id);
+    router.push(`/p2p/order/${current.id}`);
+  };
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]" role="alertdialog" aria-label="New order">
-      <div className="animate-pop w-full max-w-sm rounded-[26px] border border-[var(--border-strong)] bg-[var(--panel-solid)] p-6 text-center shadow-2xl" style={{ backgroundImage: "var(--sheen)" }}>
-        <div className="relative mx-auto mb-4 flex h-20 w-20 items-center justify-center">
-          <span className="absolute inset-0 animate-ping rounded-full bg-[var(--accent)]/30" />
-          <span className="relative flex h-20 w-20 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)]">
-            <ShoppingBag size={36} />
-          </span>
-        </div>
-        <h2 className="text-[22px] font-bold">New order!</h2>
-        <p className="mt-0.5 text-[13px] text-[var(--muted)]">{current.ref}</p>
-
-        <div className="glass-pill mt-4 rounded-[18px] px-4 py-3 text-left">
-          <p className="truncate text-[15px] font-semibold">{current.product}</p>
-          <p className="mt-0.5 text-[13px] text-[var(--muted)]">{current.qty} × {inr(price)}</p>
-          <p className="mt-2 text-[24px] font-bold">{inr(current.amount)}</p>
-          <p className="mt-1 text-[13px]">{current.side === "buy" ? "seller " : "from "}<span className="font-semibold">{current.buyerName}</span>{current.paymentMethod ? ` · ${current.paymentMethod}` : ""}</p>
-          <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">Pay by {time(current.expiresAt)}</p>
-        </div>
-
-        <div className="mt-5 flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => close(current.id)}>Later</Button>
-          <Button
-            className="flex-1"
-            onClick={() => {
-              close(current.id);
-              router.push(`/p2p/order/${current.id}`);
-            }}
-          >
-            View order
-          </Button>
-        </div>
-        {more > 0 && <p className="mt-3 text-[12.5px] text-[var(--muted)]">+{more} more</p>}
-      </div>
+    <div role="status" aria-label="New order"
+      className="animate-pop fixed top-3 right-3 z-[215] flex w-[min(92vw,380px)] items-center gap-3 rounded-[18px] border border-[var(--border-strong)] bg-[var(--panel-solid)] p-3 shadow-2xl">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/12 text-[var(--accent-strong)]">
+        <ShoppingBag size={21} />
+      </span>
+      <button type="button" className="min-w-0 flex-1 text-left" onClick={view}>
+        <span className="block truncate text-[14px] font-semibold">{title}</span>
+        <span className="mt-0.5 line-clamp-2 text-[13px] text-[var(--muted)]">{body}</span>
+        <span className="mt-1 block text-[13px] font-semibold text-[var(--accent-strong)]">
+          View order{queue.length > 1 ? ` · +${queue.length - 1} more` : ""}
+        </span>
+      </button>
+      <button type="button" aria-label="Later" title="Later" className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]" onClick={() => setQueue([])}>
+        <X size={18} />
+      </button>
     </div>
   );
 }

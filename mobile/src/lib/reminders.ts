@@ -4,6 +4,7 @@ import { AppState, Platform, Vibration } from "react-native";
 import { router } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { callBusy, inCallRoom } from "./calls/events";
+import { orderAlerts, localOrderId } from "./orderAlerts";
 import type { Broadcast, Task } from "./types";
 import { planTaskNotifications } from "./tasks";
 import { confirm } from "@/components/Confirm";
@@ -74,6 +75,18 @@ function setHandler() {
         return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: canChime(), shouldSetBadge: false };
       }
       const d = n.request.content.data ?? {};
+      // The banner owns the sound. Keep one tappable notification in the tray.
+      if (d.type === "p2p-order" && d.kind === "new" && typeof d.id === "string") {
+        if (n.request.identifier === localOrderId(d.id)) {
+          return { shouldShowBanner: false, shouldShowList: orderAlerts.unread(d.id), shouldPlaySound: false, shouldSetBadge: false };
+        }
+        if (AppState.currentState === "active") {
+          await new Promise(resolve => setTimeout(resolve, 350));
+          if (AppState.currentState === "active" && !orderAlerts.claimPush(d.id)) {
+            return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
+          }
+        }
+      }
       // Keep the approval in the notification tray even when the seller is online.
       // MessageAlerts plays the foreground chime. A missed approval has no live banner.
       if (d.type === "p2p-verification") {

@@ -132,6 +132,14 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   handleDisconnect() { /* nothing to clean up — rooms are released automatically */ }
 
+  /** Stop the same alert on this account's other devices. Never relay to a trading partner. */
+  @SubscribeMessage("p2p_order_viewed")
+  orderViewed(@ConnectedSocket() socket: Socket, @MessageBody() id: unknown) {
+    const userId = socket.data?.user?.id;
+    if (!userId || typeof id !== "string" || !/^po_[a-f0-9]{12}$/.test(id)) return;
+    socket.to(`user:${userId}`).emit("p2p_order_viewed", id);
+  }
+
   /**
    * "typing…" (like WhatsApp). Ephemeral: never stored, only relayed to the chat's other members (never back to you).
    * At most one "on" per ~2.5 s per user per chat (the apps send one every 3 s while you type) and an "off" only after

@@ -7,6 +7,7 @@ import * as Notifications from "expo-notifications";
 import { isRunningInExpoGo } from "expo";
 import { useStore } from "./store";
 import { emitCallEvent } from "./calls/events";
+import { orderAlerts } from "./orderAlerts";
 import { ensureReminderChannel, notificationsAllowed } from "./reminders";
 import { setLastPushToken } from "./pushToken";
 import { isolatedMarketTest, storage } from "./storage";
@@ -58,7 +59,10 @@ function open(d: Data, role?: string): boolean {
   } else if (d.type === "support") router.push("/shop/support");
   else if (d.type === "p2p-verification" && (role === "customer" || role === "reseller")) router.navigate("/p2p/verification");
   else if (d.type === "p2p-order" && d.kind === "appeal") router.push("/p2p/appeals"); // the team decides it — not part of the order
-  else if (d.type === "p2p-order" && d.id) router.push({ pathname: "/p2p/order/[id]", params: { id: d.id } });
+  else if (d.type === "p2p-order" && d.id) {
+    orderAlerts.dismiss(d.id);
+    router.push({ pathname: "/p2p/order/[id]", params: { id: d.id } });
+  }
   else if (d.type === "pm" && d.id) router.push({ pathname: "/people/[id]", params: { id: d.id } });
   else if (d.type === "group" && d.id) router.push({ pathname: "/people/group/[id]", params: { id: d.id } });
   else if (d.type === "conv" && d.id) router.push(`/chat/${d.id}`);

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { io, type Socket } from "socket.io-client";
 import type { AppState, ResellerState, TeamState, Attachment } from "../types";
 import { preparePhoto } from "./media";
-import { emitOrder, type NewOrder } from "./orderAlerts";
+import { orderAlerts } from "./orderAlerts";
 import { quietly, track } from "./busy";
 import { clearOutbox } from "./outbox";
 import { createPeopleFeed } from "./peopleFeed";
@@ -128,6 +128,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       socket.on("ready", ({ version }: { version: number }) => {
         live = true;
         setTypingSocket(socket);
+        orderAlerts.connect(id => socket?.emit("p2p_order_viewed", id));
         void peopleFeed.load(version);
         refresh();
         emitCallEvent({ type: "ready" });
@@ -136,14 +137,16 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
         void peopleFeed.load(version);
         refresh();
       });
-      socket.on("p2p_order", (o: NewOrder) => emitOrder(o)); // someone ordered on my P2P ad → ring
+      socket.on("p2p_order", orderAlerts.receive);
+      socket.on("p2p_order_viewed", orderAlerts.dismiss);
+      socket.on("notice", orderAlerts.notice);
       socket.on("notice", (n: Notice) => emitNotice(n)); // what my phone gets as a push (a message, a P2P order step…)
       // voice / video calls: the call manager (components/calls/CallProvider) rings, updates and closes calls
       socket.on("call:incoming", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "incoming", call: p.call }); });
       socket.on("call:update", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "update", call: p.call }); });
       socket.on("call:ended", (p: { call?: CallView }) => { if (p?.call) emitCallEvent({ type: "ended", call: p.call }); });
       socket.on("typing", onTypingEvent); // "typing…" in one of my chats (lib/client/typing.ts)
-      socket.on("disconnect", () => { live = false; setTypingSocket(null); });
+      socket.on("disconnect", () => { live = false; setTypingSocket(null); orderAlerts.connect(); });
       // (also sent when you sign out here: logout() is already going to /login — a second, client-side navigation would
       // be cut off by it and show "Failed to fetch RSC payload")
       socket.on("auth_error", () => { if (!signingOut) router.replace(loginPath()); });
@@ -155,7 +158,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       if (document.hidden) return;
       if (!live || tick % 5 === 0) refresh();
     }, 3000);
-    return () => { clearInterval(id); setTypingSocket(null); socket?.close(); };
+    return () => { clearInterval(id); setTypingSocket(null); orderAlerts.connect(); socket?.close(); };
   }, [peopleFeed, refresh, router]);
 
   const act = useCallback(
@@ -205,8 +208,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
 
   return (
     <StoreCtx.Provider value={{ state, peopleFeed, act, refresh, toast, upload, now }}>
-      <CallProvider>{children}</CallProvider>
-      <NewOrderAlert />
+      <CallProvider>{children}<NewOrderAlert /></CallProvider>
       <LiveNotices />
       <ConfirmHost />
       <div className="pointer-events-none fixed bottom-4 left-1/2 z-[220] flex -translate-x-1/2 flex-col items-center gap-2">
