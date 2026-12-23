@@ -26,7 +26,7 @@ export default function TradePage() {
   const [busy, setBusy] = useState(false);
 
   if (!a) {
-    return <p className="text-[14px]">This ad no longer exists. <Link href="/p2p" className="text-[var(--accent-strong)] underline">Back to the market</Link></p>;
+    return <p className="text-[14px]">This product is no longer available. <Link href="/p2p" className="text-[var(--accent-strong)] underline">Back to the market</Link></p>;
   }
   const m = merchant(a.merchantId)!;
   const iBuy = a.side === "sell";
@@ -108,7 +108,7 @@ export default function TradePage() {
               Quantity (units)
               <input value={qty} onChange={(e) => { setQty(e.target.value.replace(/[^\d]/g, "")); setErr(""); }} inputMode="numeric"
                 className={`${inputCls} mt-1.5 h-12 max-w-[220px] border-[var(--accent)] text-[17px] font-semibold`} aria-describedby="qty-hint" />
-              <span id="qty-hint" className="mt-1 block text-[12.5px] font-normal text-[var(--muted)]">Between {minQty} and {maxQty} units for this ad</span>
+              <span id="qty-hint" className="mt-1 block text-[12.5px] font-normal text-[var(--muted)]">Between {minQty} and {maxQty} units for this product</span>
             </label>
             <fieldset>
               <legend className="mb-1.5 text-[13px] font-semibold">{iBuy ? "You will pay with" : "Buyer will pay you with"}</legend>
@@ -137,7 +137,7 @@ export default function TradePage() {
               <span className="text-2xl font-semibold">{inr(total)}</span>
             </div>
             {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
-            {own && <p className="text-sm text-[var(--muted)]">This is your own ad.</p>}
+            {own && <p className="text-sm text-[var(--muted)]">This is your own product.</p>}
             {blocked && (
               <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
                 {SELL_BLOCKED} <Link href="/p2p/verification" className="font-semibold underline">See your status</Link>

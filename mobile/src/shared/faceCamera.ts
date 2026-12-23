@@ -4,7 +4,7 @@ export const steps = {
   no_face: "No face detected. Move into good light and face the camera.",
   multiple: "More than one face detected. Try again with only you in the frame.",
   motion: "We couldn’t confirm the movements. Blink slowly and follow the arrow.",
-  passed: "You completed the blink and head turn. Your ads stay private until seller approval.",
+  passed: "You completed the blink and head turn. Your products stay private until seller approval.",
 };
 export type CameraStatus = keyof typeof steps;
 export const problem = {

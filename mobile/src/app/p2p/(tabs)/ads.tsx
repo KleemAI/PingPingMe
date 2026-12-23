@@ -18,8 +18,8 @@ export default function MyAds() {
       {toRelease.map((o) => (
         <Button key={o.id} variant="outline" icon="alert-circle-outline" title={`${o.ref} — verify payment`} onPress={() => router.push({ pathname: "/p2p/order/[id]", params: { id: o.id } })} />
       ))}
-      <Button icon="add" title="Post an ad" onPress={() => router.push("/p2p/new-ad")} />
-      {mine.length === 0 && <Card><Empty icon="megaphone-outline" title="No ads yet" text="Post an ad to sell your stock, or a Buy ad to find sellers." /></Card>}
+      <Button icon="add" title="Add a product" onPress={() => router.push("/p2p/new-ad")} />
+      {mine.length === 0 && <Card><Empty icon="megaphone-outline" title="No products yet" text="Add your first product to sell it on the market." /></Card>}
       {mine.map((a) => (
         <Card key={a.id}>
           <View style={{ padding: 14, gap: 6 }}>
@@ -29,7 +29,7 @@ export default function MyAds() {
               {!a.pendingReason && (
                 <>
                   <T muted size={12.5}>{a.online ? "Online" : "Offline"}</T>
-                  <Switch value={a.online} onValueChange={() => { run("p2p.ad.toggle", { id: a.id }, a.online ? "Ad taken off the market" : "Ad is back on the market").catch(() => {}); }}
+                  <Switch value={a.online} onValueChange={() => { run("p2p.ad.toggle", { id: a.id }, a.online ? "Product removed from the market" : "Product is back on the market").catch(() => {}); }}
                     trackColor={{ true: c.accent, false: c.borderStrong }} thumbColor="#fff" accessibilityLabel={a.online ? "Take offline" : "Put online"} />
                 </>
               )}

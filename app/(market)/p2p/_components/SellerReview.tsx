@@ -28,7 +28,7 @@ export function SellerReview() {
     return <Card className="flex items-start gap-3 p-4">
       <Icon className="mt-1 shrink-0 text-[var(--accent-strong)]" aria-hidden />
       <div role="status" className="space-y-1"><h2 className="font-semibold">{title}</h2><p className={muted}>{body}</p>
-        {done && !me.payTo?.bank && !me.payTo?.upi && <p className={muted}>Add payment details in Profile to publish your ads.</p>}
+        {done && !me.payTo?.bank && !me.payTo?.upi && <p className={muted}>Add payment details in Profile to publish your products.</p>}
       </div>
     </Card>;
   }

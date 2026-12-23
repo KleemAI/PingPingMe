@@ -121,7 +121,7 @@ export default function MyAds() {
     setBusy(false);
     if (!r.ok) return setErr(r.error);
     if (pending) requestAnimationFrame(() => document.getElementById("my-ads")?.scrollIntoView({ block: "start" }));
-    setOk(pending ? "Ad saved in My ads. Pending verification." : "Your ad is live on the market.");
+    setOk(pending ? "Saved to My Products. Pending verification." : "Your product is live on the market.");
     setF((x) => ({ ...x, product: "", price: "", qty: "", min: "", max: "", terms: "" }));
     setOpt(NO_OPT);
     photos.reset();
@@ -145,9 +145,9 @@ export default function MyAds() {
 
       <div className="flex flex-wrap items-start gap-5">
         <section className="min-w-0 flex-[999_1_520px] space-y-3">
-          <h1 id="my-ads" className="scroll-mt-28 text-2xl font-semibold">My ads</h1>
+          <h1 id="my-ads" className="scroll-mt-28 text-2xl font-semibold">My Products</h1>
           {toggleErr && <p role="alert" className="rounded-[14px] border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm font-medium text-[var(--danger)]">{toggleErr}</p>}
-          {mine.length === 0 && <Card><Empty icon={Megaphone} title="No ads yet" text="Post your first ad with the form." /></Card>}
+          {mine.length === 0 && <Card><Empty icon={Megaphone} title="No products yet" text="Use the form to add your first product." /></Card>}
           {mine.map((a) => (
             <Card key={a.id} className="flex flex-wrap items-center gap-4 p-4">
               <div className="min-w-[200px] flex-1">
@@ -195,7 +195,7 @@ export default function MyAds() {
         </section>
 
         <Card className="min-w-0 flex-[1_1_380px] p-5">
-          <h2 id="post-ad" className="mb-4 scroll-mt-40 text-lg font-semibold">Post an ad</h2>
+          <h2 id="post-ad" className="mb-4 scroll-mt-40 text-lg font-semibold">Add a product</h2>
           <form onSubmit={submit} className="space-y-4" noValidate>
             <fieldset className="flex gap-2">
               <legend className="mb-1.5 text-[13px] font-semibold">I want to</legend>
@@ -207,7 +207,7 @@ export default function MyAds() {
             </fieldset>
             {pending && (
               <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-900 dark:text-amber-200">
-                Save your ad now. Only you can see it until your seller account is verified and payment details are added.
+                Save your product now. Only you can see it until your seller account is verified and payment details are added.
               </p>
             )}
             {f.side === "sell" && photos.picker(busy)}
@@ -240,11 +240,11 @@ export default function MyAds() {
               <textarea value={f.terms} onChange={(e) => set({ terms: e.target.value })} rows={3} placeholder="e.g. Ships within 2 days after release. 1-year warranty." className={`${inputCls} mt-1.5`} />
             </label>
             {f.side === "sell" && canSell && !me.payTo?.upi && !me.payTo?.bank && (
-              <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-900 dark:text-amber-200">Add where buyers pay you on your <Link href="/p2p/profile" className="font-semibold underline">Profile</Link> before posting a Sell ad.</p>
+              <p role="note" className="rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-900 dark:text-amber-200">Add your payment details in <Link href="/p2p/profile" className="font-semibold underline">Profile</Link> before listing a product for sale.</p>
             )}
             {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
             {ok && <p role="status" className="rounded-[14px] border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">{ok}</p>}
-            <button type="submit" disabled={busy} className="min-h-12 w-full rounded-[14px] bg-[var(--primary)] text-[16px] font-bold text-[var(--on-primary)] transition hover:brightness-90 disabled:opacity-45">{busy ? "Saving…" : pending ? "Save ad" : "Publish ad"}</button>
+            <button type="submit" disabled={busy} className="min-h-12 w-full rounded-[14px] bg-[var(--primary)] text-[16px] font-bold text-[var(--on-primary)] transition hover:brightness-90 disabled:opacity-45">{busy ? "Saving…" : pending ? "Save product" : "Publish product"}</button>
           </form>
         </Card>
       </div>

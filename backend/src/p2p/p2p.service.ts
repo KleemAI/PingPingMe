@@ -259,11 +259,11 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       await tx.em.save(ad);
     }
     await this.sys(tx, o.id, note);
-    if (by === "buyer") this.tell(tx, [o.sellerId], o, "Order cancelled", `${tx.user.name} cancelled the order — ${units(o.qty)} of ${o.product} ${o.qty === 1 ? "is" : "are"} back on your ad.`);
+    if (by === "buyer") this.tell(tx, [o.sellerId], o, "Order cancelled", `${tx.user.name} cancelled the order — ${units(o.qty)} of ${o.product} ${o.qty === 1 ? "is" : "are"} back in stock.`);
     if (by === "expired") {
       // the time ran out on its own — tell both even when this runs inside one of them placing another order
       this.tell(tx, [o.buyerId], o, "Order cancelled", `The payment time ran out, so the order for ${o.product} was cancelled.`, { actor: null });
-      this.tell(tx, [o.sellerId], o, "Order expired", `The buyer didn't pay in time — ${units(o.qty)} of ${o.product} ${o.qty === 1 ? "is" : "are"} back on your ad.`, { actor: null });
+      this.tell(tx, [o.sellerId], o, "Order expired", `The buyer didn't pay in time — ${units(o.qty)} of ${o.product} ${o.qty === 1 ? "is" : "are"} back in stock.`, { actor: null });
     }
   }
 
@@ -288,10 +288,10 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     await this.expireDue(tx);
     const a = await tx.em.createQueryBuilder(P2PAdEntity, "ad")
       .where("ad.id = :id", { id: String(p.adId ?? "") }).andWhere(publicAd).getOne();
-    if (!a) throw conflict("This ad is no longer available");
-    if (a.merchantId === tx.user.id) throw badRequest("You can't trade with your own ad");
+    if (!a) throw conflict("This product is no longer available");
+    if (a.merchantId === tx.user.id) throw badRequest("You can’t place an order for your own product");
     const owner = await tx.em.findOne(UserEntity, { where: { id: a.merchantId } });
-    if (!owner?.active) throw conflict("This ad is no longer available");
+    if (!owner?.active) throw conflict("This product is no longer available");
     const qty = Number(p.qty);
     if (!Number.isInteger(qty) || qty < 1) throw badRequest("Enter a whole number of units");
     if (qty > a.availableQty) throw conflict(`Only ${a.availableQty} units available`);
@@ -308,7 +308,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const amount = qty * Math.round(price * 100) / 100;
     if (amount < a.minAmount || amount > a.maxAmount) throw badRequest(`Order amount must be between ₹${a.minAmount.toLocaleString("en-IN")} and ₹${a.maxAmount.toLocaleString("en-IN")}`);
     const method = oneOf(p.paymentMethod, METHODS, "payment method");
-    if (!a.payments.includes(method)) throw badRequest("Pick a payment method this ad accepts");
+    if (!a.payments.includes(method)) throw badRequest("Pick a payment method available for this product");
 
     const iBuy = a.side === "sell";
     const buyerId = iBuy ? tx.user.id : owner.id;
@@ -490,7 +490,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     });
     if (plans.length && plans.every((x) => x.soldOut)) throw badRequest("At least one plan must be available");
     const options = await this.adOptions(tx, p, side);
-    if ((await tx.em.count(P2PAdEntity, { where: { merchantId: tx.user.id } })) >= MAX_ADS) throw conflict(`You can have up to ${MAX_ADS} ads — remove or reuse an old one`);
+    if ((await tx.em.count(P2PAdEntity, { where: { merchantId: tx.user.id } })) >= MAX_ADS) throw conflict(`You can have up to ${MAX_ADS} products — remove or reuse an old one`);
     const id = newId("pa");
     await tx.em.insert(P2PAdEntity, {
       id, merchantId: tx.user.id, side, product, price, totalQty, availableQty: totalQty, minAmount, maxAmount, payments, payWindowMin,
@@ -503,7 +503,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
    *  Replaces both options; open orders keep the delivery they were placed with. */
   async updateAdOptions(tx: Tx, p: Payload) {
     const a = await tx.em.findOne(P2PAdEntity, { where: { id: String(p.id ?? ""), merchantId: tx.user.id } });
-    if (!a) throw notFound("Ad");
+    if (!a) throw notFound("Product");
     Object.assign(a, await this.adOptions(tx, p, a.side as "sell" | "buy"));
     if (p.images !== undefined) a.image = await this.files.productPhotos(tx, p.images, a.image);
     await tx.em.save(a);
@@ -512,7 +512,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
   /** p2p.ad.toggle { id } — take your ad off the market or put it back. */
   async toggleAd(tx: Tx, p: Payload) {
     const a = await tx.em.findOne(P2PAdEntity, { where: { id: String(p.id ?? ""), merchantId: tx.user.id } });
-    if (!a) throw notFound("Ad");
+    if (!a) throw notFound("Product");
     if (a.side === "sell") {
       if (!canSell(tx.user)) throw forbidden(SELL_BLOCKED);
       if (!a.online && !(await this.hasPayTo(tx, tx.user.id, a.payments))) throw conflict("Add the listed payment details before publishing");

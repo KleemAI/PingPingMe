@@ -32,7 +32,7 @@ function stop() {
 
 function finish(value) {
   if (closed) return;
-  hint.textContent = "Returning to My ads…";
+  hint.textContent = "Returning to My Products…";
   status.textContent = "";
   stop();
   const msg = "seller-camera:" + attempt + ":" + value;
@@ -145,5 +145,5 @@ if ((window.ReactNativeWebView || (window.parent !== window && document.referrer
   limit = setTimeout(() => finish("unavailable"), 40000);
   void start();
 } else {
-  hint.textContent = "Start a check from My ads.";
+  hint.textContent = "Start a check from My Products.";
 }

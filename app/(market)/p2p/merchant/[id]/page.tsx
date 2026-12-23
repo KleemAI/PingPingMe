@@ -23,7 +23,7 @@ export default function MerchantPage() {
         <Stat label="Positive feedback" value={positiveText(m)} />
         <Stat label="Avg. release time" value={`${m.avgReleaseMin} min`} />
       </div>
-      <h2 className="text-[17px] font-semibold">Ads by {m.name}</h2>
+      <h2 className="text-[17px] font-semibold">Products by {m.name}</h2>
       <div className="space-y-3">
         {ads.map((a) => (
           <Card key={a.id} className="flex flex-wrap items-center gap-4 p-3">
@@ -36,7 +36,7 @@ export default function MerchantPage() {
             <Link href={`/p2p/trade/${a.id}`} className="glass-pill flex min-h-10 items-center rounded-full px-5 text-[14px] font-semibold transition hover:brightness-110">{a.side === "sell" ? "Buy" : "Sell"}</Link>
           </Card>
         ))}
-        {ads.length === 0 && <p className="text-[14px] text-[var(--muted)]">No active ads.</p>}
+        {ads.length === 0 && <p className="text-[14px] text-[var(--muted)]">No active products.</p>}
       </div>
     </div>
   );

@@ -21,8 +21,8 @@ export default function Merchant() {
         <Stat label="Positive feedback" value={positiveText(m)} />
         <Stat label="Avg. release" value={m.avgReleaseMin ? `${m.avgReleaseMin} min` : "—"} />
       </View>
-      <T weight="700" size={16}>Ads by {m.name}</T>
-      {ads.length === 0 && <T muted>No ads right now.</T>}
+      <T weight="700" size={16}>Products by {m.name}</T>
+      {ads.length === 0 && <T muted>No products right now.</T>}
       {ads.map((a) => <AdCard key={a.id} ad={a} action={m.id === s.meId ? undefined : a.side === "sell" ? "Buy" : "Sell"} />)}
     </ScrollPad>
   );

@@ -23,7 +23,14 @@ export default function P2PTabs() {
       }}>
         <Tabs.Screen name="index" options={{ title: "P2P", tabBarLabel: "P2P", tabBarIcon: icon("storefront"), headerShown: false }} />
         <Tabs.Screen name="orders" options={{ title: "My orders", tabBarLabel: "Orders", tabBarIcon: icon("cube"), tabBarBadge: todo || undefined }} />
-        <Tabs.Screen name="ads" options={{ title: "My ads", tabBarIcon: icon("megaphone") }} />
+        <Tabs.Screen name="ads" options={{
+          title: "My Products",
+          tabBarIcon: icon("megaphone"),
+          tabBarItemStyle: { ...tabs.tabBarItemStyle, flex: 1.4 },
+          tabBarLabel: ({ color, children }) => (
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ ...tabs.tabBarLabelStyle, color }}>{children}</Text>
+          ),
+        }} />
         <Tabs.Screen name="verification" options={{
           href: isTeam && !isAdmin ? null : undefined,
           title: "Verification",

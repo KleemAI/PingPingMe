@@ -42,10 +42,10 @@ export function FaceCheck() {
         </div>
       </div>
       <p className="text-sm text-[var(--muted)]">
-        {passed ? "Your ads stay private until seller approval."
+        {passed ? "Your products stay private until seller approval."
           : failed ? "The simulated still photo failed. Try again and choose Simulate pass."
           : choosing ? "Choose a test result. No camera or photo is used."
-          : "Try a simulated liveness check for all your pending ads. Your camera stays off."}
+          : "Try a simulated liveness check for all your pending products. Your camera stays off."}
       </p>
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <div className="flex flex-wrap gap-2" aria-busy={busy}>

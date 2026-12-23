@@ -38,7 +38,7 @@ export async function cameraCheck(tx: Tx, payload: Payload) {
     const rows = await tx.em.query(`INSERT INTO p2p_test_camera_checks (user_id, attempt, started_at)
       VALUES ($1, $2, now()) ON CONFLICT (user_id) DO UPDATE SET attempt = excluded.attempt, started_at = now(), result = 'ready'
       WHERE p2p_test_camera_checks.result <> 'passed' OR NOT coalesce(p2p_test_camera_checks.${recentPass},false) RETURNING attempt`, [id, challenge]);
-    if (!rows.length) throw conflict("This check is already complete. Refresh My ads.");
+    if (!rows.length) throw conflict("This check is already complete. Refresh My Products.");
     return challenge;
   }
   if (step !== "finish" || size !== 3 || typeof attempt !== "string" || attempt.length > 48 ||

@@ -45,10 +45,10 @@ export function FaceCheck() {
           </View>
         </View>
         <T muted size={14}>
-          {passed ? "Your ads stay private until seller approval."
+          {passed ? "Your products stay private until seller approval."
             : failed ? "The simulated still photo failed. Try again and choose Simulate pass."
             : choosing ? "Choose a test result. No camera or photo is used."
-            : "Try a simulated liveness check for all your pending ads. Your camera stays off."}
+            : "Try a simulated liveness check for all your pending products. Your camera stays off."}
         </T>
         {passed ? (
           <Button variant="outline" icon="refresh-outline" title="Reset simulation" disabled={busy} onPress={() => submit("reset")} />

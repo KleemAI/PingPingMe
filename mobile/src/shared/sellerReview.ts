@@ -11,7 +11,7 @@ export const movementNotice = "The camera checks movement only. It cannot match 
 export const uploadWindow = "Submit within 30 minutes of starting the camera check or retake it.";
 export const bankCheck = "I checked the account holder and all three months of statements.";
 export const reviewText = {
-  pending: ["Awaiting admin review", "Your files were submitted. Your ads stay private until approval and email confirmation."],
+  pending: ["Awaiting admin review", "Your files were submitted. Your products stay private until approval and email confirmation."],
   email_pending: ["Approved · email pending", "Selling will unlock once your confirmation email has been sent. Contact support if this status doesn’t change."],
   approved: ["Ready to sell", "An admin approved your account. We sent confirmation to your registered email."],
 };
@@ -75,8 +75,8 @@ export function sellerProgress(
 }
 
 export const verificationInfo = {
-  start: ["Start with a sell ad", "Save your first sell ad to begin verification. It stays private while you complete the steps."],
-  unavailable: ["Verification unavailable", "Your ad is saved. Seller checks aren’t available on this server. Contact support for help."],
+  start: ["Start with a product", "Save your first product for sale to begin verification. It stays private while you complete the steps."],
+  unavailable: ["Verification unavailable", "Your product is saved. Seller checks aren’t available on this server. Contact support for help."],
   verified: ["Ready to sell", "Your seller account is verified. You only need to complete verification once."],
 };
 

@@ -54,7 +54,7 @@ export function SellerReview() {
     return <Card title={title} icon={done ? "checkmark-circle-outline" : "time-outline"}>
       <View accessibilityLiveRegion="polite" style={{ padding: 16, gap: 6 }}>
         <T size={14}>{body}</T>
-        {done && !me.payTo?.bank && !me.payTo?.upi && <T muted size={13}>Add payment details in Profile to publish your ads.</T>}
+        {done && !me.payTo?.bank && !me.payTo?.upi && <T muted size={13}>Add payment details in Profile to publish your products.</T>}
       </View>
     </Card>;
   }

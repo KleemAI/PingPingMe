@@ -65,7 +65,7 @@ export async function requirePendingAd(tx: Tx) {
   const id = tx.user.id;
   const seller = await tx.em.findOneBy(UserEntity, { id, active: true, verified: false });
   if (!seller || !(await tx.em.existsBy(P2PAdEntity, { merchantId: id, side: "sell", online: true }))) {
-    throw conflict("Save a pending Sell ad before starting the face check");
+    throw conflict("Save a product for sale before starting the face check");
   }
   tx.onlyUsers(id);
   return id;
@@ -87,6 +87,6 @@ export async function simulateFace(tx: Tx, payload: Payload) {
   const rows = await tx.em.query(`INSERT INTO p2p_test_face_checks (user_id, result)
     VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET result = excluded.result
     WHERE p2p_test_face_checks.result <> 'passed' RETURNING result`, [id, result]);
-  if (!rows.length) throw conflict("Face check already passed. Reopen My ads to see the result.");
+  if (!rows.length) throw conflict("Face check already passed. Reopen My Products to see the result.");
   return result;
 }

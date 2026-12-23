@@ -175,7 +175,7 @@ export default function OrderScreen() {
         )}
 
         {role === "seller" && o.status === "pending_payment" && (
-          <Card><T muted size={13.5} style={{ padding: 14 }}>{o.qty} {o.qty === 1 ? "unit is" : "units are"} held for this order. Don&apos;t release anything until the buyer marks it paid and you see the money in your account. If time runs out, the order is cancelled and the stock returns to your ad.</T></Card>
+          <Card><T muted size={13.5} style={{ padding: 14 }}>{o.qty} {o.qty === 1 ? "unit is" : "units are"} held for this order. Don&apos;t release anything until the buyer marks it paid and you see the money in your account. If time runs out, the order is cancelled and the reserved stock becomes available again.</T></Card>
         )}
 
         {role === "seller" && (o.status === "paid" || o.status === "appeal") && (

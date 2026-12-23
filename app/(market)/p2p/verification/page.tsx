@@ -49,11 +49,11 @@ function SellerVerification() {
         <Card className="space-y-2 p-5">
           <h2 className="text-lg font-semibold">{verificationInfo[view][0]}</h2>
           <p className="text-sm text-[var(--muted)]">{verificationInfo[view][1]}</p>
-          {view === "start" && <Link href="/p2p/ads#post-ad" className={action}>Post an ad</Link>}
+          {view === "start" && <Link href="/p2p/ads#post-ad" className={action}>Add a product</Link>}
         </Card>
       )}
       {canSell && <Link className={action} href={needsPayment ? "/p2p/profile" : "/p2p/ads"}>
-        {needsPayment ? "Add payment details" : "View my ads"}
+        {needsPayment ? "Add payment details" : "View My Products"}
       </Link>}
     </>
   );

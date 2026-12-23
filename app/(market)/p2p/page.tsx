@@ -87,7 +87,7 @@ export default function P2PMarket() {
 
       <div className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-4 py-3 text-sm">
         <strong className="font-semibold">How it works:</strong>
-        <span>1. Pick an ad</span><span aria-hidden>→</span>
+        <span>1. Pick a product</span><span aria-hidden>→</span>
         <span>2. {side === "buy" ? "Pay the seller within the time shown" : "Buyer pays you"}</span><span aria-hidden>→</span>
         <span>3. {side === "buy" ? "Seller releases your goods" : "You check the money and release"}</span><span aria-hidden>→</span>
         <span>Problem? Open an appeal</span>
@@ -102,12 +102,12 @@ export default function P2PMarket() {
 
       <div className="flex items-center justify-between">
         <h2 className="text-[16px] font-semibold">{side === "buy" ? "Sellers offering products" : "Buyers looking for products"}</h2>
-        <span className="text-[13px] text-[var(--muted)]">{ads.length} {ads.length === 1 ? "ad" : "ads"}</span>
+        <span className="text-[13px] text-[var(--muted)]">{ads.length} {ads.length === 1 ? "product" : "products"}</span>
       </div>
 
       {ads.length === 0 && (
         <div className="glass rounded-2xl">
-          <Empty icon={Store} title="No ads match" text="Try another product, amount or payment method." />
+          <Empty icon={Store} title="No products match" text="Try another product, amount or payment method." />
         </div>
       )}
 

@@ -215,7 +215,7 @@ export default function OrderPage() {
           {role === "seller" && o.status === "pending_payment" && (
             <Card className="space-y-2 p-5">
               <h2 className="text-[16px] font-semibold">Buyer has not paid yet</h2>
-              <p className="text-[14px] text-[var(--muted)]">{o.qty} unit{o.qty === 1 ? " is" : "s are"} held for this order. Don&apos;t release anything until the buyer marks the order as paid and you see the money in your account. If time runs out the order is cancelled and the stock comes back to your ad.</p>
+              <p className="text-[14px] text-[var(--muted)]">{o.qty} unit{o.qty === 1 ? " is" : "s are"} held for this order. Don&apos;t release anything until the buyer marks the order as paid and you see the money in your account. If time runs out, the order is cancelled and the reserved stock becomes available again.</p>
             </Card>
           )}
 

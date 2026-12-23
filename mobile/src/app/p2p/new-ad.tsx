@@ -122,7 +122,7 @@ export default function NewAdScreen() {
   const { ad } = useP2P();
   if (!edit) return <NewAd />;
   const a = ad(edit);
-  if (!a || a.side !== "sell") return <Empty icon="alert-circle-outline" title="This ad can't be edited" />;
+  if (!a || a.side !== "sell") return <Empty icon="alert-circle-outline" title="This product can't be edited" />;
   return <EditOptions ad={a} />;
 }
 
@@ -164,7 +164,7 @@ function NewAd() {
         price: low, totalQty: qty, minAmount: low, maxAmount: subtotal(high, qty), payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined,
         plans: usePlans ? plans.map((p) => ({ label: p.label.trim(), price: num(p.price), soldOut: p.soldOut || undefined })) : undefined,
         ...o,
-      }, canSell ? "Your product is live on the market" : "Ad saved in My ads. Pending verification.");
+      }, canSell ? "Your product is live on the market" : "Saved to My Products. Pending verification.");
       if (canSell) router.back();
       else router.dismissTo("/p2p/ads");
     } finally { setBusy(false); }
@@ -175,7 +175,7 @@ function NewAd() {
       {!canSell && (
         <View style={{ backgroundColor: c.note, borderColor: c.noteBorder, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 }}>
           <T size={14} weight="600" color={c.noteText}>Pending verification</T>
-          <T size={13} color={c.noteText}>Save your ad now. Only you can see it until your seller account is verified and payment details are added.</T>
+          <T size={13} color={c.noteText}>Save your product now. Only you can see it until your seller account is verified and payment details are added.</T>
         </View>
       )}
       {canSell && noPayTo && (
@@ -243,7 +243,7 @@ function NewAd() {
       <Input label="Your terms (optional)" multiline value={f.terms} onChangeText={set("terms")} maxLength={500} placeholder="e.g. Code sent in the chat within 5 minutes after payment." />
       {prices.length > 0 && qty > 0 && <T size={12.5} muted>From {inr(Math.min(...prices))}{f.unit ? ` ${f.unit}` : ""} · {qty} available</T>}
       {!!err && <T size={13.5} color={c.danger}>{err}</T>}
-      <Button title={canSell ? "Publish" : "Save ad"} onPress={submit} disabled={(canSell && noPayTo) || busy} />
+      <Button title={canSell ? "Publish product" : "Save product"} onPress={submit} disabled={(canSell && noPayTo) || busy} />
     </ScrollPad>
   );
 }

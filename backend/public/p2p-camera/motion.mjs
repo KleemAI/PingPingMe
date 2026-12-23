@@ -84,7 +84,7 @@ export function challenge(direction) {
         { step: 1, hint: "Open your eyes" },
         { step: 2, hint: direction === "left" ? "← Turn your head to your left" : "Turn your head to your right →" },
         { step: 3, hint: "Look straight ahead again" },
-        { step: 4, hint: "Returning to My ads…", done: true },
+        { step: 4, hint: "Returning to My Products…", done: true },
       ][phase];
     },
   };

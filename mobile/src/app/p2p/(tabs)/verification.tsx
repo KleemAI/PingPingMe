@@ -56,11 +56,11 @@ function SellerVerification({ enabled }: { enabled: boolean }) {
         <Card title={verificationInfo[view][0]} icon="shield-checkmark-outline">
           <View style={{ padding: 16, gap: 14 }}>
             <T muted size={14}>{verificationInfo[view][1]}</T>
-            {view === "start" && <Button title="Post an ad" icon="add" onPress={() => router.push("/p2p/new-ad")} />}
+            {view === "start" && <Button title="Add a product" icon="add" onPress={() => router.push("/p2p/new-ad")} />}
           </View>
         </Card>
       )}
-      {canSell && <Button title={needsPayment ? "Add payment details" : "View my ads"}
+      {canSell && <Button title={needsPayment ? "Add payment details" : "View My Products"}
         onPress={() => router.navigate(needsPayment ? "/p2p/profile" : "/p2p/ads")} />}
     </>
   );

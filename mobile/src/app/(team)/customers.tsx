@@ -25,7 +25,7 @@ export default function Customers() {
   const setVerified = (u: User, verified: boolean) => {
     const go = () => act("customer.verify", { id: u.id, verified }, verified ? `${u.name} can now sell on P2P` : "Verification removed");
     if (verified) return go();
-    confirm({ title: "Remove verification?", message: `${u.name} won't be able to sell on P2P, and their Sell ads leave the market.`, ok: "Remove", danger: true, icon: "shield-outline" })
+    confirm({ title: "Remove verification?", message: `${u.name} won't be able to sell on P2P, and their products will be removed from the market.`, ok: "Remove", danger: true, icon: "shield-outline" })
       .then((ok) => { if (ok) go().catch(() => {}); });
   };
 
