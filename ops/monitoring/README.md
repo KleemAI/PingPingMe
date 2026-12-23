@@ -29,4 +29,4 @@ journalctl -u pingpingme-monitor.service -n 20 --no-pager
 
 The service normally returns to inactive after a successful run. Check the timer for future runs. If a notification is missing, check the journal for a failed mail request and review the delivery status in Resend. No mail body, API key or customer details are needed in logs.
 
-The deployed executable is `/usr/local/sbin/pingpingme-monitor`. Keep the code and unit files root-owned. Update HOST when moving to the production domain and retest public HTTPS separately from outside the VPS. Do not change the recipient without permission. To test offline, run `python3 -B -m unittest -q test_monitor.py` in this directory. Tests use synthetic states and mock mail delivery.
+The deployed executable is `/usr/local/sbin/pingpingme-monitor`. Keep the code and unit files root-owned. The monitor checks https://api.pingpingme.now/api/v1/health. Verify public HTTPS separately from outside the VPS after DNS changes. Do not change the recipient without permission. To test offline, run `python3 -B -m unittest -q test_monitor.py` in this directory. Tests use synthetic states and mock mail delivery.

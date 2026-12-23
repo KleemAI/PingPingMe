@@ -15,7 +15,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-HOST = "api-test.pingpingme.now"
+HOST = "api.pingpingme.now"
 STATE = Path("/var/lib/pingpingme-monitor")
 DAILY = Path("/var/backups/pingpingme/daily")
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
