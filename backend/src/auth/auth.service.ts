@@ -72,18 +72,24 @@ export class AuthService {
           current.email !== row.email || current.emailVerified !== row.emailVerified) {
         throw unauthorized("Account changed. Sign in again.");
       }
-      // keep at most MAX_DEVICES: this new one plus the 49 used most recently
-      const active = await em.find(SessionEntity, { where: { userId: row.id, revokedAt: IsNull(), expiresAt: MoreThan(now) }, order: { lastSeenAt: "DESC" } });
-      const drop = active.slice(MAX_DEVICES - 1).map((x) => x.id);
-      if (drop.length) {
-        await em.update(SessionEntity, drop, { revokedAt: now });
-      }
-      const mobile = !!cleanName(ctx.deviceName);
-      await em.insert(SessionEntity, {
-        id: sid, userId: row.id, name: cleanName(ctx.deviceName) || describeBrowser(ctx.userAgent), kind: mobile ? "mobile" : ctx.userAgent ? "web" : "api",
-        ip: String(ctx.ip ?? "").slice(0, 64), createdAt: now, lastSeenAt: now, expiresAt: exp ? exp * 1000 : now + 7 * 24 * 3600_000, revokedAt: null,
-      });
-      return drop;
+      // Use a fresh statement after acquiring the user lock so simultaneous logins
+      // see each other's sessions. The CTEs share the pre-insert snapshot.
+      const device = cleanName(ctx.deviceName);
+      const at = new Date(now);
+      const dropped: { id: string }[] = await em.query(
+        `WITH added AS (
+           INSERT INTO sessions(id, user_id, name, kind, ip, created_at, last_seen_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $6, $7)
+         ), oldest AS (
+           SELECT id FROM sessions WHERE user_id = $2 AND revoked_at IS NULL AND expires_at > $6
+           ORDER BY last_seen_at DESC, id OFFSET $8
+         ), removed AS (
+           UPDATE sessions SET revoked_at = $6 WHERE id IN (SELECT id FROM oldest) RETURNING id
+         ) SELECT id FROM removed`,
+        [sid, row.id, device || describeBrowser(ctx.userAgent), device ? "mobile" : ctx.userAgent ? "web" : "api",
+          String(ctx.ip ?? "").slice(0, 64), at, new Date(exp ? exp * 1000 : now + 7 * 24 * 3600_000), MAX_DEVICES - 1],
+      );
+      return dropped.map(r => r.id);
     });
     if (revoked.length) this.revoked$.next(revoked);
     const user = toSessionUser(row);
@@ -251,12 +257,14 @@ export class AuthService {
     }
     // tokens from before linked devices have no session → sign in once more
     if (!payload.sid) throw unauthorized("Please sign in again");
-    // both at once: every request (and socket) pays this, and each database round trip can be ~250 ms
-    const [session, row] = await Promise.all([
-      this.uow.manager.findOne(SessionEntity, { where: { id: payload.sid } }),
-      this.uow.manager.findOne(UserEntity, { where: { id: payload.sub } }),
-    ]);
-    if (!session || session.userId !== payload.sub || session.revokedAt) throw unauthorized("This device was signed out — please sign in again");
+    // Check the session and its owner in one snapshot, without caching revocations.
+    const session = await this.uow.manager.createQueryBuilder(SessionEntity, "device")
+      .innerJoinAndMapOne("device.owner", UserEntity, "owner", "owner.id = device.userId")
+      .where("device.id = :sid AND device.userId = :id", { sid: payload.sid, id: payload.sub })
+      .andWhere("device.revokedAt IS NULL AND device.expiresAt > :now", { now: new Date() })
+      .getOne() as (SessionEntity & { owner: UserEntity }) | null;
+    if (!session) throw unauthorized("This device was signed out — please sign in again");
+    const row = session.owner;
     if (!row || !row.active) throw unauthorized("Account disabled");
     if (env.emailVerification && row.role === "customer" && !row.emailVerified) throw unauthorized("Please confirm your email first — sign in again to get a code");
     await this.assertResellerActive(row);

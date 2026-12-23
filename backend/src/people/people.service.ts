@@ -194,26 +194,37 @@ export class PeopleService {
   async send(tx: Tx, p: Payload) {
     const me = tx.user;
     if (!canUsePersonalChats(me)) throw forbidden("Personal chats are unavailable for your account");
-    let chat: PersonalChatEntity | null = null;
-    if (p.chatId) {
-      chat = await tx.em.findOne(PersonalChatEntity, { where: { id: str(p.chatId, "chatId", 40) } });
-      if (!chat || (chat.userA !== me.id && chat.userB !== me.id)) throw notFound("Chat");
+    // One snapshot for membership, recipient status and both block directions. Look
+    // up by pair when starting a conversation, or by chat id for subsequent sends.
+    const chatId = p.chatId ? str(p.chatId, "chatId", 40) : null;
+    const target = chatId ? null : str(p.userId, "userId", 40);
+    const members = target && pair(me.id, target);
+    const query = tx.em.createQueryBuilder(UserEntity, "peer")
+      .select(["peer.id", "peer.name", "peer.role", "peer.active", "peer.resellerId"])
+      .addSelect("EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = :me AND b.blocked_id = peer.id)", "blocked")
+      .addSelect("EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = peer.id AND b.blocked_id = :me)", "hidden")
+      .addSelect("EXISTS (SELECT 1 FROM resellers r WHERE r.id = peer.reseller_id AND r.status = 'active')", "partner")
+      .setParameter("me", me.id);
+    if (members) {
+      query.leftJoinAndMapOne("peer.chat", PersonalChatEntity, "chat",
+        "chat.userA = :userA AND chat.userB = :userB", members).where("peer.id = :target", { target });
     } else {
-      const to = await tx.em.findOne(UserEntity, { where: { id: str(p.userId, "userId", 40) } });
-      if (!to || !to.active || !canContact(me, to)) throw notFound("Person");
-      if (to.id === me.id) throw badRequest("You can't message yourself");
-      chat = await tx.em.findOne(PersonalChatEntity, { where: pair(me.id, to.id) });
-      if (!chat) {
-        chat = tx.em.create(PersonalChatEntity, { id: newId("pc"), ...pair(me.id, to.id), createdAt: Date.now(), lastMessageAt: Date.now(), readA: null, readB: null });
-        await tx.em.save(chat);
-      }
+      query.innerJoinAndMapOne("peer.chat", PersonalChatEntity, "chat",
+        "chat.id = :chatId AND ((chat.userA = :me AND chat.userB = peer.id) OR (chat.userB = :me AND chat.userA = peer.id))", { chatId });
     }
-    const other = await tx.em.findOne(UserEntity, { where: { id: chat.userA === me.id ? chat.userB : chat.userA } });
-    if (!other || !(await isActiveContact(tx.em, other))) throw badRequest("This account is no longer active");
+    const { entities, raw } = await query.getRawAndEntities();
+    const other = entities[0] as (UserEntity & { chat?: PersonalChatEntity }) | undefined;
+    if (!other || (target && (!other.active || !canContact(me, other)))) throw notFound(chatId ? "Chat" : "Person");
+    if (other.id === me.id) throw badRequest("You can't message yourself");
+    if (!other.active || (other.role === "reseller" && !raw[0].partner)) throw badRequest("This account is no longer active");
     if (!canContact(me, other)) throw notFound("Person");
-    if (await blockedBy(tx.em, me.id, other.id)) throw badRequest(`Unblock ${other.name} to send a message`);
-    // they blocked you: kept for you (single tick), never delivered to them — you aren't told
-    const hidden = await blockedBy(tx.em, other.id, me.id);
+    if (raw[0].blocked) throw badRequest(`Unblock ${other.name} to send a message`);
+    const hidden: boolean = raw[0].hidden;
+    let chat = other.chat;
+    if (!chat) {
+      chat = tx.em.create(PersonalChatEntity, { id: newId("pc"), ...pair(me.id, other.id), createdAt: Date.now(), lastMessageAt: Date.now(), readA: null, readB: null });
+      await tx.em.insert(PersonalChatEntity, chat);
+    }
     const forwarded = p.forwarded === true;
     // forwarded files were copied first (file.forward), so they are attached like new uploads
     const attachments = await this.files.attachments(tx, p.attachments);
@@ -229,9 +240,9 @@ export class PeopleService {
       expiresAt: expiryFor({ disappearSeconds: timerFor(chat, me.id, hidden) }, now), viewOnce, e2e, hiddenForRecipient: hidden,
       replyTo, forwarded,
     });
-    chat.lastMessageAt = now;
-    if (chat.userA === me.id) chat.readA = now; else chat.readB = now;
-    await tx.em.save(chat);
+    await tx.em.update(PersonalChatEntity, chat.id, {
+      lastMessageAt: now, ...(chat.userA === me.id ? { readA: now } : { readB: now }),
+    });
     if (hidden) { tx.onlyUsers(me.id); return chat.id; } // no push, no live ping for them
     tx.onlyUsers(me.id, other.id);
     this.push.notify(tx, [other.id], { title: me.name, body: e2e && !viewOnce ? lockedPreview(attachments.length) : preview(text, attachments, viewOnce), previewAt: e2e && !viewOnce ? now : undefined, data: { type: "pm", id: chat.id } });

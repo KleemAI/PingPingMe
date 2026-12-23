@@ -10,7 +10,7 @@ import { FilesService } from "../files/files.service";
 import { PushService, preview } from "../push/push.service";
 import { AlertBus } from "../realtime/alerts.service";
 import { FileEntity, P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity, UserEntity } from "../database/entities";
-import { nextCounter, UnitOfWork, type Tx } from "../database/unit-of-work.service";
+import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { publicAd } from "./visibility";
 import { photoFields } from "../common/product-photos";
 import { prepareFaceSimulation, readFaceSimulation } from "./face-simulation";
@@ -107,7 +107,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     // payment details: always your own; a seller's only for your open purchases from them
     const purchases = orders.filter(o => o.buyerId === me && ACTIVE.includes(o.status));
     const payToIds = [me, ...purchases.map(o => o.sellerId)];
-    const [users, stats, messages, profiles, destinations] = await Promise.all([
+    const [users, stats, messages, profiles, destinations, adRatings] = await Promise.all([
       em.find(UserEntity, { where: { id: In(ids) } }),
       this.stats(ids),
       orderIds.length ? em.find(P2PMessageEntity, { where: { orderId: In(orderIds) }, order: { at: "ASC", seq: "ASC" } }) : Promise.resolve([] as P2PMessageEntity[]),
@@ -115,11 +115,10 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       // Public listings need availability flags only. Never load unrelated payment addresses.
       em.query("SELECT user_id, coalesce(upi,'') <> '' AS upi, coalesce(bank,'') <> '' AS bank FROM p2p_profiles WHERE user_id = ANY($1)",
         [[...new Set(ads.filter(a => a.side === "sell").map(a => a.merchantId))]]) as Promise<{user_id: string; upi: boolean; bank: boolean}[]>,
+      ads.length ? em.query(
+        `SELECT ad_id, count(*) FILTER (WHERE rating = 'positive') AS pos, count(*) AS total FROM p2p_orders
+         WHERE ad_id = ANY($1) AND rating IS NOT NULL GROUP BY ad_id`, [ads.map(a => a.id)]) as Promise<{ad_id: string; pos: string; total: string}[]> : [],
     ]);
-    // each product's rating: the 👍 / 👎 buyers gave on its orders
-    const adRatings: { ad_id: string; pos: string; total: string }[] = ads.length ? await em.query(
-      `SELECT ad_id, count(*) FILTER (WHERE rating = 'positive') AS pos, count(*) AS total FROM p2p_orders
-        WHERE ad_id = ANY($1) AND rating IS NOT NULL GROUP BY ad_id`, [ads.map((a) => a.id)]) : [];
     const rated = new Map(adRatings.map((r) => [r.ad_id, { pos: Number(r.pos), total: Number(r.total) }]));
     const available = new Map(destinations.map(p => [p.user_id, p]));
     const allowed = (a: P2PAdEntity) => a.side === "buy" ? a.payments : a.payments.filter(m => supports(available.get(a.merchantId), m));
@@ -286,12 +285,18 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
   /** p2p.order { adId, qty, paymentMethod } — places an order and holds the stock for the payment window. */
   async placeOrder(tx: Tx, p: Payload) {
     await this.expireDue(tx);
-    const a = await tx.em.createQueryBuilder(P2PAdEntity, "ad")
-      .where("ad.id = :id", { id: String(p.adId ?? "") }).andWhere(publicAd).getOne();
+    // publicAd already checks the owner's activation and seller approval. Read
+    // only availability flags for the actual payee, including reverse (buy) ads.
+    const { entities, raw } = await tx.em.createQueryBuilder(P2PAdEntity, "ad")
+      .leftJoin(P2PProfileEntity, "payee", "payee.userId = CASE WHEN ad.side = 'sell' THEN ad.merchantId ELSE :me END")
+      .addSelect("coalesce(payee.upi, '') <> ''", "upi")
+      .addSelect("coalesce(payee.bank, '') <> ''", "bank")
+      .addSelect(`(SELECT count(*) FROM p2p_orders o WHERE o.status = 'pending_payment'
+        AND o.buyer_id = CASE WHEN ad.side = 'sell' THEN :me ELSE ad.merchant_id END)`, "unpaid")
+      .where("ad.id = :id", { id: String(p.adId ?? ""), me: tx.user.id }).andWhere(publicAd).getRawAndEntities();
+    const a = entities[0];
     if (!a) throw conflict("This product is no longer available");
     if (a.merchantId === tx.user.id) throw badRequest("You can’t place an order for your own product");
-    const owner = await tx.em.findOne(UserEntity, { where: { id: a.merchantId } });
-    if (!owner?.active) throw conflict("This product is no longer available");
     const qty = Number(p.qty);
     if (!Number.isInteger(qty) || qty < 1) throw badRequest("Enter a whole number of units");
     if (qty > a.availableQty) throw conflict(`Only ${a.availableQty} units available`);
@@ -311,16 +316,14 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     if (!a.payments.includes(method)) throw badRequest("Pick a payment method available for this product");
 
     const iBuy = a.side === "sell";
-    const buyerId = iBuy ? tx.user.id : owner.id;
-    const sellerId = iBuy ? owner.id : tx.user.id;
-    if (iBuy) {
-      if (!canSell(owner)) throw conflict("This seller can't sell right now");
-      if (!(await this.hasPayTo(tx, owner.id, [method]))) throw conflict("Payment method no longer available. Refresh the listing.");
-    } else {
-      if (!canSell(tx.user)) throw forbidden(SELL_BLOCKED);
-      if (!(await this.hasPayTo(tx, tx.user.id, [method]))) throw badRequest("Add details for the selected payment method in Profile before selling");
+    const buyerId = iBuy ? tx.user.id : a.merchantId;
+    const sellerId = iBuy ? a.merchantId : tx.user.id;
+    if (!iBuy && !canSell(tx.user)) throw forbidden(SELL_BLOCKED);
+    if (!supports(raw[0], method)) {
+      if (iBuy) throw conflict("Payment method no longer available. Refresh the listing.");
+      throw badRequest("Add details for the selected payment method in Profile before selling");
     }
-    const open = await tx.em.count(P2POrderEntity, { where: { buyerId, status: "pending_payment" } });
+    const open = Number(raw[0].unpaid);
     if (open >= MAX_OPEN_BUYS) throw conflict(iBuy ? "Pay or cancel your unpaid orders first" : "This buyer has too many unpaid orders right now");
 
     // sell ads may ask the buyer for an email (e.g. for activation); otherwise any email sent is ignored
@@ -332,22 +335,32 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     }
 
     const now = Date.now();
+    // Hold stock and allocate the reference together. A failed insert or note
+    // rolls both back, and a failed hold must never consume a reference.
+    const [hold]: { value: string }[] = await tx.em.query(
+      `WITH held AS (
+         UPDATE p2p_ads SET available_qty = available_qty - $2
+         WHERE id = $1 AND available_qty >= $2 RETURNING id
+       )
+       INSERT INTO counters(key, value) SELECT 'P2P', 1 FROM held
+       ON CONFLICT (key) DO UPDATE SET value = counters.value + 1 RETURNING value`,
+      [a.id, qty],
+    );
+    if (!hold) throw conflict("Insufficient stock. Refresh the listing.");
     const o = tx.em.create(P2POrderEntity, {
-      id: newId("po"), ref: `P2P-${1000 + (await nextCounter(tx.em, "P2P"))}`, adId: a.id, buyerId, sellerId, product, qty, price, amount,
+      id: newId("po"), ref: `P2P-${1000 + Number(hold.value)}`, adId: a.id, buyerId, sellerId, product, qty, price, amount,
       paymentMethod: method, status: "pending_payment", createdAt: now, expiresAt: now + a.payWindowMin * MIN, buyerEmail,
       // automatic delivery is copied now, so later edits of the ad don't change what this buyer gets
       deliveryLink: iBuy ? a.deliveryLink : null, deliveryFile: iBuy ? a.deliveryFile : null,
     });
-    await tx.em.save(o);
-    a.availableQty -= qty;
-    await tx.em.save(a);
+    await tx.em.insert(P2POrderEntity, o);
     await this.sys(tx, o.id, `Order total is ${rupees(amount)} via ${method}. ${qty} unit${qty > 1 ? "s" : ""} held for the buyer for ${a.payWindowMin} minutes.`);
 
     // ring the ad owner (Zomato-style): a full-screen alert in their open apps, a loud push when the phone app is closed.
     // buyerName is whoever placed the order — on a buy ad that is the seller.
     const alert = { id: o.id, ref: o.ref, product, qty, amount, buyerName: tx.user.name, side: a.side, paymentMethod: method, expiresAt: o.expiresAt, at: now };
-    tx.afterCommit(async () => this.alerts.emit(owner.id, "p2p_order", alert));
-    this.push.notify(tx, [owner.id], {
+    tx.afterCommit(async () => this.alerts.emit(a.merchantId, "p2p_order", alert));
+    this.push.notify(tx, [a.merchantId], {
       title: `New order · ${o.ref}`,
       body: iBuy ? `${tx.user.name} ordered ${qty} × ${product} · ${rupees(amount)}` : `${tx.user.name} wants to sell you ${qty} × ${product} · ${rupees(amount)}`,
       // kind "new": the web app shows its own full-screen alert for this one (p2p_order above), not a notice

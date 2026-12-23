@@ -15,11 +15,11 @@ export class OpsController {
   @Public() @Get("health")
   async health() {
     const started = Date.now();
-    await this.uow.manager.query("SELECT 1");
+    const version = await this.uow.version(); // also verifies the database is reachable
     const dbLatencyMs = Date.now() - started;
     // redis: "off" (no REDIS_URL — memory is used), "up", or "down" (memory is used until it is back)
     const redis = !this.redis.client ? "off" : this.redis.ready ? "up" : "down";
-    return { ok: true, db: "up", dbLatencyMs, redis, version: await this.uow.version(), time: new Date().toISOString() };
+    return { ok: true, db: "up", dbLatencyMs, redis, version, time: new Date().toISOString() };
   }
 
   /** Admin only: wipe and restore the demo data (needs ALLOW_RESET=true). */

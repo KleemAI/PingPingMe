@@ -22,7 +22,7 @@ const WRITE_LOCK = 724_001;
 /**
  * All writes go through here:
  *   BEGIN → advisory lock (one writer at a time, safe across several API instances and with Neon's pooler)
- *   → business rule → bump data version → COMMIT → notify Socket.IO → after-commit jobs.
+ *   + reserve data version → business rule → COMMIT → notify Socket.IO → after-commit jobs.
  * If the handler throws, nothing is written.
  */
 @Injectable()
@@ -37,10 +37,17 @@ export class UnitOfWork {
     const jobs: (() => Promise<unknown>)[] = [];
     const scope: ChangeScope = { groups: [], users: [] };
     const { result, version } = await this.ds.transaction(async (em) => {
-      await em.query("SELECT pg_advisory_xact_lock($1)", [WRITE_LOCK]);
+      // Keep the lock and version increment in one round trip. The handler runs in a
+      // subsequent statement with a fresh snapshot after waiting for the previous writer.
+      // On failure the increment rolls back with the business changes.
+      const [counter]: { value: string }[] = await em.query(
+        `INSERT INTO counters(key, value)
+         SELECT 'version', 1 FROM pg_advisory_xact_lock($1)
+         ON CONFLICT (key) DO UPDATE SET value = counters.value + 1 RETURNING value`,
+        [WRITE_LOCK],
+      );
       const result = await fn({ em, user, afterCommit: (f) => jobs.push(f), onlyGroup: (id) => scope.groups.push(id), onlyUsers: (...ids) => scope.users.push(...ids) });
-      const version = await nextCounter(em, "version");
-      return { result, version };
+      return { result, version: Number(counter.value) };
     });
     this.bus.emit(version, scope);
     for (const job of jobs) await job().catch((e) => this.log.error(`after-commit job failed: ${e?.message ?? e}`));

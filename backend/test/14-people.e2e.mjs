@@ -44,7 +44,9 @@ test("username search excludes yourself and respects customer and reseller visib
   assert.equal(found[0].hint, "@market.falcon");
   assert.ok((await searchPeople(rahul, "ket.fal")).some((p) => p.id === rixitId));
   assert.deepEqual(await searchPeople(rahul, "m"), []);
-  for (const q of ["Rixit Shah", rixitEmail, rixitEmail.split("@")[0]]) {
+  // The contact picker supports display names and @usernames, never private email/phone lookup.
+  assert.ok((await searchPeople(rahul, "Rixit Shah")).some(p => p.id === rixitId));
+  for (const q of [rixitEmail, rixitEmail.split("@")[0]]) {
     assert.ok(!(await searchPeople(rahul, q)).some((p) => p.id === rixitId));
   }
 
