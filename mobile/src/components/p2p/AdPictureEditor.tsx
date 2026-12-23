@@ -3,6 +3,7 @@ import { Image, Modal, Pressable, StyleSheet, View, type GestureResponderEvent }
 import { Ionicons } from "@expo/vector-icons";
 import type { ImagePickerAsset } from "expo-image-picker";
 import { useTheme } from "@/lib/theme";
+import { PHOTO_EDGE, PHOTO_QUALITY } from "@/shared/productPhotos";
 import { ModalSafeArea } from "../ModalSafeArea";
 import { Button, T } from "../ui";
 
@@ -64,10 +65,17 @@ export function AdPictureEditor({ asset, onCancel, onSave }: {
     try {
       const { ImageManipulator, SaveFormat } = await import("expo-image-manipulator");
       const editor = ImageManipulator.manipulate(asset.uri);
-      if (rotation) editor.rotate(rotation);
-      const result = await editor.crop(area).renderAsync();
-      const output = await result.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
-      onSave({ ...output, fileName: `listing-${Date.now()}.jpg`, mimeType: "image/jpeg" });
+      try {
+        if (rotation) editor.rotate(rotation);
+        editor.crop(area);
+        if (side > PHOTO_EDGE) editor.resize({ width: PHOTO_EDGE, height: PHOTO_EDGE });
+        const result = await editor.renderAsync();
+        try {
+          const png = asset.mimeType === "image/png";
+          const output = await result.saveAsync({ format: png ? SaveFormat.PNG : SaveFormat.JPEG, compress: PHOTO_QUALITY });
+          onSave({ ...output, fileName: `listing-${Date.now()}.${png ? "png" : "jpg"}`, mimeType: png ? "image/png" : "image/jpeg" });
+        } finally { result.release(); }
+      } finally { editor.release(); }
     } catch {
       setFailed(true);
       setSaving(false);

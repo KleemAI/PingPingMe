@@ -29,7 +29,7 @@ export const completionText = (m: Merchant) => (m.trades + m.cancelled ? pct((m.
 export const positiveText = (m: Merchant) => (m.ratingsTotal ? pct((m.ratingsPos / m.ratingsTotal) * 100) : "—");
 
 /** Sell ads only: ask the buyer for an email, and automatic delivery (a link and/or a file: a new File to upload, or the id of the one already set). */
-export type AdOptions = { askEmail: boolean; delivery: "manual" | "auto"; deliveryLink?: string; deliveryFile?: File | string };
+export type AdOptions = { images?: string[]; askEmail: boolean; delivery: "manual" | "auto"; deliveryLink?: string; deliveryFile?: File | string };
 export type NewAd = Pick<P2PAd, "side" | "product" | "price" | "totalQty" | "minAmount" | "maxAmount" | "payments" | "payWindowMin" | "terms"> & Partial<AdOptions>;
 
 /** A rough shape check — the server has the final say. */

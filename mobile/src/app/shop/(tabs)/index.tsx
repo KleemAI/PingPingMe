@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { FlatList, Image, View } from "react-native";
+import { FlatList, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useCustomer } from "@/lib/store";
 import { screenSurface, useTheme } from "@/lib/theme";
+import { ProductGallery } from "@/components/ProductGallery";
 import { rupees } from "@/lib/format";
 import type { CustomerProduct } from "@/lib/types";
 import { Button, Chips, Empty, Input, Pill, SearchBar, Select, Sheet, T } from "@/components/ui";
@@ -11,7 +12,7 @@ import { Button, Chips, Empty, Input, Pill, SearchBar, Select, Sheet, T } from "
 /** Catalogue: browse, then "Ask for price" → a request for our team (the quote arrives in Chat). */
 export default function Products() {
   const { c } = useTheme();
-  const { cs, server, token, refresh } = useCustomer();
+  const { cs, refresh } = useCustomer();
   const [cat, setCat] = useState("All");
   const [q, setQ] = useState("");
   const [ask, setAsk] = useState<CustomerProduct | "general" | null>(null);
@@ -19,7 +20,6 @@ export default function Products() {
   const cats = useMemo(() => ["All", ...Array.from(new Set(cs.products.map((p) => p.category)))], [cs.products]);
   const term = q.trim().toLowerCase();
   const list = cs.products.filter((p) => (cat === "All" || p.category === cat) && (!term || p.name.toLowerCase().includes(term) || p.description.toLowerCase().includes(term)));
-  const img = (id: string) => ({ uri: `${server.replace(/\/$/, "")}/api/v1/files/${id}`, headers: { Authorization: `Bearer ${token ?? ""}` } });
 
   return (
     <View style={{ flex: 1, ...screenSurface(c, c.screen) }}>
@@ -39,7 +39,7 @@ export default function Products() {
         renderItem={({ item: p }) => (
           <View style={{ flexDirection: "row", gap: 12, backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border, padding: 14 }}>
             <View style={{ width: 88, height: 96, borderRadius: 10, backgroundColor: c.card2, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
-              {p.image ? <Image source={img(p.image.id)} style={{ width: 88, height: 96 }} resizeMode="cover" accessibilityLabel={p.name} /> : <Ionicons name="image-outline" size={26} color={c.muted} />}
+              {p.image ? <ProductGallery product={p} name={p.name} /> : <Ionicons name="image-outline" size={26} color={c.muted} />}
             </View>
             <View style={{ flex: 1, gap: 6 }}>
               <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>

@@ -1,12 +1,11 @@
-import { useEffect, useState } from "react";
-import { Image, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Text } from "@/components/Typography";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/lib/theme";
 import { completionText, deliveryText, fromPrice, inr, positiveText } from "@/lib/p2p";
 import { useStore } from "@/lib/store";
-import { fileUri } from "@/lib/media";
+import { ProductGallery } from "./ProductGallery";
 import type { Merchant, P2PAd } from "@/lib/p2p-types";
 import { Avatar, Pill, T } from "./ui";
 import { GlassCard, GlassPill, useGlass } from "./p2p/glass";
@@ -83,23 +82,13 @@ export function categoryIcon(category?: string): IconName {
 }
 
 /** The listing's picture (or a dark tile with its category icon). */
-export function ListingImage({ ad, size, radius = 16 }: { ad: P2PAd; size: number; radius?: number }) {
+export function ListingImage({ ad, size, radius = 16, previewOnly = false }: { ad: P2PAd; size: number; radius?: number; previewOnly?: boolean }) {
   const g = useGlass();
-  const { server, token } = useStore();
-  const id = ad.image?.id;
-  const [image, setImage] = useState<{ key: string; uri: string | null }>();
-  const key = JSON.stringify([id, server, token]);
-  const uri = image?.key === key ? image.uri : null;
-  useEffect(() => {
-    let live = true;
-    if (id) fileUri(id, server, token).then((u) => { if (live) setImage({ key, uri: u }); });
-    return () => { live = false; };
-  }, [key, id, server, token]);
   return (
     <View style={{ width: size, height: size, borderRadius: radius, overflow: "hidden", backgroundImage: g.tile, borderWidth: 1, borderColor: g.border, alignItems: "center", justifyContent: "center" }}>
-      {uri
-        ? <Image source={{ uri }} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} resizeMode="cover" accessibilityLabel={ad.product} />
-        : <Ionicons name={id ? "image-outline" : categoryIcon(ad.category)} size={size * 0.42} color={g.muted} />}
+      {ad.image
+        ? <ProductGallery product={ad} name={ad.product} previewOnly={previewOnly} />
+        : <Ionicons name={categoryIcon(ad.category)} size={size * 0.42} color={g.muted} />}
     </View>
   );
 }
@@ -163,7 +152,7 @@ export function ListingCard({ ad, m }: { ad: P2PAd; m?: Merchant }) {
   return (
     <GlassCard onPress={open} radius={16} style={{ padding: 16, gap: 12 }}>
       <View style={{ flexDirection: "row", gap: 14 }}>
-        <ListingImage ad={ad} size={108} />
+        <ListingImage ad={ad} size={108} previewOnly />
         <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
           <View style={{ gap: 1 }}>
             <Text style={{ color: g.muted, fontSize: 12, fontWeight: "600", letterSpacing: 0.4 }}>{label}</Text>

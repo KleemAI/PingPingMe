@@ -3,6 +3,7 @@ import type {
   Product, Request, Reseller, SavedReply, Settings, User,
 } from "../common/contract";
 import { clean } from "../common/util";
+import { photoFields } from "../common/product-photos";
 import type {
   ActivityEntity, AssignmentEntity, CaseEntity, CaseEvidenceEntity, CaseHistoryEntity, CompanyEntity, ContactEntity,
   ConversationEntity, MessageEntity, OrderEntity, OrderHistoryEntity, QuoteEntity, QuoteRevisionEntity, ReminderEntity,
@@ -117,7 +118,7 @@ export const toOrder = (o: OrderEntity, history: OrderHistoryEntity[]): Order =>
   }) as Order;
 };
 
-export const toProduct = (p: ProductEntity): Product => clean({ ...p }) as Product;
+export const toProduct = (p: ProductEntity): Product => clean({ ...p, ...photoFields(p.image) }) as Product;
 
 export const toCase = (c: CaseEntity, evidence: CaseEvidenceEntity[], history: CaseHistoryEntity[]): MediationCase =>
   clean({

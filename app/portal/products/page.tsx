@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { ImageOff, Plus, ShoppingBag } from "lucide-react";
-import { useReseller, useStore } from "@/lib/client/store";
+import { useReseller } from "@/lib/client/store";
 import { dateTime, rupees } from "@/lib/format";
-import type { Attachment, ResellerProduct } from "@/lib/types";
+import { ProductGallery, useProductPhotos } from "@/components/ProductPhotos";
+import type { ResellerProduct } from "@/lib/types";
 import { Button, Empty, Field, Modal, Pill, inputCls } from "@/components/ui";
 
 const STATUS = { pending: { label: "Waiting for review", tone: "amber" }, approved: { label: "Live", tone: "green" }, rejected: { label: "Not approved", tone: "red" } } as const;
@@ -28,8 +29,7 @@ export default function PortalProducts() {
         {rs.products.map((p) => (
           <div key={p.id} className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-4 py-3 last:border-0">
             <div className="glass-tile flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[14px]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {p.image ? <img src={`/api/files/${p.image.id}`} alt="" className="h-full w-full object-cover" /> : <ImageOff size={18} className="text-[var(--muted)]" />}
+              {p.image ? <ProductGallery product={p} name={p.name} /> : <ImageOff size={18} className="text-[var(--muted)]" />}
             </div>
             <div className="min-w-[200px] flex-1">
               <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{p.name}</span><Pill tone={STATUS[p.status].tone}>{STATUS[p.status].label}</Pill></div>
@@ -47,13 +47,18 @@ export default function PortalProducts() {
 
 function ProposeModal({ product, onClose }: { product: ResellerProduct | null; onClose: () => void }) {
   const { rs, act } = useReseller();
-  const { upload } = useStore();
+  const photos = useProductPhotos(product ?? undefined);
   const [f, setF] = useState({ name: product?.name ?? "", description: product?.description ?? "", category: product?.category ?? rs!.categories[0], kind: product?.kind ?? "product", resellerPrice: product?.resellerPrice ? String(product.resellerPrice) : "", unit: product?.unit ?? "piece" });
-  const [image, setImage] = useState<Attachment | undefined>(product?.image);
+  const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    act("portal.product", { id: product?.id, ...f, image: image && image.id !== product?.image?.id ? image.id : undefined }, product ? "Sent for review again" : "Sent to our team for review").then(onClose).catch(() => {});
+    if (busy) return;
+    setBusy(true);
+    try {
+      const images = await photos.save();
+      if (images) await act("portal.product", { id: product?.id, ...f, images }, product ? "Sent for review again" : "Sent to our team for review").then(onClose).catch(() => {});
+    } finally { setBusy(false); }
   };
   return (
     <Modal open onClose={onClose} title={product ? "Edit proposal" : "Propose a product or service"}>
@@ -67,10 +72,8 @@ function ProposeModal({ product, onClose }: { product: ResellerProduct | null; o
           <Field label="Your price (₹, optional)"><input value={f.resellerPrice} onChange={set("resellerPrice")} inputMode="decimal" className={inputCls} /></Field>
           <Field label="Per"><input value={f.unit} onChange={set("unit")} maxLength={30} className={inputCls} /></Field>
         </div>
-        <Field label="Picture">
-          <input type="file" accept="image/*" onChange={async (e) => { const file = e.target.files?.[0]; if (file) setImage(await upload(file).catch(() => image)); }} className="text-[13px]" />
-        </Field>
-        <Button type="submit" className="w-full">{product ? "Save & send for review" : "Send for review"}</Button>
+        {photos.picker(busy)}
+        <Button type="submit" disabled={busy} className="w-full">{product ? "Save & send for review" : "Send for review"}</Button>
       </form>
     </Modal>
   );

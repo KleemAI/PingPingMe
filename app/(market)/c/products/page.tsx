@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ProductGallery } from "@/components/ProductPhotos";
 import { useMemo, useState } from "react";
 import { ImageOff, Search, ShoppingBag } from "lucide-react";
 import { useStore } from "@/lib/client/store";
@@ -50,8 +51,7 @@ export default function Products() {
           <article key={p.id} className="glass flex min-w-0 flex-col gap-4 rounded-2xl p-4 transition hover:border-[var(--accent-strong)]">
             <div className="glass-tile flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[16px]">
               {p.image
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={`/api/files/${p.image.id}`} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+                ? <ProductGallery product={p} name={p.name} />
                 : <ImageOff size={30} className="text-[var(--muted)]" aria-hidden />}
             </div>
             <div className="flex flex-1 flex-col gap-1.5 px-1 pb-1">

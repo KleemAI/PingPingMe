@@ -1,6 +1,7 @@
 import { Column, Entity, Generated, Index, PrimaryColumn } from "typeorm";
 import { TS, TS_NULL, decimal } from "../transformers";
 import type { Attachment } from "../../common/contract";
+import type { ProductPhoto } from "../../common/product-photos";
 
 /** A listing on the P2P market. `merchant_id` is a user id (team member, reseller user or customer). */
 @Entity("p2p_ads")
@@ -21,7 +22,7 @@ export class P2PAdEntity {
   @Column({ type: "text", nullable: true }) terms: string | null;
   /** shop-style listing: category chip, picture, unit text next to the price, and priced options ("plans") */
   @Column({ type: "varchar", length: 40, nullable: true }) category: string | null;
-  @Column({ type: "jsonb", nullable: true }) image: Attachment | null;
+  @Column({ type: "jsonb", nullable: true }) image: ProductPhoto | null;
   @Column({ type: "varchar", length: 30, nullable: true }) unit: string | null;
   @Column({ type: "jsonb", default: () => "'[]'" }) plans: { id: string; label: string; price: number; soldOut?: boolean }[];
   /** sell ads only: the buyer must give an email (e.g. for activation) when ordering */

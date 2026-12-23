@@ -1,17 +1,16 @@
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Image, Platform, Pressable, Switch, View } from "react-native";
+import { Pressable, Switch, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { subtotal } from "@/shared/p2pMoney";
 import { useTheme } from "@/lib/theme";
 import { useStore } from "@/lib/store";
 import { inr, METHODS, useP2P } from "@/lib/p2p";
 import type { P2PAd, PaymentMethod } from "@/lib/p2p-types";
-import { Button, Chips, Empty, Input, Select, Sheet, T } from "@/components/ui";
+import { Button, Chips, Empty, Input, Select, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
-import { AdPictureEditor } from "@/components/p2p/AdPictureEditor";
+import { useProductPhotos } from "@/components/ProductPhotos";
 
 const CATEGORIES = ["Courses", "AI tools", "Clothing", "3D Models", "Games", "Subscriptions", "Electronics"];
 const num = (v: string) => Number(v.trim().replace(/,/g, ""));
@@ -89,6 +88,7 @@ function DeliveryOptions({ v, onChange }: { v: Opts; onChange: (v: Opts) => void
 function EditOptions({ ad }: { ad: P2PAd }) {
   const { c } = useTheme();
   const { run } = useP2P();
+  const photos = useProductPhotos(ad);
   const [o, setO] = useState(() => optsOf(ad));
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -97,14 +97,17 @@ function EditOptions({ ad }: { ad: P2PAd }) {
     if ("error" in p) return setErr(String(p.error));
     setBusy(true);
     try {
-      await run("p2p.ad.options", { id: ad.id, ...p }, "Saved — new orders use these options");
+      const images = await photos.save();
+      if (!images) return;
+      await run("p2p.ad.options", { id: ad.id, images, ...p }, "Saved — new orders use these options");
       router.back();
     } catch { /* toast shown */ } finally { setBusy(false); }
   };
   return (
-    <ScrollPad>
-      <Stack.Screen options={{ title: "Email & delivery" }} />
+    <ScrollPad keyboardShouldPersistTaps="handled">
+      <Stack.Screen options={{ title: "Edit listing" }} />
       <T weight="600" size={16}>{ad.product}</T>
+      {photos.picker(busy)}
       <DeliveryOptions v={o} onChange={(x) => { setO(x); setErr(""); }} />
       <T size={12.5} muted>Open orders keep the delivery they were placed with.</T>
       {!!err && <T size={13.5} color={c.danger}>{err}</T>}
@@ -125,14 +128,11 @@ export default function NewAdScreen() {
 
 function NewAd() {
   const { c } = useTheme();
-  const { upload, toast } = useStore();
+  const photos = useProductPhotos();
   const { s, me, canSell, run } = useP2P();
   const [f, setF] = useState({ product: "", category: "", unit: "", price: "", qty: "", window: "30", terms: "" });
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [image, setImage] = useState<{ id: string; uri: string } | null>(null);
-  const [picture, setPicture] = useState<ImagePicker.ImagePickerAsset>();
-  const [choosing, setChoosing] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [payments, setPayments] = useState<PaymentMethod[]>([me.payTo?.bank && !me.payTo.upi ? "Bank transfer" : "UPI"]);
   const [opts, setOpts] = useState<Opts>(() => optsOf());
   const [err, setErr] = useState("");
@@ -142,33 +142,6 @@ function NewAd() {
   const qty = num(f.qty);
   const usePlans = plans.length > 0;
   const prices = usePlans ? plans.filter((p) => num(p.price) > 0).map((p) => num(p.price)) : [num(f.price)].filter((x) => x > 0);
-
-  const pickImage = async (camera = false) => {
-    setChoosing(false);
-    let a: ImagePicker.ImagePickerAsset | undefined;
-    try {
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        return toast("Allow camera access to take a picture", "error");
-      }
-      const launch = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-      const r = await launch({ mediaTypes: ["images"], quality: 1, allowsEditing: false });
-      if (r.canceled || !r.assets[0]) return;
-      a = r.assets[0];
-    } catch (e) {
-      return toast(`Couldn't open your photos${e instanceof Error && e.message ? ` (${e.message})` : ""}`, "error");
-    }
-    if (Platform.OS === "web") return savePicture(a);
-    setPicture(a);
-  };
-
-  const savePicture = async (a: ImagePicker.ImagePickerAsset) => {
-    setPicture(undefined);
-    setUploading(true);
-    try {
-      const up = await upload({ uri: a.uri, name: a.fileName ?? `listing-${Date.now()}.jpg`, mimeType: a.mimeType ?? "image/jpeg", size: a.fileSize ?? undefined, file: a.file ?? undefined });
-      setImage({ id: up.id, uri: a.uri });
-    } catch { /* toast shown */ } finally { setUploading(false); }
-  };
 
   const submit = async () => {
     if (!f.product.trim()) return setErr("Enter the product name");
@@ -182,18 +155,23 @@ function NewAd() {
     const o = optsPayload(opts);
     if ("error" in o) return setErr(String(o.error));
     const low = Math.min(...prices), high = Math.max(...prices);
-    await run("p2p.ad.create", {
-      side: "sell", product: f.product.trim(), category: f.category.trim() || undefined, unit: f.unit.trim() || undefined, image: image?.id,
-      price: low, totalQty: qty, minAmount: low, maxAmount: subtotal(high, qty), payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined,
-      plans: usePlans ? plans.map((p) => ({ label: p.label.trim(), price: num(p.price), soldOut: p.soldOut || undefined })) : undefined,
-      ...o,
-    }, canSell ? "Your product is live on the market" : "Ad saved in My ads. Pending verification.");
-    if (canSell) router.back();
-    else router.dismissTo("/p2p/ads");
+    setBusy(true);
+    try {
+      const images = await photos.save();
+      if (!images) return;
+      await run("p2p.ad.create", {
+        side: "sell", product: f.product.trim(), category: f.category.trim() || undefined, unit: f.unit.trim() || undefined, images,
+        price: low, totalQty: qty, minAmount: low, maxAmount: subtotal(high, qty), payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined,
+        plans: usePlans ? plans.map((p) => ({ label: p.label.trim(), price: num(p.price), soldOut: p.soldOut || undefined })) : undefined,
+        ...o,
+      }, canSell ? "Your product is live on the market" : "Ad saved in My ads. Pending verification.");
+      if (canSell) router.back();
+      else router.dismissTo("/p2p/ads");
+    } finally { setBusy(false); }
   };
 
   return (
-    <ScrollPad>
+    <ScrollPad keyboardShouldPersistTaps="handled">
       {!canSell && (
         <View style={{ backgroundColor: c.note, borderColor: c.noteBorder, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 }}>
           <T size={14} weight="600" color={c.noteText}>Pending verification</T>
@@ -206,32 +184,7 @@ function NewAd() {
         </Pressable>
       )}
 
-      {picture && <AdPictureEditor asset={picture} onCancel={() => setPicture(undefined)} onSave={savePicture} />}
-      <Sheet open={choosing} title={image ? "Change picture" : "Add a picture"} onClose={() => setChoosing(false)}>
-        <View style={{ flexDirection: "row", justifyContent: "space-evenly", paddingVertical: 16 }}>
-          {(["Camera", "Gallery"] as const).map(label => (
-            <Pressable key={label} accessibilityRole="button" onPress={() => pickImage(label === "Camera")}
-              style={{ alignItems: "center", gap: 8, minWidth: 84 }}>
-              <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name={label === "Camera" ? "camera-outline" : "images-outline"} size={26} color={c.accentStrong} />
-              </View>
-              <T weight="600">{label}</T>
-            </Pressable>
-          ))}
-        </View>
-      </Sheet>
-      <Pressable disabled={uploading} onPress={() => Platform.OS === "web" ? pickImage() : setChoosing(true)} accessibilityRole="button" accessibilityLabel={image ? "Change picture" : "Add a picture"}
-        style={{ alignSelf: "center", width: 140, height: 140, borderRadius: 18, borderWidth: 1.5, borderStyle: image ? "solid" : "dashed", borderColor: c.borderStrong, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: c.card2 }}>
-        {uploading ? <ActivityIndicator color={c.accentStrong} />
-          : image ? <>
-            <Image source={{ uri: image.uri }} style={{ width: 140, height: 140 }} />
-            <View style={{ position: "absolute", right: 6, bottom: 6, backgroundColor: c.primary, padding: 8, borderRadius: 22 }}>
-              <Ionicons name="camera" size={20} color={c.onPrimary} />
-            </View>
-          </>
-          : <View style={{ alignItems: "center", gap: 4 }}><Ionicons name="image-outline" size={34} color={c.muted} /><T size={12.5} muted>Add a picture</T></View>}
-      </Pressable>
-
+      {photos.picker(busy)}
       <Input label="Product name" value={f.product} onChangeText={set("product")} placeholder="e.g. Draftly AI · Creator" maxLength={80} />
       <View style={{ gap: 4 }}>
         <T size={12.5} muted weight="500">Category</T>
@@ -290,7 +243,7 @@ function NewAd() {
       <Input label="Your terms (optional)" multiline value={f.terms} onChangeText={set("terms")} maxLength={500} placeholder="e.g. Code sent in the chat within 5 minutes after payment." />
       {prices.length > 0 && qty > 0 && <T size={12.5} muted>From {inr(Math.min(...prices))}{f.unit ? ` ${f.unit}` : ""} · {qty} available</T>}
       {!!err && <T size={13.5} color={c.danger}>{err}</T>}
-      <Button title={canSell ? "Publish" : "Save ad"} onPress={submit} disabled={(canSell && noPayTo) || uploading} />
+      <Button title={canSell ? "Publish" : "Save ad"} onPress={submit} disabled={(canSell && noPayTo) || busy} />
     </ScrollPad>
   );
 }

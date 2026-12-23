@@ -409,6 +409,7 @@ export type Product = {
   price?: number; // customer price — never shown to resellers
   unit: string;
   image?: Attachment;
+  images?: Attachment[];
   active: boolean;
   status: "pending" | "approved" | "rejected";
   resellerId?: string; // proposed by this reseller — never shown to customers

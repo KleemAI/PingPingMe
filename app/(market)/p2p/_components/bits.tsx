@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ProductGallery } from "@/components/ProductPhotos";
 import { BadgeCheck, BookOpen, Box, ChevronRight, Clock, Gamepad2, ImageIcon, Shirt, Smartphone, Tag, Zap } from "lucide-react";
 import type { Merchant, P2PAd } from "@/lib/p2p/types";
 import { completionText, positiveText } from "@/lib/p2p/store";
@@ -58,8 +59,7 @@ export function ListingImage({ ad, size = 108 }: { ad: P2PAd; size?: number }) {
   return (
     <div className="glass-tile relative flex shrink-0 items-center justify-center overflow-hidden rounded-2xl text-[var(--muted)]" style={{ width: size, height: size }}>
       {ad.image
-        // eslint-disable-next-line @next/next/no-img-element
-        ? <img src={`/api/files/${ad.image.id}`} alt={ad.product} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+        ? <ProductGallery product={ad} name={ad.product} />
         : <Icon size={size * 0.4} strokeWidth={1.5} />}
     </div>
   );

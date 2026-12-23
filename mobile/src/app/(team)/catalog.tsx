@@ -1,24 +1,26 @@
 import { useState } from "react";
-import { FlatList, Image, View } from "react-native";
+import { FlatList, View } from "react-native";
 import { useTeam } from "@/lib/store";
 import { screenSurface, useTheme } from "@/lib/theme";
+import { ProductGallery } from "@/components/ProductGallery";
 import { rupees } from "@/lib/format";
 import type { Product } from "@/lib/types";
-import { Button, Chips, Empty, Input, Pill, Sheet, T } from "@/components/ui";
+import { useProductPhotos } from "@/components/ProductPhotos";
+import { Button, Chips, Empty, Input, Pill, Select, Sheet, T } from "@/components/ui";
 
 type F = "pending" | "live" | "hidden";
 
-/** Team: review reseller proposals (set the customer price) and show / hide products. Adding products: website → Catalog. */
+/** Team: review reseller proposals (set the customer price) and show / hide products. */
 export default function Catalog() {
   const { c } = useTheme();
-  const { db, act, server, token } = useTeam();
+  const { db, act } = useTeam();
   const products = db.products ?? [];
   const [f, setF] = useState<F>(products.some((p) => p.status === "pending") ? "pending" : "live");
+  const [edit, setEdit] = useState<Product | "new" | null>(null);
   const [review, setReview] = useState<Product | null>(null);
   const live = (p: Product) => p.status === "approved" && p.active;
   const list = products.filter((p) => (f === "pending" ? p.status === "pending" : f === "live" ? live(p) : !live(p) && p.status !== "pending"));
   const reseller = (id?: string) => db.resellers.find((r) => r.id === id)?.name;
-  const img = (id: string) => ({ uri: `${server.replace(/\/$/, "")}/api/v1/files/${id}`, headers: { Authorization: `Bearer ${token ?? ""}` } });
   const payload = (p: Product) => ({ id: p.id, name: p.name, description: p.description, category: p.category, kind: p.kind, price: p.price ?? "", unit: p.unit });
 
   return (
@@ -32,12 +34,15 @@ export default function Catalog() {
         data={list}
         keyExtractor={(p) => p.id}
         contentContainerStyle={{ paddingBottom: 40 }}
-        ListHeaderComponent={<T muted size={12.5} style={{ paddingHorizontal: 14, paddingBottom: 8 }}>Add new products on the website (Catalog). Customers never see a reseller or their price.</T>}
+        ListHeaderComponent={<View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 8 }}>
+          <Button title="Add product" icon="add" onPress={() => setEdit("new")} />
+          <T muted size={12.5}>Customers never see a reseller or their price.</T>
+        </View>}
         ListEmptyComponent={<Empty icon="bag-handle-outline" title="Nothing here" />}
         renderItem={({ item: p }) => (
           <View style={{ flexDirection: "row", gap: 12, alignItems: "center", paddingHorizontal: 16, paddingVertical: 16, backgroundColor: c.card, borderBottomWidth: 1, borderColor: c.border }}>
             <View style={{ width: 48, height: 48, borderRadius: 10, backgroundColor: c.card2, overflow: "hidden" }}>
-              {p.image && <Image source={img(p.image.id)} style={{ width: 48, height: 48 }} />}
+              {p.image && <ProductGallery product={p} name={p.name} />}
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <T size={16} weight="600" numberOfLines={2}>{p.name}</T>
@@ -46,12 +51,48 @@ export default function Catalog() {
             </View>
             {p.status === "pending"
               ? <Button small title="Review" onPress={() => setReview(p)} />
-              : p.status === "approved" && <Button small variant="outline" title={p.active ? "Hide" : "Show"} onPress={() => act("product.save", { ...payload(p), active: !p.active }, p.active ? "Hidden from customers" : "Visible to customers")} />}
+              : p.status === "approved" && <View style={{ gap: 6 }}>
+                <Button small title="Edit" onPress={() => setEdit(p)} />
+                <Button small variant="outline" title={p.active ? "Hide" : "Show"} onPress={() => act("product.save", { ...payload(p), active: !p.active }, p.active ? "Hidden from customers" : "Visible to customers")} />
+              </View>}
           </View>
         )}
       />
+      {edit && <ProductSheet product={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} />}
       {review && <ReviewSheet product={review} reseller={reseller(review.resellerId)} onClose={() => setReview(null)} />}
     </View>
+  );
+}
+
+function ProductSheet({ product, onClose }: { product?: Product; onClose: () => void }) {
+  const { db, act } = useTeam();
+  const photos = useProductPhotos(product);
+  const [busy, setBusy] = useState(false);
+  const [f, setF] = useState({
+    name: product?.name ?? "", description: product?.description ?? "", category: product?.category ?? db.settings.categories[0],
+    kind: product?.kind ?? "product", price: product?.price ? String(product.price) : "", unit: product?.unit ?? "piece",
+  });
+  const set = (key: keyof typeof f) => (value: string) => setF((prev) => ({ ...prev, [key]: value }));
+  const save = async () => {
+    setBusy(true);
+    try {
+      const images = await photos.save();
+      if (!images) return;
+      await act("product.save", { id: product?.id, ...f, images }, product ? "Saved" : "Added to the catalog");
+      onClose();
+    } finally { setBusy(false); }
+  };
+  return (
+    <Sheet open onClose={onClose} title={product ? "Edit product" : "Add product or service"}>
+      <Input label="Name" value={f.name} onChangeText={set("name")} maxLength={200} />
+      <Input label="Description" multiline value={f.description} onChangeText={set("description")} maxLength={2000} />
+      <Select label="Category" value={f.category} onChange={set("category")} options={db.settings.categories.map((x) => ({ value: x, label: x }))} />
+      <Select label="Type" value={f.kind} onChange={set("kind")} options={[{ value: "product", label: "Product" }, { value: "service", label: "Service" }]} />
+      <Input label="Customer price (₹)" value={f.price} onChangeText={set("price")} keyboardType="decimal-pad" hint="Leave empty for “Ask for price”." />
+      <Input label="Per" value={f.unit} onChangeText={set("unit")} maxLength={30} />
+      {photos.picker(busy)}
+      <Button title={product ? "Save" : "Add product"} onPress={save} disabled={busy || !f.name.trim()} />
+    </Sheet>
   );
 }
 

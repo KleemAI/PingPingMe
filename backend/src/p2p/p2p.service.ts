@@ -12,6 +12,7 @@ import { AlertBus } from "../realtime/alerts.service";
 import { FileEntity, P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity, UserEntity } from "../database/entities";
 import { nextCounter, UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { publicAd } from "./visibility";
+import { photoFields } from "../common/product-photos";
 import { prepareFaceSimulation, readFaceSimulation } from "./face-simulation";
 import { readCameraCheck } from "./face-camera";
 
@@ -175,7 +176,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
         availableQty: a.availableQty, minAmount: a.minAmount, maxAmount: a.maxAmount, payments: (a.merchantId === me ? a.payments : allowed(a)) as P2PPaymentMethod[],
         payWindowMin: a.payWindowMin, terms: a.terms ?? undefined, featured: a.featured,
         online: a.online && !pendingReason(a), pendingReason: pendingReason(a), createdAt: a.createdAt,
-        category: a.category ?? undefined, image: a.image ?? undefined, unit: a.unit ?? undefined, plans: a.plans?.length ? a.plans : undefined,
+        category: a.category ?? undefined, ...photoFields(a.image), unit: a.unit ?? undefined, plans: a.plans?.length ? a.plans : undefined,
         ratingsPos: rated.get(a.id)?.pos ?? 0, ratingsTotal: rated.get(a.id)?.total ?? 0,
         // other users only learn that the ad delivers automatically, never the link or file
         askEmail: a.askEmail || undefined, autoDelivery: a.deliveryLink || a.deliveryFile ? true : undefined,
@@ -479,11 +480,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     if (!PAY_WINDOWS.includes(payWindowMin)) throw badRequest("Pick a payment time");
     const category = optStr(p.category, 40) ?? null;
     const unit = optStr(p.unit, 30) ?? null;
-    let image: Attachment | null = null;
-    if (p.image) {
-      [image] = await this.files.attachments(tx, [String(p.image)]);
-      if (!image?.mime.startsWith("image/")) throw badRequest("The picture must be a photo");
-    }
+    const image = await this.files.productPhotos(tx, p.images === undefined ? (p.image ? [p.image] : []) : p.images);
     const plans = (Array.isArray(p.plans) ? p.plans : []).slice(0, 8).map((x, i) => {
       const o = (x ?? {}) as Record<string, unknown>;
       const label = String(o.label ?? "").trim().slice(0, 30);
@@ -502,12 +499,13 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     return id;
   }
 
-  /** p2p.ad.options { id, askEmail?, delivery?, deliveryLink?, deliveryFile? } — change the email / delivery options of your ad.
+  /** p2p.ad.options changes photos, email and delivery. Omit images to preserve the current gallery.
    *  Replaces both options; open orders keep the delivery they were placed with. */
   async updateAdOptions(tx: Tx, p: Payload) {
     const a = await tx.em.findOne(P2PAdEntity, { where: { id: String(p.id ?? ""), merchantId: tx.user.id } });
     if (!a) throw notFound("Ad");
     Object.assign(a, await this.adOptions(tx, p, a.side as "sell" | "buy"));
+    if (p.images !== undefined) a.image = await this.files.productPhotos(tx, p.images, a.image);
     await tx.em.save(a);
   }
 

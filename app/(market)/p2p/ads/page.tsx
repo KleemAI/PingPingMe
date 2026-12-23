@@ -6,6 +6,7 @@ import { Clock, Mail, Megaphone, Paperclip, Settings2, X } from "lucide-react";
 import { completionText, inr, positiveText, useP2P, type AdOptions } from "@/lib/p2p/store";
 import type { P2PAd, P2PAttachment, PaymentMethod } from "@/lib/p2p/types";
 import { Card, Empty, inputCls } from "@/components/ui";
+import { useProductPhotos } from "@/components/ProductPhotos";
 import { InstantBadge, Stat } from "../_components/bits";
 
 /** Suggestions only — sellers can type any product. */
@@ -81,6 +82,8 @@ export default function MyAds() {
   const products = Array.from(new Set([...SUGGESTED, ...s.ads.map((a) => a.product)])).sort();
   const [f, setF] = useState({ side: "sell" as "sell" | "buy", product: "", price: "", qty: "", min: "", max: "", window: "30", terms: "", payments: [me.payTo?.bank && !me.payTo.upi ? "Bank transfer" : "UPI"] as PaymentMethod[] });
   const pending = f.side === "sell" && !canSell;
+  const photos = useProductPhotos();
+  const editPhotos = useProductPhotos();
   const [opt, setOpt] = useState<Opt>(NO_OPT);
   const [err, setErr] = useState("");
   const [toggleErr, setToggleErr] = useState("");
@@ -93,7 +96,9 @@ export default function MyAds() {
     const o = toOptions(eo);
     if (typeof o === "string") return setEditErr(o);
     setSaving(true);
-    const r = await adOptions(id, o);
+    const images = await editPhotos.save();
+    if (!images) return setSaving(false);
+    const r = await adOptions(id, { ...o, images });
     setSaving(false);
     if (!r.ok) return setEditErr(r.error);
     setEditing(null);
@@ -104,18 +109,22 @@ export default function MyAds() {
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (f.side === "sell" && canSell && f.payments.some(m => m === "UPI" ? !me.payTo?.upi : !me.payTo?.bank))
       return setErr("Add the selected payment details in Profile or choose another payment method.");
     const o = f.side === "sell" ? toOptions(opt) : undefined;
     if (typeof o === "string") return setErr(o);
     setBusy(true);
-    const r = await createAd({ side: f.side, product: f.product, price: num(f.price), totalQty: num(f.qty), minAmount: num(f.min), maxAmount: num(f.max), payments: f.payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined, ...o });
+    const images = f.side === "sell" ? await photos.save() : undefined;
+    if (images === null) return setBusy(false);
+    const r = await createAd({ images, side: f.side, product: f.product, price: num(f.price), totalQty: num(f.qty), minAmount: num(f.min), maxAmount: num(f.max), payments: f.payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined, ...o });
     setBusy(false);
     if (!r.ok) return setErr(r.error);
     if (pending) requestAnimationFrame(() => document.getElementById("my-ads")?.scrollIntoView({ block: "start" }));
     setOk(pending ? "Ad saved in My ads. Pending verification." : "Your ad is live on the market.");
     setF((x) => ({ ...x, product: "", price: "", qty: "", min: "", max: "", terms: "" }));
     setOpt(NO_OPT);
+    photos.reset();
   };
 
   return (
@@ -155,9 +164,9 @@ export default function MyAds() {
                 <div className="text-[12.5px] text-[var(--muted)]">{a.availableQty} available · {held(a.id)} held</div>
               </div>
               {a.side === "sell" && (
-                <button type="button" onClick={() => { if (editing === a.id) return setEditing(null); setEditing(a.id); setEo(optOf(a)); setEditErr(""); }} aria-expanded={editing === a.id}
+                <button type="button" disabled={saving} onClick={() => { if (editing === a.id) return setEditing(null); setEditing(a.id); editPhotos.reset(a); setEo(optOf(a)); setEditErr(""); }} aria-expanded={editing === a.id}
                   className="ml-auto flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-4 text-sm font-semibold transition hover:bg-[var(--hover)]">
-                  <Settings2 size={15} /> Options
+                  <Settings2 size={15} /> Edit listing
                 </button>
               )}
               {a.pendingReason ? (
@@ -171,12 +180,13 @@ export default function MyAds() {
               </button>}
               {editing === a.id && (
                 <div className="basis-full space-y-3 border-t border-[var(--border)] pt-4">
+                  {editPhotos.picker(saving)}
                   <SellOptions o={eo} set={(p) => { setEo((x) => ({ ...x, ...p })); setEditErr(""); }} idp={`edit-${a.id}`} />
                   <p className="text-[12.5px] text-[var(--muted)]">Open orders keep the delivery they were placed with.</p>
                   {editErr && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{editErr}</p>}
                   <div className="flex gap-3">
                     <button type="button" disabled={saving} onClick={() => saveOptions(a.id)} className="min-h-11 rounded-[14px] bg-[var(--primary)] px-5 text-[15px] font-semibold text-[var(--on-primary)] transition hover:brightness-90 disabled:opacity-45">Save options</button>
-                    <button type="button" onClick={() => setEditing(null)} className="min-h-11 rounded-[14px] border border-[var(--border-strong)] px-5 text-[15px] font-semibold hover:bg-[var(--hover)]">Cancel</button>
+                    <button type="button" disabled={saving} onClick={() => setEditing(null)} className="min-h-11 rounded-[14px] border border-[var(--border-strong)] px-5 text-[15px] font-semibold hover:bg-[var(--hover)]">Cancel</button>
                   </div>
                 </div>
               )}
@@ -200,6 +210,7 @@ export default function MyAds() {
                 Save your ad now. Only you can see it until your seller account is verified and payment details are added.
               </p>
             )}
+            {f.side === "sell" && photos.picker(busy)}
             <label className="block text-[13px] font-semibold">Product
               <input value={f.product} onChange={(e) => set({ product: e.target.value })} list="p2p-products" maxLength={80} placeholder="Type or pick a product" className={`${inputCls} mt-1.5 h-11`} />
               <datalist id="p2p-products">{products.map((p) => <option key={p} value={p} />)}</datalist>

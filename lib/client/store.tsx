@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { io, type Socket } from "socket.io-client";
 import type { AppState, ResellerState, TeamState, Attachment } from "../types";
 import { preparePhoto } from "./media";
+import { browserProductPhoto } from "@/mobile/src/shared/productPhotos";
 import { orderAlerts } from "./orderAlerts";
 import { quietly, track } from "./busy";
 import { clearOutbox } from "./outbox";
@@ -48,7 +49,7 @@ type Ctx = {
   act: (type: string, payload?: Record<string, unknown>, okText?: string, opts?: ActOpts) => Promise<unknown>;
   refresh: () => Promise<void>;
   toast: (text: string, kind?: Toast["kind"]) => void;
-  upload: (f: File) => Promise<Attachment>;
+  upload: (f: File, opts?: { productPhoto?: "original" | "edited" }) => Promise<Attachment>;
   now: number;
 };
 
@@ -195,8 +196,10 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     [refresh, toast]
   );
 
-  const upload = useCallback((picked: File) => track(async () => {
-    const { file: f, preview } = await preparePhoto(picked); // photos: 1080 px JPEG before upload (videos: 720p on the server)
+  const upload = useCallback((picked: File, opts?: { productPhoto?: "original" | "edited" }) => track(async () => {
+    const { file: f, preview } = opts?.productPhoto
+      ? { file: opts.productPhoto === "edited" ? picked : await browserProductPhoto(picked), preview: undefined }
+      : await preparePhoto(picked);
     const fd = new FormData();
     if (preview) { fd.append("preview", preview.preview); fd.append("w", String(preview.w)); fd.append("h", String(preview.h)); } // before "file"
     fd.append("file", f);

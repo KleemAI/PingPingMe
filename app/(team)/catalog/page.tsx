@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { ImageOff, Plus, ShoppingBag } from "lucide-react";
-import { useStore, useTeam } from "@/lib/client/store";
+import { useTeam } from "@/lib/client/store";
 import { dateTime, rupees } from "@/lib/format";
-import type { Attachment, Product } from "@/lib/types";
+import { ProductGallery, useProductPhotos } from "@/components/ProductPhotos";
+import type { Product } from "@/lib/types";
 import { Button, Empty, Field, Modal, PageHeader, Pill, Tabs, inputCls } from "@/components/ui";
 
 type F = "live" | "pending" | "hidden" | "all";
@@ -38,8 +39,7 @@ export default function CatalogPage() {
           {list.map((p) => (
             <div key={p.id} className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-4 py-3 last:border-0">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-[var(--panel-2)]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {p.image ? <img src={`/api/files/${p.image.id}`} alt="" className="h-full w-full object-cover" /> : <ImageOff size={18} className="text-[var(--muted)]" />}
+                {p.image ? <ProductGallery product={p} name={p.name} /> : <ImageOff size={18} className="text-[var(--muted)]" />}
               </div>
               <div className="min-w-[200px] flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -78,16 +78,18 @@ const toPayload = (p: Product) => ({ id: p.id, name: p.name, description: p.desc
 
 function ProductModal({ product, onClose }: { product: Product | null; onClose: () => void }) {
   const { team, act } = useTeam();
-  const { upload } = useStore();
+  const photos = useProductPhotos(product ?? undefined);
   const [f, setF] = useState({ name: product?.name ?? "", description: product?.description ?? "", category: product?.category ?? team!.db.settings.categories[0], kind: product?.kind ?? "product", price: product?.price ? String(product.price) : "", unit: product?.unit ?? "piece" });
-  const [image, setImage] = useState<Attachment | undefined>(product?.image);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
-    await act("product.save", { id: product?.id, ...f, image: image && image.id !== product?.image?.id ? image.id : undefined, removeImage: !image }, product ? "Saved" : "Added to the catalog").then(onClose).catch(() => {});
-    setBusy(false);
+    try {
+      const images = await photos.save();
+      if (images) await act("product.save", { id: product?.id, ...f, images }, product ? "Saved" : "Added to the catalog").then(onClose).catch(() => {});
+    } finally { setBusy(false); }
   };
   return (
     <Modal open onClose={onClose} title={product ? "Edit product" : "Add product or service"}>
@@ -100,14 +102,7 @@ function ProductModal({ product, onClose }: { product: Product | null; onClose: 
           <Field label="Customer price (₹)" hint="Leave empty for “Ask for price”"><input value={f.price} onChange={set("price")} inputMode="decimal" className={inputCls} /></Field>
           <Field label="Per"><input value={f.unit} onChange={set("unit")} maxLength={30} placeholder="piece, kg, visit…" className={inputCls} /></Field>
         </div>
-        <Field label="Picture">
-          <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {image && <img src={`/api/files/${image.id}`} alt="" className="h-14 w-14 rounded-[14px] object-cover" />}
-            <input type="file" accept="image/*" onChange={async (e) => { const file = e.target.files?.[0]; if (file) setImage(await upload(file).catch(() => image)); }} className="text-[13px]" />
-            {image && <button type="button" onClick={() => setImage(undefined)} className="text-[12.5px] text-rose-600 underline">Remove</button>}
-          </div>
-        </Field>
+        {photos.picker(busy)}
         <Button type="submit" disabled={busy} className="w-full">{product ? "Save" : "Add"}</Button>
       </form>
     </Modal>

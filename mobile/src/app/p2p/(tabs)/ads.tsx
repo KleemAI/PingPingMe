@@ -52,7 +52,7 @@ export default function MyAds() {
             {a.side === "sell" && (
               <>
                 <T muted size={12.5}>{a.delivery ? "Automatic delivery" : "You deliver yourself"}{a.askEmail ? " · asks the buyer for an email" : ""}</T>
-                <Button variant="outline" icon="create-outline" title="Email & delivery" onPress={() => router.push({ pathname: "/p2p/new-ad", params: { edit: a.id } })} />
+                <Button variant="outline" icon="create-outline" title="Edit listing" onPress={() => router.push({ pathname: "/p2p/new-ad", params: { edit: a.id } })} />
               </>
             )}
           </View>

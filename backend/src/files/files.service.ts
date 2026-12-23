@@ -3,6 +3,7 @@ import { publicAd } from "../p2p/visibility";
 import { Injectable } from "@nestjs/common";
 import { In, type EntityManager } from "typeorm";
 import type { Attachment, User } from "../common/contract";
+import { photoFields, type ProductPhoto } from "../common/product-photos";
 import { E2E_MIME } from "../common/e2e";
 import { AppError, badRequest, forbidden, notFound } from "../common/errors";
 import { VIEW_ONCE_WINDOW } from "../conversations/disappearing";
@@ -199,7 +200,7 @@ export class FilesService {
       // the team sees the business files, but a file that is only in personal chats / groups is for the people of that
       // chat (checked below), never for every team member who knows its id
       const [w]: { private: boolean; business: boolean }[] = await em.query(
-        `SELECT (EXISTS (SELECT 1 FROM p2p_ads WHERE image @> $2::jsonb)
+        `SELECT (EXISTS (SELECT 1 FROM p2p_ads WHERE image @> $2::jsonb OR image->'additional' @> $1::jsonb)
                  OR EXISTS (SELECT 1 FROM personal_messages WHERE attachments @> $1::jsonb)
                  OR EXISTS (SELECT 1 FROM group_messages WHERE attachments @> $1::jsonb)) AS private,
                 (EXISTS (SELECT 1 FROM messages WHERE attachments @> $1::jsonb)
@@ -227,7 +228,10 @@ export class FilesService {
     );
     if (gm.length) return true;
     // Listing photos follow the same visibility as their ad, even by direct URL.
-    const listing = await em.query(`SELECT 1 FROM p2p_ads ad WHERE ad.image->>'id' = $1 AND ${publicAd} LIMIT 1`, [fileId]);
+    const listing = await em.query(
+      `SELECT 1 FROM p2p_ads ad WHERE (ad.image->>'id' = $1 OR ad.image->'additional' @> $2::jsonb) AND ${publicAd} LIMIT 1`,
+      [fileId, JSON.stringify([{ id: fileId }])],
+    );
     if (listing.length) return true;
     // photos in to-do notes: whoever can see the task (its owner, or everyone for a shared task)
     const inNote = await em.query(
@@ -242,7 +246,7 @@ export class FilesService {
        SELECT 1 FROM p2p_messages m JOIN p2p_orders o ON o.id = m.order_id
          WHERE m.attachments @> $3::jsonb AND (o.buyer_id = $2 OR o.seller_id = $2)
        UNION ALL
-       SELECT 1 FROM products WHERE image @> $1::jsonb AND (status = 'approved' AND active OR reseller_id = $4)
+       SELECT 1 FROM products WHERE (image @> $1::jsonb OR image->'additional' @> $3::jsonb) AND (status = 'approved' AND active OR reseller_id = $4)
        LIMIT 1`,
       [JSON.stringify({ id: fileId }), user.id, att, user.resellerId ?? "-"],
     );
@@ -327,15 +331,33 @@ export class FilesService {
   async deleteUnused(tx: Tx, ids: string[], userId: string) {
     if (!ids.length) return;
     const unused = FILE_USED_IN.map((t) => `NOT EXISTS (SELECT 1 FROM ${t} x WHERE x.attachments @> jsonb_build_array(jsonb_build_object('id', f.id)))`).join(" AND ");
-    await tx.em.query(`DELETE FROM files f WHERE f.id = ANY($1::text[]) AND f.uploaded_by = $2 AND ${unused}`, [ids, userId]);
+    const offProducts = ["p2p_ads", "products"].map((t) =>
+      `NOT EXISTS (SELECT 1 FROM ${t} x WHERE x.image->>'id' = f.id OR x.image->'additional' @> jsonb_build_array(jsonb_build_object('id', f.id)))`).join(" AND ");
+    await tx.em.query(`DELETE FROM files f WHERE f.id = ANY($1::text[]) AND f.uploaded_by = $2 AND ${unused} AND ${offProducts}`, [ids, userId]);
+  }
+
+  /** Only accept IDs. Resolve every photo and keep the seller's order, including the cover. */
+  async productPhotos(tx: Tx, ids: unknown, current?: ProductPhoto | null): Promise<ProductPhoto | null> {
+    if (!Array.isArray(ids) || ids.length > 10 || ids.some((id) => typeof id !== "string" || !id.trim()))
+      throw badRequest("Choose up to 10 product photos");
+    if (new Set(ids).size !== ids.length) throw badRequest("Choose each photo only once");
+    // An editor may retain existing catalog photos uploaded by another team member or reseller.
+    const allowed = new Map(photoFields(current ?? null).images?.map((photo) => [photo.id, photo]));
+    const added = await this.attachments(tx, ids.filter((id) => !allowed.has(id)), true);
+    for (const photo of added) allowed.set(photo.id, photo);
+    const photos = ids.map((id) => allowed.get(id)!);
+    if (photos.some((p) => !p.mime.startsWith("image/"))) throw badRequest("Only images can be product photos");
+    const [cover, ...additional] = photos.map(({ id, name, size, mime }) => ({ id, name, size, mime }));
+    return !cover ? null : additional.length ? { ...cover, additional } : cover;
   }
 
   /** Turn attachment ids from a request body into attachment records. Resellers may only attach their own uploads. */
-  async attachments(tx: Tx, ids: unknown): Promise<Attachment[]> {
+  async attachments(tx: Tx, ids: unknown, ownOnly = false): Promise<Attachment[]> {
     if (!Array.isArray(ids) || !ids.length) return [];
     if (ids.length > 10) throw badRequest("At most 10 attachments");
     const rows = await tx.em.find(FileEntity, { where: { id: In(ids.map(String)) } });
     const foreign = rows.filter((f) => f.uploadedBy !== tx.user.id).map((f) => f.id);
+    if (ownOnly && foreign.length) throw forbidden("Only use your own uploads for product photos");
     const privateOffice = isTeam(tx.user) && foreign.length ? await this.officeUploads(tx.em, foreign) : new Set<string>();
     return ids.map((fid) => {
       const f = rows.find((r) => r.id === fid);

@@ -49,6 +49,7 @@ export type P2PAd = {
   terms?: string;
   category?: string; // e.g. "Courses", "AI tools"
   image?: { id: string; name: string; size: number; mime: string };
+  images?: { id: string; name: string; size: number; mime: string }[];
   unit?: string; // shown next to the price: "/ month", "Full course", "S-XL"
   plans?: P2PPlan[]; // options with their own price (e.g. 1 month · 3 months); the order picks one
   ratingsPos?: number; // buyers' ratings of this product (👍 out of all ratings on its orders)

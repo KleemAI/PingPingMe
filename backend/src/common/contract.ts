@@ -248,6 +248,7 @@ export type Product = {
   price?: number; // customer price — never shown to resellers
   unit: string;
   image?: Attachment;
+  images?: Attachment[];
   active: boolean;
   status: "pending" | "approved" | "rejected";
   resellerId?: string; // proposed by this reseller — never shown to customers
@@ -505,6 +506,7 @@ export type P2PAd = {
   terms?: string;
   category?: string; // e.g. "Courses", "AI tools"
   image?: { id: string; name: string; size: number; mime: string };
+  images?: { id: string; name: string; size: number; mime: string }[];
   unit?: string; // shown next to the price: "/ month", "Full course", "S-XL"
   plans?: P2PPlan[]; // options with their own price (e.g. 1 month · 3 months); the order picks one
   ratingsPos?: number; // buyers' ratings of this product (👍 out of all ratings on its orders)

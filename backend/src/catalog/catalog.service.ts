@@ -26,10 +26,12 @@ function money(v: unknown, field: string): number | null {
 export class CatalogService {
   constructor(private readonly audit: AuditService, private readonly files: FilesService) {}
 
-  private async fields(tx: Tx, p: Payload) {
+  private async fields(tx: Tx, p: Payload, current?: ProductEntity) {
     const s = need(await tx.em.findOne(SettingsEntity, { where: { id: 1 } }), "Settings");
-    const image = p.image ? (await this.files.attachments(tx, [p.image]))[0] : undefined;
-    if (image && !image.mime.startsWith("image/")) throw badRequest("The product picture must be an image");
+    const ids = p.images === undefined && p.image ? [p.image] : p.images;
+    const image = ids === undefined
+      ? (p.removeImage ? null : current?.image ?? null)
+      : await this.files.productPhotos(tx, ids, current?.image);
     return {
       name: str(p.name, "Name", 200),
       description: optStr(p.description, 2000) ?? "",
@@ -42,12 +44,12 @@ export class CatalogService {
 
   /** product.save (team) — add or edit a catalogue entry. `price` empty = customers "ask for price". */
   async save(tx: Tx, p: Payload) {
-    const f = await this.fields(tx, p);
+    const prod = p.id ? need(await tx.em.findOne(ProductEntity, { where: { id: String(p.id) } }), "Product") : undefined;
+    const f = await this.fields(tx, p, prod);
     const price = money(p.price, "price");
     const now = Date.now();
-    if (p.id) {
-      const prod = need(await tx.em.findOne(ProductEntity, { where: { id: String(p.id) } }), "Product");
-      Object.assign(prod, f, { price, image: f.image ?? (p.removeImage ? null : prod.image), updatedAt: now });
+    if (prod) {
+      Object.assign(prod, f, { price, updatedAt: now });
       if (typeof p.active === "boolean") prod.active = p.active;
       await tx.em.save(prod);
       await this.audit.log(tx, "settings", prod.id, `Catalogue: updated ${prod.name}`);
@@ -55,7 +57,7 @@ export class CatalogService {
     }
     const id = newId("pr");
     await tx.em.insert(ProductEntity, {
-      id, ...f, image: f.image ?? null, price, active: p.active !== false, status: "approved", resellerId: null, resellerPrice: null, reviewNote: null, createdAt: now, updatedAt: now,
+      id, ...f, price, active: p.active !== false, status: "approved", resellerId: null, resellerPrice: null, reviewNote: null, createdAt: now, updatedAt: now,
     });
     await this.audit.log(tx, "settings", id, `Catalogue: added ${f.name}`);
     return id;
@@ -83,20 +85,20 @@ export class CatalogService {
   /** portal.product (reseller) — propose a product or edit your own proposal; it goes (back) to the team for review. */
   async propose(tx: Tx, p: Payload) {
     if (tx.user.role !== "reseller" || !tx.user.resellerId) throw forbidden("Resellers only");
-    const f = await this.fields(tx, p);
+    const prod = p.id ? await tx.em.findOne(ProductEntity, { where: { id: String(p.id), resellerId: tx.user.resellerId } }) : undefined;
+    if (p.id && !prod) throw notFound("Product");
+    const f = await this.fields(tx, p, prod ?? undefined);
     const resellerPrice = money(p.resellerPrice, "price");
     const now = Date.now();
-    if (p.id) {
-      const prod = await tx.em.findOne(ProductEntity, { where: { id: String(p.id), resellerId: tx.user.resellerId } });
-      if (!prod) throw notFound("Product");
-      Object.assign(prod, f, { image: f.image ?? prod.image, resellerPrice, status: "pending", active: false, reviewNote: null, updatedAt: now });
+    if (prod) {
+      Object.assign(prod, f, { resellerPrice, status: "pending", active: false, reviewNote: null, updatedAt: now });
       await tx.em.save(prod);
       return prod.id;
     }
     if ((await tx.em.count(ProductEntity, { where: { resellerId: tx.user.resellerId, status: "pending" } })) >= 50) throw conflict("You have many proposals waiting — our team will review them first");
     const id = newId("pr");
     await tx.em.insert(ProductEntity, {
-      id, ...f, image: f.image ?? null, price: null, active: false, status: "pending", resellerId: tx.user.resellerId, resellerPrice, reviewNote: null, createdAt: now, updatedAt: now,
+      id, ...f, price: null, active: false, status: "pending", resellerId: tx.user.resellerId, resellerPrice, reviewNote: null, createdAt: now, updatedAt: now,
     });
     await this.audit.log(tx, "settings", id, `Catalogue: reseller proposed ${f.name}`);
     return id;
