@@ -84,6 +84,8 @@ export function formFile(src: { uri: string } | { data: Uint8Array }, name: stri
  */
 export async function readBytes(uri: string): Promise<Uint8Array> {
   try { return await new File(uri).bytes(); } catch (first) {
+    // A provider's encoded document ID is opaque. Never retry it as a different path.
+    if (uri.startsWith("content://")) throw first;
     try {
       const plain = decodeURI(uri);
       if (plain !== uri) return await new File(plain).bytes();

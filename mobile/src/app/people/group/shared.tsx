@@ -5,6 +5,8 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFileSource } from "@/components/Media";
+import { usePdf } from "@/components/PdfOpen";
+import { isPdf } from "@/shared/pdf";
 import { ListSkeleton } from "@/components/Skeleton";
 import { ModalSafeArea } from "@/components/ModalSafeArea";
 import { Empty, T } from "@/components/ui";
@@ -49,6 +51,7 @@ export default function GroupSharedScreen() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const { state, now, server, token, openFile, toast } = useStore();
+  const showPdf = usePdf();
   const { me } = useE2E(state?.me?.id, []);
   const [tab, setTab] = useState<Tab>("media");
   const [photoKey, setPhotoKey] = useState<string | null>(null);
@@ -77,6 +80,7 @@ export default function GroupSharedScreen() {
   const photo = group && shared.media.find((item) => item.key === photoKey && visible(item));
 
   const viewFile = async (file: Attachment) => {
+    if (isPdf(file)) return showPdf({ file });
     if (!file.e2e) return openFile(file);
     try {
       const uri = await decryptedUri(file, server, token);

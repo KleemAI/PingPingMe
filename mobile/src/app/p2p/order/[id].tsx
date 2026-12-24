@@ -4,6 +4,8 @@ import { useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import { saveOrderFile } from "@/lib/orderDownload";
+import { usePdf } from "@/components/PdfOpen";
+import { isPdf } from "@/shared/pdf";
 import { useStore } from "@/lib/store";
 import { screenSurface, useTheme } from "@/lib/theme";
 import { time } from "@/lib/format";
@@ -28,6 +30,7 @@ export default function OrderScreen() {
   const { c } = useTheme();
   const session = useStore();
   const { upload, openFile, toast } = session;
+  const showPdf = usePdf();
   const { s, order, merchant, myRole, now, run, say } = useP2P();
   const [proof, setProof] = useState<{ uri: string; name: string; mimeType?: string; file?: Blob } | null>(null);
   const [appealOpen, setAppealOpen] = useState(false);
@@ -152,7 +155,10 @@ export default function OrderScreen() {
                 </View>
               )}
               {!!o.delivery.file && (
-                <Button variant={o.delivery.link ? "outline" : "primary"} icon="download-outline" title={`Download ${o.delivery.file.name}`} onPress={() => saveOrderFile(session, o.delivery!.file!)} />
+                <>
+                  {isPdf(o.delivery.file) && <Button icon="open-outline" title={`Open ${o.delivery.file.name}`} onPress={() => showPdf({ file: o.delivery!.file! })} />}
+                  <Button variant={o.delivery.link || isPdf(o.delivery.file) ? "outline" : "primary"} icon="download-outline" title={`Download ${o.delivery.file.name}`} onPress={() => saveOrderFile(session, o.delivery!.file!)} />
+                </>
               )}
               {role === "seller" && <T muted size={12.5}>{o.status === "completed" ? "The buyer has it now." : "The buyer gets this as soon as you release the order."}</T>}
             </View>
@@ -220,7 +226,7 @@ export default function OrderScreen() {
           <Card title="Check before you release" icon="shield-checkmark-outline">
             <View style={{ padding: 16, gap: 12 }}>
               {o.proof
-                ? <Button variant="outline" icon="image-outline" title={`View proof: ${o.proof.name}`} onPress={() => Platform.OS === "web" ? saveOrderFile(session, o.proof!) : openFile(o.proof!)} />
+                ? <Button variant="outline" icon={isPdf(o.proof) ? "document-text-outline" : "image-outline"} title={`View proof: ${o.proof.name}`} onPress={() => isPdf(o.proof!) ? showPdf({ file: o.proof! }) : Platform.OS === "web" ? saveOrderFile(session, o.proof!) : openFile(o.proof!)} />
                 : <T muted size={13}>No proof attached.</T>}
               <T size={13.5}>• Open your bank or UPI app. A screenshot alone cannot confirm payment.{"\n"}• Check that {payTo ?? "your account"} received <T weight="700" size={13.5}>{inr(o.amount)}</T>.{"\n"}• Check that the sender matches {other?.name}.</T>
               <Button title={`Release ${o.qty} ${o.qty === 1 ? "unit" : "units"}`} onPress={() => ask("Release the goods?", `Only if ${inr(o.amount)} is in your account. This can't be undone.`, "Release", () => run("p2p.release", { id: o.id }, "Released — order completed"))} />

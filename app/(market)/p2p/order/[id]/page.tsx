@@ -8,7 +8,8 @@ import { inr, paymentCountdown, STATUS, useP2P, type Result } from "@/lib/p2p/st
 import { CancelOrder } from "../../_components/CancelOrder";
 import { extensionHours, extensionLabel, extensionPrompt, paymentDeadline, type ExtensionHours } from "@/mobile/src/shared/p2pPaymentTime";
 import type { P2POrder } from "@/lib/p2p/types";
-import { AttachmentChip, Button, Card, Pill, inputCls } from "@/components/ui";
+import { AttachmentChip, Button, Card, PdfButton, Pill, inputCls } from "@/components/ui";
+import { isPdf } from "@/mobile/src/shared/pdf";
 import { Composer } from "@/components/Thread";
 import { MerchantLine } from "../../_components/bits";
 import { RichText, isBare } from "@/components/RichText";
@@ -38,7 +39,9 @@ function DeliveryCard({ o, role }: { o: P2POrder; role: "buyer" | "seller" }) {
       {d.file && (
         <div className="flex items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--hover)] px-3 py-2.5">
           <div className="min-w-0"><div className="text-[12px] text-[var(--muted)]">File · {kb(d.file.size)}</div><div className="truncate font-semibold">{d.file.name}</div></div>
-          <a href={`/api/files/${d.file.id}`} download={d.file.name} className="glass-pill flex h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-[12.5px] font-semibold hover:brightness-110"><Download size={13} /> Download</a>
+          {isPdf(d.file)
+            ? <PdfButton url={`/api/files/${d.file.id}`} name={d.file.name} className="glass-pill flex h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-[12.5px] font-semibold hover:brightness-110"><ExternalLink size={13} /> Open PDF</PdfButton>
+            : <a href={`/api/files/${d.file.id}`} download={d.file.name} className="glass-pill flex h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-[12.5px] font-semibold hover:brightness-110"><Download size={13} /> Download</a>}
         </div>
       )}
     </Card>

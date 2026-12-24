@@ -1,6 +1,9 @@
 "use client";
 
 import { VoiceClip } from "./VoiceClip";
+import { createPortal } from "react-dom";
+import { PdfOptions, type PdfSource } from "./PdfOptions";
+import { isPdf } from "@/mobile/src/shared/pdf";
 import { useEffect, useRef, useState } from "react";
 import { Megaphone, X, Paperclip, Users, Lock, Loader2 } from "lucide-react";
 import { shapeOf, useFileUrl } from "@/lib/client/e2e";
@@ -145,7 +148,24 @@ export function Empty({ icon: Icon, title, text }: { icon: React.ComponentType<{
   );
 }
 
-/** A file in a chat: pictures and videos show inline, voice notes get a player, anything else is a download chip. */
+export function PdfButton({ children, className, disabled, ...source }: PdfSource & {
+  children: React.ReactNode; className: string; disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return <>
+    <button type="button" aria-haspopup="dialog" className={className} disabled={disabled}
+      onClick={e => { e.stopPropagation(); setOpen(true); }}>{children}</button>
+    {open && createPortal(
+      <div onClick={e => e.stopPropagation()}>
+        <Modal open onClose={close} title="Open PDF">
+          <PdfOptions key={source.url} {...source} close={close} />
+        </Modal>
+      </div>, document.body)}
+  </>;
+}
+
+/** Attachments in chats, shared documents, order proofs and case evidence. */
 export function AttachmentChip({ a }: { a: Attachment }) {
   return a.e2e ? <EncryptedChip a={a} /> : <FileChip a={a} url={`/api/files/${a.id}`} />;
 }
@@ -199,6 +219,13 @@ function PhotoFrame({ a, url }: { a: Attachment; url?: string }) {
 }
 
 function FileChip({ a, url }: { a: Attachment; url: string }) {
+  if (isPdf(a)) return (
+    <PdfButton name={a.name} url={url} className="mt-1 flex max-w-full items-center gap-2 rounded-md bg-black/5 px-2 py-2 text-[12.5px] hover:bg-black/10 dark:bg-white/5">
+      <Paperclip size={13} className="shrink-0" />
+      <span className="truncate">{a.name}</span>
+      <span className="shrink-0 text-[var(--muted)]">{(a.size / 1024 / 1024).toFixed(1)} MB</span>
+    </PdfButton>
+  );
   const local = url.startsWith("blob:");
   if (isPhotoMime(a.mime) && frameOf(a)) return <PhotoFrame key={url} a={a} url={url} />;
   if (a.mime.startsWith("image/")) {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { View } from "react-native";
-import { useStore } from "@/lib/store";
+import { useOpenAttachment } from "@/components/PdfOpen";
 import { useTheme } from "@/lib/theme";
 import { dateTime } from "@/lib/format";
 import { inr, STATUS, useP2P } from "@/lib/p2p";
@@ -24,7 +24,7 @@ export default function Appeals() {
 
 function AppealCard({ o }: { o: P2POrder }) {
   const { c } = useTheme();
-  const { openFile } = useStore();
+  const openFile = useOpenAttachment();
   const { s, merchant, run } = useP2P();
   // you are the buyer or the seller: another team member decides (the server refuses it too)
   const mine = o.buyerId === s.meId || o.sellerId === s.meId;

@@ -3,6 +3,7 @@ import { Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTeam } from "@/lib/store";
+import { useOpenAttachment } from "@/components/PdfOpen";
 import { useTheme } from "@/lib/theme";
 import { CASE_STATUS, CONV_STATUS, ORDER_STATUS, REQ_STATUS, relative, rupees } from "@/lib/format";
 import type { ConversationStatus, Priority } from "@/lib/types";
@@ -13,7 +14,8 @@ import { CreateRequestSheet, OpenCaseSheet, PRIOS, ReminderSheet } from "@/compo
 export default function ChatInfo() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
-  const { db, act, now, openFile } = useTeam();
+  const { db, act, now } = useTeam();
+  const openFile = useOpenAttachment();
   const [sheet, setSheet] = useState<null | "request" | "reminder" | "case" | "edit" | "company">(null);
   const conv = db.conversations.find((x) => x.id === id);
   if (!conv) return <Empty icon="person-outline" title="Not found" />;

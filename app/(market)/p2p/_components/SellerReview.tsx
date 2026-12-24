@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { BadgeCheck, Clock3, FileCheck2, FileUp, Landmark, ShieldCheck } from "lucide-react";
-import { Card, inputCls } from "@/components/ui";
+import { Card, PdfButton, inputCls } from "@/components/ui";
 import { useP2P } from "@/lib/p2p/store";
 import type { SellerApplication } from "@/lib/p2p/types";
 import { bankCheck, fileIssue, fileLabel, idCheck, reviewConsent, reviewPath, reviewResult, reviewText,
@@ -158,9 +158,14 @@ function Application({ item, onDone }: { item: SellerApplication; onDone: (messa
       <p className={muted}>{movementNotice}</p>
       <p className={muted}>Files opened · {opened.length} of {item.documents.length}</p>
       <div className="flex flex-wrap gap-2">
-        {item.documents.map((ext, slot) => <button className={secondary + " inline-flex items-center gap-2"} key={slot} disabled={busy} onClick={() => openFile(slot)}>
-          <FileCheck2 size={16} aria-hidden />{fileLabel(slot, item.documents.length)} · {ext.toUpperCase()}
-        </button>)}
+        {item.documents.map((ext, slot) => {
+          const label = fileLabel(slot, item.documents.length);
+          const content = <><FileCheck2 size={16} aria-hidden />{label} · {ext.toUpperCase()}</>;
+          const style = secondary + " inline-flex items-center gap-2";
+          return ext === "pdf"
+            ? <PdfButton key={slot} name={label + ".pdf"} url={url + "/files/" + slot} reviewPreview={() => openFile(slot)} disabled={busy} className={style}>{content}</PdfButton>
+            : <button className={style} key={slot} disabled={busy} onClick={() => openFile(slot)}>{content}</button>;
+        })}
       </div>
       {preview && <div className="space-y-2">
         {item.documents[preview.slot] === "pdf"

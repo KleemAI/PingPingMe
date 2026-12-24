@@ -10,7 +10,7 @@ import * as Crypto from "expo-crypto";
 import { CallNotify } from "../../modules/call-notify";
 import { storage } from "./storage";
 import { useStore } from "./store";
-import { formFile, photoPreview, shrinkPhoto } from "./media";
+import { formFile, photoPreview, readBytes, shrinkPhoto } from "./media";
 import { E2E_GROUP_LIMIT } from "./people";
 import type { Attachment } from "./types";
 import {
@@ -120,7 +120,12 @@ const safe = (s: string) => s.replace(/[^\w.\-]+/g, "_").slice(-80);
 export async function uploadEncrypted(picked: Picked, api: Api): Promise<Attachment> {
   const f = await shrinkPhoto(picked);
   const pv = await photoPreview(f); // stays on this phone and inside the encrypted message — never sent to the server
-  const bytes = Platform.OS === "web" && f.file ? new Uint8Array(await f.file.arrayBuffer()) : await new File(f.uri).bytes();
+  let bytes: Uint8Array;
+  try {
+    bytes = Platform.OS === "web" && f.file ? new Uint8Array(await f.file.arrayBuffer()) : await readBytes(f.uri);
+  } catch {
+    throw new Error("Couldn’t read this file. Save it to Downloads and select it again.");
+  }
   const { data, key, nonce } = encryptFile(bytes);
   const fd = new FormData();
   if (Platform.OS === "web") fd.append("file", new Blob([data as BlobPart], { type: E2E_MIME }), "encrypted.bin");
@@ -162,7 +167,7 @@ export function decryptedUri(a: Attachment, server: string, token: string | null
       if (Platform.OS === "web") return URL.createObjectURL(new Blob([plain as BlobPart], { type: a.mime }));
       const out = new File(Paths.cache, `e2e-${a.id}-${safe(a.name)}`);
       if (out.exists) out.delete();
-      out.write(plain);
+      await out.write(plain);
       return out.uri;
     })().catch(() => null);
     local.set(a.id, p);

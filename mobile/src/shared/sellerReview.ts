@@ -27,7 +27,7 @@ export function fileIssue(files: { name: string; size?: number }[], bank: boolea
   return "";
 }
 
-// Only pass the expected file format to the read-only viewer. No shared or persistent file copies.
+// Validate the private response before previewing or preparing a temporary reader copy.
 export async function reviewPreview(res: Response, ext: string) {
   const mime = ext === "pdf" ? "application/pdf" : ext === "jpg" ? "image/jpeg" : ext === "png" ? "image/png" : "";
   if (!res.ok || !mime || res.headers.get("content-type")?.split(";")[0] !== mime) {

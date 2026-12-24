@@ -32,7 +32,8 @@ import { ask } from "./Confirm";
 import { useTeam } from "@/lib/client/store";
 import type { Contact, Conversation, ContactType, GroupChat, Message, PersonalChat } from "@/lib/types";
 import { CONV_STATUS, PRIORITY, REQ_STATUS, ORDER_STATUS, CASE_STATUS, isUnanswered, listTime, rupees, relative } from "@/lib/format";
-import { Avatar, Button, Card, Empty, Field, Modal, Pill, StatusPill, Tabs, inputCls, useClickAway } from "./ui";
+import { Avatar, Button, Card, Empty, Field, Modal, PdfButton, Pill, StatusPill, Tabs, inputCls, useClickAway } from "./ui";
+import { isPdf } from "@/mobile/src/shared/pdf";
 import { Composer, MessageList, Ticks, DisappearingPicker, disappearLabel, usePendingEdits } from "./Thread";
 import { CreateRequestModal, OpenCaseModal, ReminderModal } from "./forms";
 import { CallHeaderButtons } from "./calls/CallButtons";
@@ -795,7 +796,13 @@ function Details({ conv, onClose }: { conv: Conversation; onClose: () => void })
 
         {files.length > 0 && (
           <Card title="Attachments">
-            <div className="space-y-1 p-3">{files.map((a) => <a key={a.id} href={`/api/files/${a.id}`} target="_blank" rel="noreferrer" className="block truncate text-[13px] text-[var(--accent)] hover:underline">{a.name}</a>)}</div>
+            <div className="space-y-1 p-3">{files.map((a) => {
+              const url = `/api/files/${a.id}`;
+              const style = "block max-w-full truncate text-[13px] text-[var(--accent)] hover:underline";
+              return isPdf(a)
+                ? <PdfButton key={a.id} url={url} name={a.name} className={style}>{a.name}</PdfButton>
+                : <a key={a.id} href={url} target="_blank" rel="noreferrer" className={style}>{a.name}</a>;
+            })}</div>
           </Card>
         )}
       </div>

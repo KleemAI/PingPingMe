@@ -12,6 +12,7 @@ import { usePushNotifications } from "@/lib/push";
 import { ThemeProvider, useTheme } from "@/lib/theme";
 import { Toasts } from "@/components/ui";
 import { ConfirmHost } from "@/components/Confirm";
+import { PdfProvider } from "@/components/PdfOpen";
 import { BusyBar } from "@/components/BusyBar";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
 import { CallProvider } from "@/components/calls/CallProvider";
@@ -103,7 +104,7 @@ export default function RootLayout() {
         <FullScreenCallGate>
           <StoreProvider>
             <TypographyProvider>
-              <Root />
+              <PdfProvider><Root /></PdfProvider>
             </TypographyProvider>
           </StoreProvider>
         </FullScreenCallGate>

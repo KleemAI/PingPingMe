@@ -9,6 +9,8 @@ import { useTheme } from "@/lib/theme";
 import type { Attachment } from "@/lib/types";
 import { T, Sheet } from "./ui";
 import { notice } from "./Confirm";
+import { usePdf } from "./PdfOpen";
+import { isPdf } from "@/shared/pdf";
 import * as Sharing from "expo-sharing";
 import { File, Paths } from "expo-file-system";
 import { looks, useDecryptedUri } from "@/lib/e2e";
@@ -166,6 +168,8 @@ function PhotoBox({ a, source, downloading, progress }: { a: Attachment; source?
 export type MediaPress = { onLongPress?: () => void; onPressInstead?: () => void };
 
 export function MediaAttachment({ a, onLongPress, onPressInstead }: { a: Attachment } & MediaPress) {
+  const showPdf = usePdf();
+  if (isPdf(a)) return <FileRow a={a} onPress={onPressInstead ?? (() => showPdf({ file: a }))} onLongPress={onLongPress} />;
   return a.e2e ? <EncryptedAttachment key={a.id} a={a} onLongPress={onLongPress} onPressInstead={onPressInstead} /> : <PlainAttachment key={a.id} a={a} onLongPress={onLongPress} onPressInstead={onPressInstead} />;
 }
 

@@ -4,6 +4,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import { useTeam } from "@/lib/store";
+import { useOpenAttachment } from "@/components/PdfOpen";
 import { useTheme } from "@/lib/theme";
 import type { Attachment, Priority } from "@/lib/types";
 import { CASE_STATUS, PRIORITY, caseOverdue, dateTime, relative } from "@/lib/format";
@@ -16,7 +17,8 @@ type Remedy = "none" | "refund" | "replacement" | "credit";
 export default function CaseDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
-  const { db, me, act, now, upload, openFile } = useTeam();
+  const { db, me, act, now, upload } = useTeam();
+  const openFile = useOpenAttachment();
   const [ev, setEv] = useState<{ from: "customer" | "reseller" | "team"; text: string }>({ from: "customer", text: "" });
   const [files, setFiles] = useState<Attachment[]>([]);
   const [proposal, setProposal] = useState<string | null>(null);

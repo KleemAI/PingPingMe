@@ -835,7 +835,10 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
     try {
       if (source === "files" || source === "audio") {
         const result = await DocumentPicker.getDocumentAsync({
-          type: source === "audio" ? "audio/*" : "*/*", copyToCacheDirectory: true, multiple: true,
+          type: source === "audio" ? "audio/*" : "*/*", multiple: true,
+          // Encrypted uploads read immediately. Keep Android's per-document grant instead
+          // of a picker cache path that can be outside the Expo Go project's directory.
+          copyToCacheDirectory: !(Platform.OS === "android" && encrypt),
         });
         if (!result.canceled) for (const a of result.assets)
           await addFile({uri:a.uri, name:a.name, mimeType:a.mimeType, file:a.file});

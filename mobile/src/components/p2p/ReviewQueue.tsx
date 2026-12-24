@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Image, Modal, ScrollView, View } from "react-native";
+import { Image, Modal, Platform, ScrollView, View } from "react-native";
 import { PageHost } from "@/components/office/PageHost";
+import { usePdf } from "@/components/PdfOpen";
+import { privatePdfHint } from "@/shared/pdf";
 import { Button, Card, Input, T } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { useP2P } from "@/lib/p2p";
@@ -11,6 +13,7 @@ import { Check } from "./SellerReview";
 
 function Application({ item }: { item: SellerApplication }) {
   const { api, toast, server } = useStore();
+  const showPdf = usePdf();
   const { reload } = useP2P();
   const { c } = useTheme();
   const [identityChecked, setId] = useState(false);
@@ -63,8 +66,18 @@ function Application({ item }: { item: SellerApplication }) {
       <Button title="Retry approval email" icon="mail-outline" disabled={busy} onPress={() => decide("retry")} />
     </> : <>
       <T size={13} muted>Device reported blink and head turn · {new Date(item.submittedAt).toLocaleDateString("en-IN")}</T>
-      {item.documents.map((ext, slot) => <Button key={slot} icon="document-text-outline" variant="outline"
-        title={fileLabel(slot, item.documents.length) + " · " + ext.toUpperCase()} onPress={() => viewDocument(slot)} disabled={busy} />)}
+      {Platform.OS === "android" && item.documents.includes("pdf") && <T muted size={13}>{privatePdfHint}</T>}
+      {item.documents.map((ext, slot) => {
+        const label = fileLabel(slot, item.documents.length);
+        const preview = () => viewDocument(slot);
+        return <View key={slot} style={{ gap: 4 }}>
+          <Button icon="document-text-outline" variant="outline" title={label + " · " + ext.toUpperCase()} disabled={busy}
+            onPress={() => ext === "pdf" ? showPdf({ review: { name: label + ".pdf", path: url + "/files/" + slot, preview } }) : preview()} />
+          {Platform.OS === "android" && ext === "pdf" && (
+            <Button small variant="ghost" icon="eye-outline" title="Preview here" disabled={busy} onPress={preview} />
+          )}
+        </View>;
+      })}
       <T muted size={13}>{movementNotice}</T>
       <T size={13}>Files opened · {opened.length} of {item.documents.length}</T>
       {complete && <>
