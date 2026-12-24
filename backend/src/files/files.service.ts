@@ -142,7 +142,7 @@ export class FilesService {
               EXISTS (SELECT 1 FROM p2p_cancellation_limits WHERE user_id = $2 AND blocked_until > now()) AS paused`,
       [ref, user.id],
     );
-    if (market.paused) {
+    if (market.paused || user.p2pSuspended) {
       if (market.delivery) return false;
       const linked = await em.query(
         `SELECT 1 FROM p2p_orders WHERE proof @> $1::jsonb

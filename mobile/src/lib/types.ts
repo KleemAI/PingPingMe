@@ -11,6 +11,7 @@ export type User = {
   role: Role;
   resellerId?: string; // for reseller users
   verified?: boolean; // individual P2P seller approval for customers and resellers
+  p2pSuspended?: boolean; // customer access restricted by an admin
   sellerApprovedAt?: number; // only present on the signed-in seller
   createdAt?: number; // customers only
   active: boolean;

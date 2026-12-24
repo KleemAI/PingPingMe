@@ -52,6 +52,25 @@ export class UsersService {
     await this.audit.log(tx, "user", u.id, `Team member ${u.name} updated (${u.role}${u.active ? "" : ", disabled"}${p.password !== undefined ? ", password reset" : ""})`, true);
   }
 
+  /** An admin can replace or remove a customer restriction without changing seller approval. */
+  async setCustomerAccess(tx: Tx, p: Payload) {
+    if (tx.user.role !== "admin") throw forbidden("Admins only");
+    const id = str(p.id, "Customer", 40);
+    const states = ["active", "p2p", "account"] as const;
+    const access = oneOf(p.access, states, "access");
+    const expected = oneOf(p.expected, states, "previous access");
+    const u = need(await tx.em.findOne(UserEntity, {
+      where: { id, role: "customer" }, lock: { mode: "pessimistic_write" },
+    }), "Customer");
+    const current = !u.active ? "account" : u.p2pSuspended ? "p2p" : "active";
+    if (current !== expected) throw conflict("Access has changed. Refresh Customers and try again.");
+    if (access === current) return;
+    await tx.em.update(UserEntity, { id: u.id }, { active: access !== "account", p2pSuspended: access === "p2p" });
+    if (access === "account") await this.revokeSessions(tx, u.id);
+    const status = { active: "active", p2p: "P2P suspended", account: "whole account suspended" };
+    await this.audit.log(tx, "user", u.id, `Customer ${u.name} access changed from ${status[current]} to ${status[access]}`, true);
+  }
+
   /** customer.verify (team) — manual verification. Only verified customers may sell on P2P. */
   async verifyCustomer(tx: Tx, p: Payload) {
     const u = need(await tx.em.findOne(UserEntity, { where: { id: String(p.id ?? ""), role: "customer" } }), "Customer");

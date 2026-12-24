@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { P2PService } = require("../dist/p2p/p2p.service");
-const { P2POrderEntity } = require("../dist/database/entities");
+const { P2POrderEntity, UserEntity } = require("../dist/database/entities");
 const { requireMarketAccess } = require("../dist/p2p/cancellation-limits");
 
 function fixture() {
@@ -10,7 +10,7 @@ function fixture() {
   const order = { id: "po", ref: "P2P-100", status: "pending_payment", expiresAt: Date.now() + 60000,
     buyerId: "buyer", sellerId: "seller", product: "Sample", qty: 1 };
   const em = {
-    findOne: async entity => entity === P2POrderEntity ? order : ad,
+    findOne: async entity => entity === P2POrderEntity ? order : entity === UserEntity ? { active: true } : ad,
     findOneBy: async (_, { userId }) => counts.get(userId) ?? null,
     insert: async () => {},
     save: async (_, row) => { if (row?.userId) counts.set(row.userId, row); },

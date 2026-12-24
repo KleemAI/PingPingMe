@@ -3,7 +3,8 @@ import type { P2PState } from "../lib/p2p-types";
 // Both clients refresh the server count at midnight IST, regardless of device time zone.
 export const cancellationDay = (now: number) => Math.floor((now + 330 * 60_000) / 86_400_000);
 
-export function pauseMessage(until: number) {
+export function pauseMessage(until: number | "admin") {
+  if (until === "admin") return "An admin has suspended your P2P access. You can still use the rest of the app. Contact support to restore P2P.";
   const resume = new Date(until).toLocaleString("en-IN", {
     day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true,
   });

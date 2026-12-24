@@ -20,6 +20,8 @@ export class UserEntity {
   @ManyToOne(() => ResellerEntity, { onDelete: "SET NULL", nullable: true, createForeignKeyConstraints: true })
   @JoinColumn({ name: "reseller_id" }) reseller?: ResellerEntity;
   @Column({ default: true }) active: boolean;
+  /** Admin restriction, independent of the automatic cancellation limit. */
+  @Column({ name: "p2p_suspended", default: false }) p2pSuspended: boolean;
   /** Individual P2P seller approval for customers and resellers. */
   @Column({ default: false }) verified: boolean;
   @Column({ name: "verified_at", ...TS_NULL }) verifiedAt: number | null;

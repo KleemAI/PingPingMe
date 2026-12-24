@@ -73,7 +73,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   const { api, state, act } = useStore();
   const { c } = useTheme();
   const [s, setS] = useState<P2PState | null>(null);
-  const [pausedUntil, setPausedUntil] = useState(0);
+  const [pausedUntil, setPausedUntil] = useState<number | "admin">(0);
   const [err, setErr] = useState("");
   const [now, setNow] = useState(() => Date.now());
 
@@ -82,9 +82,9 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       const res = await api("/api/v1/p2p");
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (data.code === "p2p_paused") {
+        if (data.code === "p2p_paused" || data.code === "p2p_suspended") {
           setS(null);
-          setPausedUntil(data.blockedUntil);
+          setPausedUntil(data.code === "p2p_suspended" ? "admin" : data.blockedUntil);
         }
         setErr(data.error ?? `Could not load the market (${res.status})`);
         return;
@@ -147,14 +147,14 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   }, [s, now, isAdmin, run, say, reload]);
 
   useEffect(() => {
-    if (!pausedUntil) return;
+    if (!pausedUntil || pausedUntil === "admin") return;
     const timer = setTimeout(reload, Math.max(1000, pausedUntil - Date.now() + 500));
     return () => clearTimeout(timer);
   }, [pausedUntil, reload]);
 
   if (pausedUntil) return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 14, backgroundColor: c.screen, padding: 24 }}>
-      <T weight="700" size={20}>P2P access paused</T>
+      <T weight="700" size={20}>{pausedUntil === "admin" ? "P2P access suspended" : "P2P access paused"}</T>
       <T muted style={{ textAlign: "center" }}>{pauseMessage(pausedUntil)}</T>
       <Button title="Go to home" onPress={() => router.replace(state ? HOME[state.scope] : "/")} />
     </View>

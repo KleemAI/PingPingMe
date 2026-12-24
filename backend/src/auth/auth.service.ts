@@ -100,7 +100,7 @@ export class AuthService {
   async login(email: unknown, password: unknown, ctx: SignInContext = {}) {
     const row = await this.uow.manager.findOne(UserEntity, { where: { email: normEmail(email) } });
     if (!row || !(await checkPassword(String(password ?? ""), row.passwordHash))) throw unauthorized("Wrong email or password");
-    if (!row.active) throw forbidden("Account disabled");
+    if (!row.active) throw forbidden(row.role === "customer" ? "An admin has suspended your account. Contact support to restore access." : "Account disabled");
     await this.assertResellerActive(row);
     if (env.emailVerification && row.role === "customer" && !row.emailVerified) {
       // right password, but the email isn't confirmed yet → (re)send a code and ask for it

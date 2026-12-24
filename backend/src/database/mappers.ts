@@ -16,7 +16,11 @@ export const toUser = (u: UserEntity): User =>
   clean({
     id: u.id, name: u.name, email: u.email, username: u.username ?? undefined, usernameClaimed: u.usernameClaimed, role: u.role as User["role"], resellerId: u.resellerId, active: u.active,
     ...(u.role === "customer" || u.role === "reseller" ? { verified: !!u.verified } : {}),
-    ...(u.role === "customer" ? { createdAt: u.createdAt ? new Date(u.createdAt).getTime() : undefined, contactId: u.contactId ?? undefined } : {}),
+    ...(u.role === "customer" ? {
+      createdAt: u.createdAt ? new Date(u.createdAt).getTime() : undefined,
+      contactId: u.contactId ?? undefined,
+      p2pSuspended: u.p2pSuspended || undefined,
+    } : {}),
   }) as User;
 
 // Approval notifications belong only to the account owner, never to directory entries.

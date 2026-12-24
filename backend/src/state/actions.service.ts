@@ -218,6 +218,7 @@ export class ActionsService {
       "me.password": (t, p) => users.changeOwnPassword(t, p),
       ...usernames,
       "customer.verify": (t, p) => users.verifyCustomer(t, p),
+      "customer.access": (t, p) => users.setCustomerAccess(t, p),
       "customer.chat": (t, p) => customer.openChat(t, p),
       ...market,
       "p2p.resolveAppeal": (t, p) => p2p.resolveAppeal(t, p),

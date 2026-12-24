@@ -71,7 +71,7 @@ const P2PCtx = createContext<Ctx | null>(null);
 export function P2PProvider({ children }: { children: React.ReactNode }) {
   const { state, upload } = useStore();
   const [s, setS] = useState<P2PState | null>(null);
-  const [pausedUntil, setPausedUntil] = useState(0);
+  const [pausedUntil, setPausedUntil] = useState<number | "admin">(0);
   const [loadError, setLoadError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const busy = useRef(false);
@@ -81,9 +81,9 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/p2p", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (data.code === "p2p_paused") {
+        if (data.code === "p2p_paused" || data.code === "p2p_suspended") {
           setS(null);
-          setPausedUntil(data.blockedUntil);
+          setPausedUntil(data.code === "p2p_suspended" ? "admin" : data.blockedUntil);
         }
         setLoadError(data.error ?? `Could not load the market (${res.status})`);
         return;
@@ -191,14 +191,14 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   }, [s, now, isAdmin, run, sendMessage, upload, withFile]);
 
   useEffect(() => {
-    if (!pausedUntil) return;
+    if (!pausedUntil || pausedUntil === "admin") return;
     const timer = setTimeout(refresh, Math.max(1000, pausedUntil - Date.now() + 500));
     return () => clearTimeout(timer);
   }, [pausedUntil, refresh]);
 
   if (pausedUntil) return (
     <div role="status" className="mx-auto flex min-h-[50vh] max-w-md flex-col items-center justify-center gap-3 px-6 text-center">
-      <h1 className="text-xl font-semibold">P2P access paused</h1>
+      <h1 className="text-xl font-semibold">{pausedUntil === "admin" ? "P2P access suspended" : "P2P access paused"}</h1>
       <p className="text-sm text-[var(--muted)]">{pauseMessage(pausedUntil)}</p>
       <Link href={state ? HOME[state.scope] : "/"} replace
         className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-6 text-[15px] font-semibold text-[var(--on-primary)] transition hover:brightness-90">
