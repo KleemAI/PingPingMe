@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ListOrdered } from "lucide-react";
 import { inr, paymentCountdown, STATUS, useP2P } from "@/lib/p2p/store";
 import { Empty, Pill, Tabs } from "@/components/ui";
+import { countInfo } from "@/mobile/src/shared/p2pCancellation";
 
 type F = "active" | "completed" | "cancelled" | "all";
 
@@ -27,6 +28,15 @@ export default function P2POrders() {
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">My P2P orders</h1>
       <Tabs tabs={tabs} value={f} onChange={setF} />
+      {(f === "cancelled" || s.cancellations.today > 0) && (
+        <div className="space-y-1 rounded-2xl bg-[var(--accent-soft)] px-4 py-3">
+          <div className="flex flex-wrap justify-between gap-2 text-sm font-semibold">
+            <span>Your cancellations today</span>
+            <span className="text-[var(--accent-strong)]">{s.cancellations.today} of {s.cancellations.limit}</span>
+          </div>
+          <p className="text-[13px] text-[var(--muted)]">{countInfo}</p>
+        </div>
+      )}
       <div className="glass overflow-hidden rounded-2xl">
         {list.length === 0 && <Empty icon={ListOrdered} title="No orders here" text="Orders you place or receive on the P2P market show up here." />}
         {list.map((o) => {

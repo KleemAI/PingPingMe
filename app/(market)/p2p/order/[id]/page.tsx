@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, Clock3, Copy, RotateCw, X, Download, ExternalLink, Gift, Mail, Paperclip, Zap, ThumbsDown, ThumbsUp, AlertTriangle, CheckCircle2, XCircle, Scale, Timer } from "lucide-react";
 import { inr, paymentCountdown, STATUS, useP2P, type Result } from "@/lib/p2p/store";
+import { CancelOrder } from "../../_components/CancelOrder";
 import { extensionHours, extensionLabel, extensionPrompt, paymentDeadline, type ExtensionHours } from "@/mobile/src/shared/p2pPaymentTime";
 import type { P2POrder } from "@/lib/p2p/types";
 import { AttachmentChip, Button, Card, Pill, inputCls } from "@/components/ui";
@@ -105,6 +106,9 @@ export default function OrderPage() {
   const payTo = o.paymentMethod === "UPI" ? seller.payTo?.upi : seller.payTo?.bank;
   const pending = stillPending(outbox, o.messages, (m) => ({ id: m.id, mine: m.from === role, text: m.text, files: m.attachments?.map((x) => x.id) ?? [] }));
   const run = async (p: Promise<Result>) => { const r = await p; setErr(r.ok ? "" : r.error); return r.ok; };
+  const cancelOrder = (o.status === "paid" || (o.status === "pending_payment" && left > 0)) && (
+    <CancelOrder key={o.id + o.status} order={o} market={p2p.s} onConfirm={() => run(p2p.cancel(o))} />
+  );
 
   const extendPayment = async (hours: ExtensionHours) => {
     if (!await ask(extensionPrompt(o.expiresAt, hours))) return;
@@ -211,7 +215,7 @@ export default function OrderPage() {
               {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
               <div className="flex flex-wrap gap-3">
                 <button onClick={() => run(p2p.markPaid(o.id, proof ?? undefined))} className="min-h-11 rounded-[14px] bg-[var(--primary)] px-5 text-[15px] font-semibold text-[var(--on-primary)] hover:brightness-90">I have paid — notify seller</button>
-                <Button variant="outline" className="!h-11" onClick={async () => { if (await ask({ title: "Cancel this order?", message: "Don't cancel if you already paid.", ok: "Cancel order", cancel: "Back", danger: true })) run(p2p.cancel(o.id)); }}>Cancel order</Button>
+                {cancelOrder}
               </div>
               <p className="flex items-start gap-2 rounded-[14px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-900 dark:text-amber-200"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> Only tap “I have paid” after the money has left your account. False payment claims can get your account suspended.</p>
             </Card>
@@ -222,7 +226,11 @@ export default function OrderPage() {
             <Card className="space-y-3 p-5">
               <h2 className="text-[16px] font-semibold">Waiting for the seller to confirm</h2>
               <p className="text-[14px] text-[var(--muted)]">{seller.name} has been notified{o.proofName ? ` and can see your proof (${o.proofName})` : ""}.{seller.avgReleaseMin ? ` They usually release in about ${seller.avgReleaseMin} minutes.` : ""}</p>
-              {!appealOpen && <Button variant="outline" className="!h-11" onClick={() => setAppealOpen(true)}><Scale size={15} /> Open an appeal</Button>}
+              {err && !appealOpen && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
+              {!appealOpen && <div className="flex flex-wrap gap-3">
+                {cancelOrder}
+                <Button variant="outline" className="!h-11" onClick={() => setAppealOpen(true)}><Scale size={15} /> Open an appeal</Button>
+              </div>}
             </Card>
           )}
 
@@ -244,6 +252,7 @@ export default function OrderPage() {
                   </div>
                 </div>
               )}
+              {cancelOrder}
               {err && <p role="alert" className="text-sm font-medium text-[var(--danger)]">{err}</p>}
             </Card>
           )}
@@ -274,6 +283,7 @@ export default function OrderPage() {
                   <div className="flex flex-wrap gap-3">
                     <button onClick={() => { if (!checked) return setErr("Tick the box first — release cannot be undone."); run(p2p.release(o.id)); }}
                       className="min-h-11 rounded-[14px] bg-[var(--primary)] px-5 text-[15px] font-semibold text-[var(--on-primary)] hover:brightness-90">Release {o.qty} unit{o.qty === 1 ? "" : "s"}</button>
+                    {!appealOpen && cancelOrder}
                     {o.status === "paid" && !appealOpen && <Button variant="outline" className="!h-11" onClick={() => setAppealOpen(true)}>Payment not received — appeal</Button>}
                   </div>
                 </div>
@@ -312,7 +322,7 @@ export default function OrderPage() {
           )}
 
           {o.status === "cancelled" && (
-            <Card className="flex items-center gap-2 p-5 text-[14px] text-[var(--muted)]"><XCircle size={18} /> Nothing more to do on this order.</Card>
+            <Card className="flex items-center gap-2 p-5 text-[14px] text-[var(--muted)]"><XCircle size={18} /> {o.paidAt ? "No automatic refund." : "This order is closed."}</Card>
           )}
 
         </div>

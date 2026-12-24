@@ -19,6 +19,7 @@ import { SettingsService } from "../settings/settings.service";
 import { UsersService } from "../users/users.service";
 import { WorkspaceService } from "../workspace/workspace.service";
 import { P2PService } from "../p2p/p2p.service";
+import { requireMarketAccess } from "../p2p/cancellation-limits";
 import { faceCameraEnabled, faceSimulationEnabled, simulateFace } from "../p2p/face-simulation";
 import { cameraCheck } from "../p2p/face-camera";
 import { PeopleService } from "../people/people.service";
@@ -305,9 +306,11 @@ export class ActionsService {
   /** The handler of `type` for this user's role, or undefined (the scheduled-message worker runs it in its own transaction). */
   handlerFor(user: User, type: string): Handler | undefined {
     const handler = this.mapFor(user)[type];
-    if (!handler || !isTeam(user)) return handler;
+    const market = type.startsWith("p2p.");
+    if (!handler || (!isTeam(user) && !market)) return handler;
     return async (tx, p) => {
-      await checkContactAccess(tx, type, p);
+      if (market) await requireMarketAccess(tx.em, user.id);
+      if (isTeam(user)) await checkContactAccess(tx, type, p);
       return handler(tx, p);
     };
   }

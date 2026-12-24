@@ -12,6 +12,7 @@ import { extensionHours, extensionLabel, extensionPrompt, paymentDeadline, type 
 import { discardItem, retryItem, sendNow, stillPending, useOutbox } from "@/lib/outbox";
 import { Button, Card, Empty, Input, KV, Pill, Sheet, T } from "@/components/ui";
 import { MerchantLine } from "@/components/P2P";
+import { CancelOrder } from "@/components/p2p/CancelOrder";
 import { MediaAttachment } from "@/components/Media";
 import { Composer } from "@/components/Thread";
 import { RichText, isBare } from "@/components/RichText";
@@ -27,7 +28,7 @@ export default function OrderScreen() {
   const { c } = useTheme();
   const session = useStore();
   const { upload, openFile, toast } = session;
-  const { order, merchant, myRole, now, run, say } = useP2P();
+  const { s, order, merchant, myRole, now, run, say } = useP2P();
   const [proof, setProof] = useState<{ uri: string; name: string; mimeType?: string; file?: Blob } | null>(null);
   const [appealOpen, setAppealOpen] = useState(false);
   const [extending, setExtending] = useState(false);
@@ -48,6 +49,10 @@ export default function OrderScreen() {
   const other = merchant(role === "buyer" ? o.sellerId : o.buyerId);
   const seller = merchant(o.sellerId);
   const left = o.expiresAt - now;
+  const cancelOrder = (o.status === "paid" || (o.status === "pending_payment" && left > 0)) && (
+    <CancelOrder key={o.id + o.status} order={o} market={s}
+      onConfirm={() => run("p2p.cancel", { id: o.id, confirmed: true, expectedStatus: o.status }, "Order cancelled")} />
+  );
   const payTo = o.paymentMethod === "UPI" ? seller?.payTo?.upi : seller?.payTo?.bank;
   const extendPayment = async (hours: ExtensionHours) => {
     if (!await confirm(extensionPrompt(o.expiresAt, hours))) return;
@@ -109,6 +114,7 @@ export default function OrderScreen() {
               <T muted size={13}>Extended by {extensionLabel(o.paymentExtensionHours)} · Due {paymentDeadline(o.expiresAt)}</T>
             )}
             {o.status === "cancelled" && <T muted size={13.5}>{o.cancelReason}. The stock went back to the seller.</T>}
+            {o.status === "cancelled" && !!o.paidAt && <T size={13.5}>No automatic refund.</T>}
             {o.status === "appeal" && <T muted size={13.5}>Reason: {o.appealReason}</T>}
             {!!o.appealResolution && o.status !== "appeal" && <T size={13.5}><T weight="700" size={13.5}>Appeal outcome: </T>{o.appealResolution}</T>}
           </View>
@@ -174,7 +180,7 @@ export default function OrderScreen() {
               </View>
               <Button variant="outline" icon="attach-outline" title={proof ? `Proof: ${proof.name}` : "Attach payment screenshot (optional)"} onPress={pickProof} />
               <Button title="I have paid — notify seller" onPress={() => ask("Have you paid?", `Only continue if ${inr(o.amount)} has left your account.`, "Yes, I paid", markPaid)} />
-              <Button variant="ghost" title="Cancel order" onPress={() => ask("Cancel this order?", "Don't cancel if you already paid. The stock goes back to the seller.", "Cancel order", () => run("p2p.cancel", { id: o.id }, "Order cancelled"), true)} />
+              {cancelOrder}
               <T size={12} color={c.noteText}>False payment claims can get your account suspended.</T>
             </View>
           </Card>
@@ -184,6 +190,7 @@ export default function OrderScreen() {
           <Card>
             <View style={{ padding: 16, gap: 12 }}>
               <T size={13.5} muted>{seller?.name ?? "The seller"} has been notified{o.proof ? " and can see your proof" : ""}.{seller?.avgReleaseMin ? ` They usually release in about ${seller.avgReleaseMin} minutes.` : ""}</T>
+              {cancelOrder}
               <Button variant="outline" icon="scale-outline" title="Open an appeal" onPress={() => setAppealOpen(true)} />
             </View>
           </Card>
@@ -204,6 +211,7 @@ export default function OrderScreen() {
                   </View>
                 </View>
               )}
+              {cancelOrder}
             </View>
           </Card>
         )}
@@ -216,6 +224,7 @@ export default function OrderScreen() {
                 : <T muted size={13}>No proof attached.</T>}
               <T size={13.5}>• Open your bank or UPI app. A screenshot alone cannot confirm payment.{"\n"}• Check that {payTo ?? "your account"} received <T weight="700" size={13.5}>{inr(o.amount)}</T>.{"\n"}• Check that the sender matches {other?.name}.</T>
               <Button title={`Release ${o.qty} ${o.qty === 1 ? "unit" : "units"}`} onPress={() => ask("Release the goods?", `Only if ${inr(o.amount)} is in your account. This can't be undone.`, "Release", () => run("p2p.release", { id: o.id }, "Released — order completed"))} />
+              {cancelOrder}
               {o.status === "paid" && <Button variant="outline" title="Payment not received — appeal" onPress={() => setAppealOpen(true)} />}
             </View>
           </Card>

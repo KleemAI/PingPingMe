@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createOrderAlerts, openOrderId, orderNotice, startOrderAlertTimeout } from "../mobile/src/shared/orderAlerts.ts";
+import { createOrderAlerts, isOrderCancellation, openOrderId, orderNotice, startOrderAlertTimeout } from "../mobile/src/shared/orderAlerts.ts";
 
 function device() {
   const alerts = createOrderAlerts();
@@ -53,6 +53,46 @@ test("payment or cancellation ends the ring, chat and new notices don't", () => 
   d.alerts.notice({ data: { type: "p2p-order", id: "one" } });
   d.alerts.receive({ id: "expired", expiresAt: Date.now() - 100 });
   assert.equal(d.ringing.size, 0);
+});
+
+test("a seller cancellation reaches the buyer once, even while viewing a paid order", () => {
+  const { alerts, starts, ringing } = device();
+  const seen = [];
+  const unsubscribe = alerts.subscribe(() => {}, () => {}, notice => seen.push(notice));
+  const notice = {
+    title: "Order cancelled · P2P-101",
+    body: "The seller cancelled the order for Book.",
+    data: { type: "p2p-order", id: "paid", kind: "cancelled" },
+  };
+  assert.ok(isOrderCancellation(notice));
+  alerts.view("paid");
+  for (const kind of ["new", "message", "appeal", "access-paused", undefined]) {
+    const other = { ...notice, data: { ...notice.data, kind } };
+    assert.equal(isOrderCancellation(other), false);
+    alerts.notice(other);
+  }
+  alerts.notice(notice);
+  alerts.dismiss("paid");
+  alerts.notice(notice);
+  alerts.receive({ id: "paid" });
+  assert.deepEqual(seen, [notice]);
+  assert.deepEqual(starts, []);
+  assert.equal(ringing.size, 0);
+  unsubscribe();
+  alerts.notice({ ...notice, data: { ...notice.data, id: "another" } });
+  assert.equal(seen.length, 1);
+});
+
+test("an unpaid cancellation stops just that order's ring and still displays the cancellation", () => {
+  const { alerts, ringing } = device();
+  const seen = [];
+  alerts.subscribe(() => {}, () => {}, n => seen.push(n.data.id));
+  alerts.receive({ id: "one" });
+  alerts.receive({ id: "two" });
+  alerts.notice({ title: "Order cancelled", body: "Do not send payment.",
+    data: { type: "p2p-order", id: "one", kind: "cancelled" } });
+  assert.deepEqual([...ringing], ["two"]);
+  assert.deepEqual(seen, ["one"]);
 });
 
 test("the banner and ringtone expire at 30 seconds and the missed notification stays tappable", t => {

@@ -117,6 +117,7 @@ export type SellerApplication = {
 };
 
 export type P2PState = {
+  cancellations: { today: number; limit: number; nextBlockHours: number };
   sellerReview?: SellerReview;
   sellerApplications?: SellerApplication[]; // only admins receive the review queue
   /** Private development fixture for the signed-in seller. Never grants selling rights. */

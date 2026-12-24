@@ -2,12 +2,11 @@ import { AndroidImportance, AndroidNotificationVisibility, AndroidAudioUsage, An
 import { useLayoutEffect, useEffect, useRef } from "react";
 import { Alert, AppState, Linking, Platform } from "react-native";
 import { router } from "expo-router";
-import Constants, { ExecutionEnvironment } from "expo-constants";
+import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
-import { isRunningInExpoGo } from "expo";
 import { useStore } from "./store";
 import { emitCallEvent } from "./calls/events";
-import { orderAlerts } from "./orderAlerts";
+import { inExpoGo, orderAlerts } from "./orderAlerts";
 import { ensureReminderChannel, notificationsAllowed } from "./reminders";
 import { setLastPushToken } from "./pushToken";
 import { isolatedMarketTest, storage } from "./storage";
@@ -24,8 +23,6 @@ const ORDERS = "orders";
 const CALLS = "calls_v1";
 // calls_v2: a ~30 s ringtone at ring volume (calls_v1 played one 2 s chime); the server switches to it with CALLS_PUSH_CHANNEL
 const CALLS_RING = "calls_v2";
-// (expo's own check too: executionEnvironment isn't "storeClient" in Expo Go when expo-dev-client is in the project)
-const inExpoGo = isRunningInExpoGo() || Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 /** notifications already opened (a tap is seen live and again as the "last response") */
 const handled = new Set<string>();
 

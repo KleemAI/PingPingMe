@@ -246,7 +246,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       socket.on("p2p_order", orderAlerts.receive);
       socket.on("p2p_order_viewed", orderAlerts.dismiss);
-      socket.on("notice", orderAlerts.notice);
+      socket.on("notice", notice => {
+        if (tokenRef.current === token) orderAlerts.notice(notice);
+      });
       // calls: ringing, answered / declined elsewhere, ended (the call manager in components/calls handles them)
       socket.on("call:incoming", (d: { call: CallView }) => emitCallEvent({ type: "incoming", call: d?.call }));
       socket.on("call:update", (d: { call: CallView }) => emitCallEvent({ type: "update", call: d?.call }));

@@ -131,5 +131,5 @@ test("P2P chat takes files too; strangers can't open them", async () => {
   assert.equal(m.orders.find((o) => o.id === order).messages.at(-1).attachments[0].id, f.id);
   assert.equal((await get(`/files/${f.id}`, reseller)).status, 200);
   assert.equal((await get(`/files/${f.id}`, other)).status, 404);
-  await ok(cust, "p2p.cancel", { id: order });
+  await ok(cust, "p2p.cancel", { id: order, confirmed: true, expectedStatus: "pending_payment" });
 });

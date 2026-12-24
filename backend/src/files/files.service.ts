@@ -136,11 +136,23 @@ export class FilesService {
     const em = this.uow.manager;
     // automatic delivery of a P2P sell ad: this decides on its own (no team or other rule grants access)
     const ref = JSON.stringify({ id: fileId });
-    const isDelivery = await em.query(
-      `SELECT 1 FROM p2p_ads WHERE delivery_file @> $1::jsonb UNION ALL SELECT 1 FROM p2p_orders WHERE delivery_file @> $1::jsonb LIMIT 1`,
-      [ref],
+    const [market] = await em.query(
+      `SELECT EXISTS (SELECT 1 FROM p2p_ads WHERE delivery_file @> $1::jsonb
+                      UNION ALL SELECT 1 FROM p2p_orders WHERE delivery_file @> $1::jsonb) AS delivery,
+              EXISTS (SELECT 1 FROM p2p_cancellation_limits WHERE user_id = $2 AND blocked_until > now()) AS paused`,
+      [ref, user.id],
     );
-    if (isDelivery.length) {
+    if (market.paused) {
+      if (market.delivery) return false;
+      const linked = await em.query(
+        `SELECT 1 FROM p2p_orders WHERE proof @> $1::jsonb
+         UNION ALL SELECT 1 FROM p2p_ads WHERE image @> $1::jsonb OR image->'additional' @> $2::jsonb
+         UNION ALL SELECT 1 FROM p2p_messages WHERE attachments @> $2::jsonb LIMIT 1`,
+        [ref, JSON.stringify([{ id: fileId }])],
+      );
+      if (linked.length) return false;
+    }
+    if (market.delivery) {
       if (await em.count(FileEntity, { where: { id: fileId, uploadedBy: user.id } })) return true;
       const allowed = await em.query(
         `SELECT 1 FROM p2p_ads WHERE delivery_file @> $1::jsonb AND merchant_id = $2

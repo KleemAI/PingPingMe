@@ -56,9 +56,11 @@ export class P2POrderEntity {
   @Column({ name: "payment_extension_hours", type: "smallint", default: 0 }) paymentExtensionHours: 0 | 2 | 48;
   @Column({ name: "paid_at", ...TS_NULL }) paidAt: number | null;
   @Column({ type: "jsonb", nullable: true }) proof: Attachment | null;
+  // Preserve archived records during schema sync. Direct cancellations never read or write them.
+  @Column({ name: "refund", type: "jsonb", nullable: true, select: false, insert: false, update: false }) archivedRefund: object | null;
   @Column({ name: "released_at", ...TS_NULL }) releasedAt: number | null;
   @Column({ name: "cancelled_at", ...TS_NULL }) cancelledAt: number | null;
-  /** buyer | expired | team */
+  /** buyer | seller | expired | team */
   @Column({ name: "cancelled_by", type: "varchar", length: 10, nullable: true }) cancelledBy: string | null;
   @Column({ name: "cancel_reason", type: "text", nullable: true }) cancelReason: string | null;
   @Column({ name: "appeal_reason", type: "text", nullable: true }) appealReason: string | null;
@@ -84,6 +86,16 @@ export class P2PMessageEntity {
   @Column({ type: "text" }) text: string;
   @Column({ type: "jsonb", default: () => "'[]'" }) attachments: Attachment[];
   @Column({ ...TS }) at: number;
+}
+
+/** Updated in the same transaction that starts a cancellation, before or after payment. */
+@Entity("p2p_cancellation_limits")
+export class P2PCancellationLimitEntity {
+  @PrimaryColumn({ name: "user_id", type: "varchar", length: 40 }) userId: string;
+  @Column({ type: "date" }) day: string;
+  @Column({ type: "int" }) count: number;
+  @Column({ type: "int" }) strikes: number;
+  @Column({ name: "blocked_until", ...TS_NULL }) blockedUntil: number | null;
 }
 
 /** Where buyers pay a seller. Shown only to the buyer of an open order (and to the owner). */

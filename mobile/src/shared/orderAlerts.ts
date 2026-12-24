@@ -32,13 +32,28 @@ export function orderNotice(o: OrderAlert) {
   };
 }
 
-type Notice = { data?: { type?: string; id?: string; kind?: string } };
-type Listener = { add: (o: OrderAlert) => void; remove: (id: string) => void };
+type Notice = { title?: string; body?: string; data?: { type?: string; id?: string; kind?: string } };
+export type CancellationNotice = {
+  title: string;
+  body: string;
+  data: { type: "p2p-order"; id: string; kind: "cancelled" };
+};
+
+export function isOrderCancellation(n: Notice): n is CancellationNotice {
+  return n?.data?.type === "p2p-order" && n.data.kind === "cancelled" && !!n.data.id
+    && typeof n.title === "string" && typeof n.body === "string";
+}
+
+type Listener = {
+  add: (o: OrderAlert) => void;
+  remove: (id: string) => void;
+  cancelled?: (n: CancellationNotice) => void;
+};
 
 export function createOrderAlerts() {
   const listeners = new Set<Listener>();
   // Only retain IDs. A view can arrive before the order, e.g. on resume from a push.
-  const recent = new Map<string, "unread" | "dismissed">();
+  const recent = new Map<string, "unread" | "dismissed" | "cancelled">();
   let sendView: ((id: string) => void) | undefined;
   let viewing: string | undefined;
 
@@ -52,13 +67,13 @@ export function createOrderAlerts() {
   function dismiss(id: string) {
     if (!id) return;
     claim(id);
-    recent.set(id, "dismissed");
+    if (recent.get(id) !== "cancelled") recent.set(id, "dismissed");
     for (const listener of listeners) listener.remove(id);
   }
 
   return {
-    subscribe(add: Listener["add"], remove: Listener["remove"]) {
-      const listener = { add, remove };
+    subscribe(add: Listener["add"], remove: Listener["remove"], cancelled?: Listener["cancelled"]) {
+      const listener = { add, remove, cancelled };
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
@@ -76,7 +91,14 @@ export function createOrderAlerts() {
     dismiss,
     notice(n: Notice) {
       const d = n?.data;
-      if (d?.type === "p2p-order" && d.id && !["new", "message", "appeal"].includes(d.kind ?? "")) dismiss(d.id);
+      if (d?.type !== "p2p-order" || !d.id || ["new", "message", "appeal"].includes(d.kind ?? "")) return;
+      if (recent.get(d.id) === "cancelled") return;
+      dismiss(d.id);
+      // A customer may already have viewed the order. Only a previous cancellation suppresses this alert.
+      if (isOrderCancellation(n)) {
+        recent.set(d.id, "cancelled");
+        for (const listener of listeners) listener.cancelled?.(n);
+      }
     },
     view(id: string | undefined) {
       viewing = id;

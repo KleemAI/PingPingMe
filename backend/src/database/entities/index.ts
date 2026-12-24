@@ -6,7 +6,7 @@ import { AssignmentEntity, RequestEntity } from "./request.entity";
 import { OrderEntity, OrderHistoryEntity, QuoteEntity, QuoteRevisionEntity } from "./quote.entity";
 import { CaseEntity, CaseEvidenceEntity, CaseHistoryEntity } from "./case.entity";
 import { ProductEntity } from "./product.entity";
-import { P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity } from "./p2p.entity";
+import { P2PAdEntity, P2PCancellationLimitEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity } from "./p2p.entity";
 import { BroadcastEntity } from "./broadcast.entity";
 import { TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity } from "./task.entity";
 import { SessionEntity } from "./session.entity";
@@ -42,6 +42,7 @@ export const ENTITIES = [
   UserEntity, EmailCodeEntity, CompanyEntity, ContactEntity, ConversationEntity, MessageEntity, ResellerEntity, RequestEntity, AssignmentEntity,
   QuoteEntity, QuoteRevisionEntity, OrderEntity, OrderHistoryEntity, CaseEntity, CaseEvidenceEntity, CaseHistoryEntity,
   ActivityEntity, SavedReplyEntity, ReminderEntity, SettingsEntity, FileEntity, ProcessedEventEntity, CounterEntity, ProductEntity,
+  P2PCancellationLimitEntity,
   P2PAdEntity, P2POrderEntity, P2PMessageEntity, P2PProfileEntity, BroadcastEntity, TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity, SessionEntity, PersonalChatEntity, PersonalMessageEntity, PushTokenEntity, GroupChatEntity, GroupMemberEntity, GroupMessageEntity, GroupMessageViewEntity, CommunityEntity, BlockEntity, StarredMessageEntity, HiddenMessageEntity,
   CallMeetingEntity, CallEntity, CallParticipantEntity, ScheduledMessageEntity, ChatFolderEntity, ChatPrefEntity, OfficeDocEntity,
 ];

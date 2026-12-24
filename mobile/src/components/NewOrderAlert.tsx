@@ -8,8 +8,9 @@ import { Text } from "@/components/Typography";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import { playLoop } from "@/lib/playLoop";
-import { orderAlerts, dismissOrderNotices, showOrderNotice } from "@/lib/orderAlerts";
-import { openOrderId, orderNotice, startOrderAlertTimeout, type OrderAlert } from "@/shared/orderAlerts";
+import { orderAlerts, dismissOrderNotices, showCancellationNotice, showOrderNotice } from "@/lib/orderAlerts";
+import { openOrderId, orderNotice, startOrderAlertTimeout, type CancellationNotice, type OrderAlert } from "@/shared/orderAlerts";
+import { isolatedMarketTest } from "@/lib/storage";
 import { inCallRoom, subscribeCallRoom } from "@/lib/calls/events";
 
 export function NewOrderAlert() {
@@ -21,22 +22,39 @@ function OrderQueue() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const [queue, setQueue] = useState<OrderAlert[]>([]);
+  const [cancellations, setCancellations] = useState<CancellationNotice[]>([]);
   const player = useAudioPlayer(require("../../assets/sounds/new_order.wav"));
   const openId = openOrderId(usePathname());
   const onCall = useSyncExternalStore(subscribeCallRoom, inCallRoom, inCallRoom);
 
-  useEffect(() => orderAlerts.subscribe(
-    order => {
-      void showOrderNotice(order);
-      if (Platform.OS === "web" || AppState.currentState === "active") {
-        setQueue(q => [order, ...q]);
+  useEffect(() => {
+    let current = true;
+    const unsubscribe = orderAlerts.subscribe(
+      order => {
+        void showOrderNotice(order);
+        if (Platform.OS === "web" || AppState.currentState === "active") {
+          setQueue(q => [order, ...q]);
+        }
+      },
+      id => {
+        setQueue(q => q.some(x => x.id === id) ? q.filter(x => x.id !== id) : q);
+        void dismissOrderNotices(id);
+      },
+      notice => {
+        if (Platform.OS === "web" || AppState.currentState === "active") {
+          setCancellations(q => [...q.slice(-4), notice]);
+        }
+        if (!isolatedMarketTest) void showCancellationNotice(notice, () => current);
+      },
+    );
+    const sub = Platform.OS !== "web" && AppState.addEventListener("change", state => {
+      if (state === "background") {
+        setQueue([]);
+        setCancellations([]);
       }
-    },
-    id => {
-      setQueue(q => q.some(x => x.id === id) ? q.filter(x => x.id !== id) : q);
-      void dismissOrderNotices(id);
-    },
-  ), []);
+    });
+    return () => { current = false; unsubscribe(); if (sub) sub.remove(); };
+  }, []);
   useEffect(() => {
     orderAlerts.view(openId);
     return () => orderAlerts.view(undefined);
@@ -44,17 +62,19 @@ function OrderQueue() {
 
   const order = queue[0];
   const showing = !!order && order.id !== openId;
+  const cancellation = showing ? undefined : cancellations[0];
+  const closeCancellation = () => setCancellations(q => q.filter(n => n !== cancellation));
+
+  useEffect(() => {
+    if (!cancellation) return;
+    const timer = setTimeout(() => setCancellations(q => q.filter(n => n !== cancellation)), 8000);
+    return () => clearTimeout(timer);
+  }, [cancellation]);
 
   // Leave missed notifications in the tray after the banner and sound expire.
   useEffect(() => {
     if (!showing) return;
-    const stop = () => setQueue([]);
-    const cancel = startOrderAlertTimeout(stop);
-    // Stop native playback before the OS suspends JavaScript timers.
-    const sub = Platform.OS !== "web" && AppState.addEventListener("change", state => {
-      if (state === "background") stop();
-    });
-    return () => { cancel(); if (sub) sub.remove(); };
+    return startOrderAlertTimeout(() => setQueue([]));
   }, [showing]);
 
   useEffect(() => {
@@ -68,9 +88,15 @@ function OrderQueue() {
     };
   }, [showing, onCall, player]);
 
-  if (!showing) return null;
-  const { title, body } = orderNotice(order);
+  if (!showing && !cancellation) return null;
+  const { title, body } = cancellation ?? orderNotice(order);
+  const action = cancellation && openId === cancellation.data.id ? "Dismiss" : "View order";
   const view = () => {
+    if (cancellation) {
+      closeCancellation();
+      if (openId !== cancellation.data.id) router.navigate({ pathname: "/p2p/order/[id]", params: { id: cancellation.data.id } });
+      return;
+    }
     orderAlerts.dismiss(order.id);
     router.push({ pathname: "/p2p/order/[id]", params: { id: order.id } });
   };
@@ -80,20 +106,20 @@ function OrderQueue() {
       backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 22, flexDirection: "row",
       alignItems: "center", boxShadow: "0 6px 24px rgba(0,0,0,0.18)" }}>
       <Pressable onPress={view} accessibilityRole="button" accessibilityLiveRegion="polite"
-        accessibilityLabel={`${title}. ${body}. View order`}
+        accessibilityLabel={`${title}. ${body}. ${action}`}
         style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12, padding: 12 }}>
         <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: c.accentSoft }}>
-          <Ionicons name="bag-handle-outline" size={24} color={c.accentStrong} />
+          <Ionicons name={cancellation ? "receipt-outline" : "bag-handle-outline"} size={24} color={c.accentStrong} />
         </View>
         <View style={{ flex: 1, gap: 3 }}>
           <Text numberOfLines={1} style={{ fontWeight: "700", fontSize: 16, color: c.text }}>{title}</Text>
-          <Text numberOfLines={2} style={{ color: c.muted, fontSize: 14 }}>{body}</Text>
+          <Text numberOfLines={cancellation ? 3 : 2} style={{ color: c.muted, fontSize: 14 }}>{body}</Text>
           <Text style={{ color: c.accentStrong, fontWeight: "600", fontSize: 13 }}>
-            View order{queue.length > 1 ? ` · +${queue.length - 1} more` : ""}
+            {action}{showing && queue.length > 1 ? ` · +${queue.length - 1} more` : ""}
           </Text>
         </View>
       </Pressable>
-      <Pressable onPress={() => setQueue([])} accessibilityRole="button" accessibilityLabel="Later"
+      <Pressable onPress={cancellation ? closeCancellation : () => setQueue([])} accessibilityRole="button" accessibilityLabel={cancellation ? "Dismiss cancellation" : "Later"}
         style={{ width: 44, height: 48, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name="close" size={21} color={c.muted} />
       </Pressable>

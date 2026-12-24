@@ -121,7 +121,8 @@ test("only the right person can act on an order", async () => {
 test("pay → release → rate once; stats follow the orders", async () => {
   await ok(buyer.token, "p2p.message", { id: orderId, text: "Paying now on UPI" });
   await ok(buyer.token, "p2p.paid", { id: orderId });
-  assert.equal((await act(buyer.token, "p2p.cancel", { id: orderId })).status, 409, "can't cancel after paying");
+  assert.equal((await act(buyer.token, "p2p.cancel", { id: orderId })).status, 400, "confirmation required");
+  assert.equal((await act(seller, "p2p.cancel", { id: orderId, confirmed: true, expectedStatus: "pending_payment" })).status, 409, "payment changed during confirmation");
   await ok(seller, "p2p.release", { id: orderId });
   assert.equal((await act(seller, "p2p.rate", { id: orderId, positive: true })).status, 409, "only the buyer rates");
   await ok(buyer.token, "p2p.rate", { id: orderId, positive: true });
@@ -139,7 +140,7 @@ test("pay → release → rate once; stats follow the orders", async () => {
 test("cancelling returns the stock and counts against the buyer", async () => {
   const id = await ok(buyer.token, "p2p.order", { adId, qty: 3, paymentMethod: "UPI" });
   assert.equal((await market(buyer.token)).ads.find((a) => a.id === adId).availableQty, 5);
-  await ok(buyer.token, "p2p.cancel", { id });
+  await ok(buyer.token, "p2p.cancel", { id, confirmed: true, expectedStatus: "pending_payment" });
   const m = await market(buyer.token);
   assert.equal(m.ads.find((a) => a.id === adId).availableQty, 8);
   assert.equal(m.orders.find((x) => x.id === id).status, "cancelled");

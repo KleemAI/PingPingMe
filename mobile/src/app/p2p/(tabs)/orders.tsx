@@ -5,6 +5,7 @@ import { useTheme } from "@/lib/theme";
 import { inr, paymentCountdown, STATUS, useP2P } from "@/lib/p2p";
 import { Avatar, Chips, Empty, Pill, T } from "@/components/ui";
 import { plain } from "@/lib/chatFormat";
+import { countInfo } from "@/shared/p2pCancellation";
 
 type F = "active" | "completed" | "cancelled" | "all";
 const ACTIVE = ["pending_payment", "paid", "appeal"];
@@ -30,6 +31,15 @@ export default function P2POrders() {
         refreshing={busy}
         onRefresh={async () => { setBusy(true); await reload(); setBusy(false); }}
         contentContainerStyle={{ paddingBottom: 40 }}
+        ListHeaderComponent={f === "cancelled" || s.cancellations.today > 0 ? (
+          <View style={{ backgroundColor: c.accentSoft, borderRadius: 16, margin: 12, padding: 14, gap: 5 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              <T size={14} weight="600" style={{ flexGrow: 1 }}>Your cancellations today</T>
+              <T size={14} weight="700" color={c.accentStrong}>{s.cancellations.today} of {s.cancellations.limit}</T>
+            </View>
+            <T muted size={13}>{countInfo}</T>
+          </View>
+        ) : undefined}
         ListEmptyComponent={<Empty icon="receipt-outline" title="No orders here" text="Orders you place or receive on the P2P market show up here." />}
         renderItem={({ item: o }) => {
           const role = myRole(o)!;

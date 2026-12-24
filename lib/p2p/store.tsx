@@ -6,9 +6,11 @@
  * the checks here only give quick feedback.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { P2PSkeleton } from "@/components/Skeleton";
+import { cancellationDay, pauseMessage } from "@/mobile/src/shared/p2pCancellation";
 import type { ExtensionHours } from "@/mobile/src/shared/p2pPaymentTime";
-import { useStore } from "@/lib/client/store";
+import { HOME, useStore } from "@/lib/client/store";
 import { quietly, track } from "@/lib/client/busy";
 import type { Merchant, P2PAd, P2POrder, P2PState, PayTo, PaymentMethod } from "./types";
 
@@ -50,7 +52,7 @@ type Ctx = {
   extendPayment: (orderId: string, hours: ExtensionHours) => Promise<Result>;
   markPaid: (orderId: string, proof?: File) => Promise<Result>;
   release: (orderId: string) => Promise<Result>;
-  cancel: (orderId: string, reason?: string) => Promise<Result>;
+  cancel: (order: P2POrder) => Promise<Result>;
   appeal: (orderId: string, reason: string) => Promise<Result>;
   rate: (orderId: string, positive: boolean) => Promise<Result>;
   /** a chat message (instant send, lib/client/outbox): resolves once the order on screen has it, throws the reason if it didn't go */
@@ -69,6 +71,7 @@ const P2PCtx = createContext<Ctx | null>(null);
 export function P2PProvider({ children }: { children: React.ReactNode }) {
   const { state, upload } = useStore();
   const [s, setS] = useState<P2PState | null>(null);
+  const [pausedUntil, setPausedUntil] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const busy = useRef(false);
@@ -77,7 +80,15 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await fetch("/api/p2p", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setLoadError(data.error ?? `Could not load the market (${res.status})`); return; }
+      if (!res.ok) {
+        if (data.code === "p2p_paused") {
+          setS(null);
+          setPausedUntil(data.blockedUntil);
+        }
+        setLoadError(data.error ?? `Could not load the market (${res.status})`);
+        return;
+      }
+      setPausedUntil(0);
       setS(data as P2PState);
       setLoadError("");
     } catch {
@@ -88,7 +99,8 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   // reload whenever anything changes on the server (the app store follows Socket.IO "changed" pushes)
   const isAdmin = state?.scope === "team" && state.me.role === "admin";
   const appVersion = state ? (state.scope === "team" ? state.db.version : state.version) : 0;
-  useEffect(() => { refresh(); }, [refresh, appVersion]);
+  const day = cancellationDay(now);
+  useEffect(() => { refresh(); }, [refresh, appVersion, day]);
 
   // clock for the payment timers
   useEffect(() => {
@@ -164,7 +176,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       },
       extendPayment: (id, hours) => run("p2p.extendPayment", { id, hours }),
       release: (id) => run("p2p.release", { id }),
-      cancel: (id, reason) => run("p2p.cancel", { id, reason }),
+      cancel: (order) => run("p2p.cancel", { id: order.id, confirmed: true, expectedStatus: order.status }),
       appeal: (id, reason) => run("p2p.appeal", { id, reason }),
       rate: (id, positive) => run("p2p.rate", { id, positive }),
       send: sendMessage,
@@ -178,6 +190,22 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     };
   }, [s, now, isAdmin, run, sendMessage, upload, withFile]);
 
+  useEffect(() => {
+    if (!pausedUntil) return;
+    const timer = setTimeout(refresh, Math.max(1000, pausedUntil - Date.now() + 500));
+    return () => clearTimeout(timer);
+  }, [pausedUntil, refresh]);
+
+  if (pausedUntil) return (
+    <div role="status" className="mx-auto flex min-h-[50vh] max-w-md flex-col items-center justify-center gap-3 px-6 text-center">
+      <h1 className="text-xl font-semibold">P2P access paused</h1>
+      <p className="text-sm text-[var(--muted)]">{pauseMessage(pausedUntil)}</p>
+      <Link href={state ? HOME[state.scope] : "/"} replace
+        className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-6 text-[15px] font-semibold text-[var(--on-primary)] transition hover:brightness-90">
+        Go to home
+      </Link>
+    </div>
+  );
   if (!value) {
     // still on the way: the market's shape; a failed load keeps its message + Try again
     if (!loadError) return <P2PSkeleton />;

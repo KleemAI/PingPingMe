@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import type { P2PState, User } from "../common/contract";
+import { requireMarketAccess } from "./cancellation-limits";
 import { badRequest, conflict, forbidden, notFound } from "../common/errors";
 import { type Payload, str } from "../common/util";
 import { ResellerEntity, UserEntity } from "../database/entities";
@@ -80,6 +81,7 @@ export class SellerReviewService implements OnModuleInit {
     if (!eligible(user)) throw forbidden("Only unverified sellers can apply");
     if (!consent) throw badRequest("Confirm that an admin may review your files");
     return this.uow.write(user, async tx => {
+      await requireMarketAccess(tx.em, user.id);
       const seller = await requirePendingAd(tx);
       await activeSeller(tx, seller);
       await requireCamera(tx, seller, true);
@@ -104,6 +106,7 @@ export class SellerReviewService implements OnModuleInit {
     if (admin.role !== "admin") throw forbidden("Admins only");
     if (!Number.isInteger(slot) || slot < 0 || slot > 3) throw notFound("Document");
     return this.uow.manager.transaction(async em => {
+      await requireMarketAccess(em, admin.id);
       const [row] = await em.query(`SELECT r.seller_id, d.ext, d.data FROM p2p_review_documents d
         JOIN p2p_seller_reviews r ON r.id=d.review_id JOIN users u ON u.id=r.seller_id
         JOIN users a ON a.id=$3 AND a.active AND a.role='admin'
@@ -125,6 +128,7 @@ export class SellerReviewService implements OnModuleInit {
     if (!["changes", "approve", "retry"].includes(action)) throw badRequest("Invalid review decision");
     const attempt = randomUUID();
     const recipient = await this.uow.write(admin, async tx => {
+      await requireMarketAccess(tx.em, admin.id);
       if (!await tx.em.existsBy(UserEntity, { id: admin.id, active: true, role: "admin" })) throw forbidden("Admins only");
       const [r] = await tx.em.query(`SELECT seller_id,status,
         mail_started > now()-interval '5 minutes' AS busy FROM p2p_seller_reviews WHERE id=$1 FOR UPDATE`, [id]);

@@ -240,6 +240,8 @@ export async function syncNotifications(broadcasts: Broadcast[] | null, tasks: T
 
 /** Keeps phone notifications in step with tasks and reminders; tapping one opens Tasks & reminders. */
 export function useReminderNotifications(broadcasts: Broadcast[] | undefined, signedIn: boolean, tasks?: Task[], auth?: ReminderAuth) {
+  // A cancellation can arrive before reminder sync, including on accounts without broadcasts.
+  useLayoutEffect(setHandler, []);
   const last = useRef("");
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [voiceOn, setVoiceOn] = useState(() => (Platform.OS === "web" ? false : voiceEnabled()));

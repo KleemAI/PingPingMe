@@ -63,7 +63,7 @@ const scheduledListeners = new Set<() => void>();
 export function onScheduledChange(fn: () => void) { scheduledListeners.add(fn); return () => { scheduledListeners.delete(fn); }; }
 
 /** Where each kind of account belongs. */
-const HOME: Record<AppState["scope"], string> = { team: "/inbox/customer", reseller: "/portal/people", customer: "/c/people" };
+export const HOME: Record<AppState["scope"], string> = { team: "/inbox/customer", reseller: "/portal/people", customer: "/c/people" };
 
 function loginPath() {
   const code = location.pathname === "/meet" && meetingCode(location.hash);

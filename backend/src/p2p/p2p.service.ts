@@ -12,6 +12,7 @@ import { AlertBus } from "../realtime/alerts.service";
 import { FileEntity, P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity, UserEntity } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { publicAd } from "./visibility";
+import { cancellationState, recordCancellation, requireMarketAccess } from "./cancellation-limits";
 import { photoFields } from "../common/product-photos";
 import { prepareFaceSimulation, readFaceSimulation } from "./face-simulation";
 import { readCameraCheck } from "./face-camera";
@@ -55,7 +56,7 @@ const num = (v: unknown, field: string) => {
 /**
  * P2P market. Every rule the web demo had now runs here, inside one database transaction per action:
  * stock is held when an order is placed and returned when it is cancelled or the payment time runs out,
- * only the buyer can mark paid / cancel, only the seller can release, and customers sell only once verified.
+ * either participant can cancel before release, only the buyer can mark paid and only the seller can release.
  */
 @Injectable()
 export class P2PService implements OnModuleInit, OnModuleDestroy {
@@ -93,13 +94,14 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const em = this.uow.manager;
     const me = user.id;
     const team = isTeam(user);
-    const [ads, orders, appeals, version] = await Promise.all([
+    const [ads, orders, appeals, version, limits] = await Promise.all([
       em.createQueryBuilder(P2PAdEntity, "ad")
         .where(`ad.merchant_id = :me OR (${publicAd})`, { me })
         .orderBy("ad.createdAt", "DESC").getMany(),
       em.find(P2POrderEntity, { where: [{ buyerId: me }, { sellerId: me }], order: { createdAt: "DESC" } }),
       team ? em.find(P2POrderEntity, { where: { status: "appeal" }, order: { createdAt: "ASC" } }) : Promise.resolve([] as P2POrderEntity[]),
       this.uow.version(),
+      requireMarketAccess(em, me),
     ]);
     const allOrders = [...orders, ...appeals.filter((a) => !orders.some((o) => o.id === a.id))];
     const ids = [...new Set([me, ...ads.map((a) => a.merchantId), ...allOrders.flatMap((o) => [o.buyerId, o.sellerId])])];
@@ -167,6 +169,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     return {
       version,
       meId: me,
+      cancellations: cancellationState(limits),
       ...await this.reviews.state(user),
       ...(faceSimulation && { faceSimulation }),
       ...(faceCamera && { faceCamera }),
@@ -247,7 +250,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     return methods.every(m => supports(p, m));
   }
 
-  private async cancelOrder(tx: Tx, o: P2POrderEntity, by: "buyer" | "expired" | "team", reason: string, note: string) {
+  private async cancelOrder(tx: Tx, o: P2POrderEntity, by: "buyer" | "seller" | "expired" | "team", reason: string, note: string) {
     o.status = "cancelled";
     o.cancelledAt = Date.now();
     o.cancelledBy = by;
@@ -259,7 +262,11 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       await tx.em.save(ad);
     }
     await this.sys(tx, o.id, note);
-    if (by === "buyer") this.tell(tx, [o.sellerId], o, "Order cancelled", `${tx.user.name} cancelled the order — ${units(o.qty)} of ${o.product} ${o.qty === 1 ? "is" : "are"} back in stock.`);
+    if (by === "buyer" || by === "seller") {
+      const other = by === "buyer" ? o.sellerId : o.buyerId;
+      const next = o.paidAt ? "" : by === "seller" ? " Do not send payment." : " Stock has been restored.";
+      this.tell(tx, [other], o, "Order cancelled", `The ${by} cancelled the order for ${o.product}.${next}`, { kind: "cancelled" });
+    }
     if (by === "expired") {
       // the time ran out on its own — tell both even when this runs inside one of them placing another order
       this.tell(tx, [o.buyerId], o, "Order cancelled", `The payment time ran out, so the order for ${o.product} was cancelled.`, { actor: null });
@@ -423,12 +430,22 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     this.tell(tx, [o.buyerId], o, "Order completed", `${tx.user.name} confirmed your payment and released ${units(o.qty)} of ${o.product}.`);
   }
 
-  /** p2p.cancel { id, reason? } — buyer cancels before paying; the stock goes back to the ad. */
+  /** A confirmed cancellation closes the order immediately. Payments are external. */
   async cancel(tx: Tx, p: Payload) {
     const o = await this.order(tx, p.id);
-    if (this.role(o, tx.user) !== "buyer") throw forbidden("Only the buyer can cancel before paying");
-    if (o.status !== "pending_payment") throw conflict("Only unpaid orders can be cancelled");
-    await this.cancelOrder(tx, o, "buyer", optStr(p.reason, 500) ?? "Cancelled by buyer", "Buyer cancelled the order. Stock returned to the seller.");
+    const role = this.role(o, tx.user);
+    if (o.status !== "pending_payment" && o.status !== "paid") throw conflict("This order can no longer be cancelled");
+    if (p.confirmed !== true) throw badRequest("Confirm the cancellation first");
+    if (p.expectedStatus !== o.status) throw conflict("The order changed. Check it again before cancelling.");
+    if (o.status === "pending_payment" && o.expiresAt <= Date.now()) throw conflict("The payment time has expired");
+
+    await this.cancelOrder(tx, o, role, `Cancelled by ${role}`, `The ${role} cancelled the order. Stock restored.`);
+    const hours = await recordCancellation(tx, o.cancelledAt!);
+    if (hours) {
+      const duration = hours === 24 ? "24 hours" : `${hours / 24} days`;
+      this.tell(tx, [tx.user.id], o, "P2P access paused", `You cancelled 6 orders today. P2P is paused for ${duration}.`,
+        { kind: "access-paused", actor: null });
+    }
   }
 
   /** p2p.appeal { id, reason } — either side asks our team to step in after the buyer has paid. */

@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import { useStore } from "./store";
+import { HOME, useStore } from "./store";
 import { useTheme } from "./theme";
-import { T } from "@/components/ui";
+import { Button, T } from "@/components/ui";
+import { router } from "expo-router";
+import { cancellationDay, pauseMessage } from "@/shared/p2pCancellation";
 import { ScreenSkeleton } from "@/components/Skeleton";
 import type { Merchant, P2PAd, P2POrder, P2PState } from "./p2p-types";
 import { track } from "./busy";
@@ -71,6 +73,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   const { api, state, act } = useStore();
   const { c } = useTheme();
   const [s, setS] = useState<P2PState | null>(null);
+  const [pausedUntil, setPausedUntil] = useState(0);
   const [err, setErr] = useState("");
   const [now, setNow] = useState(() => Date.now());
 
@@ -78,7 +81,15 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await api("/api/v1/p2p");
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setErr(data.error ?? `Could not load the market (${res.status})`); return; }
+      if (!res.ok) {
+        if (data.code === "p2p_paused") {
+          setS(null);
+          setPausedUntil(data.blockedUntil);
+        }
+        setErr(data.error ?? `Could not load the market (${res.status})`);
+        return;
+      }
+      setPausedUntil(0);
       setS(data as P2PState);
       setErr("");
     } catch {
@@ -89,11 +100,12 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   // reload whenever anything changes on the server (the app store follows Socket.IO "changed" pushes)
   const isAdmin = state?.scope === "team" && state.me.role === "admin";
   const appVersion = state ? (state.scope === "team" ? state.db.version : state.version) : 0;
+  const day = cancellationDay(now);
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => { if (active) return reload(); });
     return () => { active = false; };
-  }, [reload, appVersion]);
+  }, [reload, appVersion, day]);
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -134,6 +146,19 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     };
   }, [s, now, isAdmin, run, say, reload]);
 
+  useEffect(() => {
+    if (!pausedUntil) return;
+    const timer = setTimeout(reload, Math.max(1000, pausedUntil - Date.now() + 500));
+    return () => clearTimeout(timer);
+  }, [pausedUntil, reload]);
+
+  if (pausedUntil) return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 14, backgroundColor: c.screen, padding: 24 }}>
+      <T weight="700" size={20}>P2P access paused</T>
+      <T muted style={{ textAlign: "center" }}>{pauseMessage(pausedUntil)}</T>
+      <Button title="Go to home" onPress={() => router.replace(state ? HOME[state.scope] : "/")} />
+    </View>
+  );
   if (!value) {
     if (!err) return <ScreenSkeleton />;
     return (

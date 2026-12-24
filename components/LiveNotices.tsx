@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeftRight, BadgeCheck, MessageCircle, Users, X } from "lucide-react";
 import { approvalNotice, recentApproval } from "@/mobile/src/shared/sellerReview";
+import { isOrderCancellation } from "@/mobile/src/shared/orderAlerts";
 import { emitNotice, subscribeNotices, type Notice } from "@/lib/client/notices";
 import { useStore } from "@/lib/client/store";
 
@@ -74,7 +75,7 @@ export function LiveNotices() {
       item = { n, href: "/p2p/appeals", kind: "p2p" };
     } else if (t === "p2p-order" && id) {
       if (n.data?.kind === "new") return; // NewOrderAlert rings for it
-      if (looking && here === `/p2p/order/${id}`) return; // already on that order: it updates live
+      if (looking && here === `/p2p/order/${id}` && !isOrderCancellation(n)) return;
       item = { n, href: `/p2p/order/${id}`, kind: "p2p" };
     } else if (t === "pm" || t === "group") {
       item = { n, href: people, kind: t };

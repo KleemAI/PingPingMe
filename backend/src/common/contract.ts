@@ -569,6 +569,7 @@ export type SellerApplication = {
 
 /** GET /p2p — the market for the signed-in user. `appeals` is filled for the team only. */
 export type P2PState = {
+  cancellations: { today: number; limit: number; nextBlockHours: number };
   sellerReview?: SellerReview;
   sellerApplications?: SellerApplication[]; // only admins receive the review queue
   /** Private development fixture for the signed-in seller. Never grants selling rights. */
