@@ -24,7 +24,7 @@ const ICON: Record<string, string> = {
   more: '<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>',
   previous: '<path d="m14 6-6 6 6 6"/>',
   next: '<path d="m10 6 6 6-6 6"/>',
-  kb: '<rect x="3" y="5" width="18" height="10" rx="2"/><path d="M7 9h1M11 9h1M15 9h1M8 12h8M9 19l3 2 3-2"/>',
+  kb: '<rect x="3" y="5" width="18" height="10" rx="2"/><path d="M7 9h1M11 9h1M15 9h1M8 12h8"/><path class="kb-arrow" d="M8.5 21l3.5-3 3.5 3"/>',
   code: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/>',
   quote: '<path d="M3 5h7v7c0 4-2 6-6 7m-1-7V5m11 0h7v7c0 4-2 6-6 7m-1-7V5"/>',
 };
@@ -38,6 +38,7 @@ export function noteEditorHtml(t: EditorTheme, opts: { editable: boolean; placeh
   const b = (act: string, inner: string, label: string, extra = "") => opts.formatOnly
     ? `<button type="button" class="tb" data-act="${act}" aria-label="${label}" title="${label}"${extra}>${inner}</button>`
     : `<span class="tb" data-act="${act}" role="button" aria-label="${label}" title="${label}"${extra}>${inner}</span>`;
+  const keyboardButton = b("showkb", svg("kb"), "Show keyboard");
   const cell = (act: string, inner: string, label: string) => `<span class="cell" data-act="${act}" role="button" aria-label="${label}" title="${label}">${inner}</span>`;
   const swatches = (kind: string, list: string[]) => list.map((c) => {
     const style = `style="background:${c}${c === "#000000" ? `;border:1px solid ${t.muted}` : ""}"`;
@@ -97,6 +98,7 @@ ${isRestricted ? `<meta http-equiv="Content-Security-Policy" content="default-sr
   .tb{flex:0 0 auto;min-width:40px;height:40px;padding:0 7px;box-sizing:border-box;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:3px;font-weight:600;font-size:17px;color:${t.text}}
   .tb.on,.cell.on,.chip.on{background:${t.accentSoft};color:${t.accentStrong}}
   .tb.off{opacity:.35}
+  [data-act=hidekb] .kb-arrow{transform-box:fill-box;transform-origin:center;transform:rotate(180deg)}
   .sep{flex:0 0 1px;height:26px;background:${t.border};margin:0 4px}
   #panel{display:none;padding:12px 14px 16px;max-height:52vh;overflow-y:auto;border-top-left-radius:16px;border-top-right-radius:16px}
   #panel.open{display:block}
@@ -243,10 +245,10 @@ ${opts.editable ? `<div id="bar">
     ${isRestricted ? '<span class="sep"></span>' : `${b("insertUnorderedList", svg("ul"), "Bulleted list")}${b("insertOrderedList", svg("ol"), "Numbered list")}`}
     ${b("pane:color", `<span style="border-bottom:4px solid #ff3355;line-height:1">A</span>`, isRestricted ? "Text Color" : "Text colour")}${b("pane:highlight", `<span style="background:#fff59d;color:#222;padding:0 5px;border-radius:3px">A</span>`, "Highlight")}
     ${isRestricted ? `${b("pane:font", '<span style="font-family:serif">Ff</span>', "Font family")}${b("pane:size", "A↕", "Text size")}` : ""}
-    ${isRestricted ? "" : `${b("link", svg("link"), "Link")}<span class="sep"></span>${b("undo", svg("undo"), "Undo")}${b("redo", svg("redo"), "Redo")}${b("hidekb", svg("kb"), "Hide keyboard")}`}
+    ${isRestricted ? "" : `${b("link", svg("link"), "Link")}<span class="sep"></span>${b("undo", svg("undo"), "Undo")}${b("redo", svg("redo"), "Redo")}${keyboardButton}`}
     `}
   </div>
-  ${mobile ? `${b("scroll-right", svg("next"), "More formatting tools")}</div>${b("more", svg("more"), "More formatting options", ' aria-haspopup="dialog"')}${b("hidekb", svg("kb"), "Hide keyboard")}</div>
+  ${mobile ? `${b("scroll-right", svg("next"), "More formatting tools")}</div>${b("more", svg("more"), "More formatting options", ' aria-haspopup="dialog"')}${keyboardButton}</div>
   <dialog id="more" aria-label="More formatting options">
     <span class="more-grip" aria-hidden="true"></span>
     <div class="ph"><span>More formatting</span>${b("close-more", svg("close"), "Close")}</div>
@@ -554,7 +556,16 @@ ${opts.editable ? `<div id="bar">
   });
   var opts = { editable: ${opts.editable ? "true" : "false"} };
 
+  var keyboardButton = document.querySelector('#bar [data-act=showkb]');
+  function setKeyboardVisible(visible){
+    if (!keyboardButton) return;
+    keyboardButton.dataset.act = visible ? 'hidekb' : 'showkb';
+    keyboardButton.title = visible ? 'Hide keyboard' : 'Show keyboard';
+    keyboardButton.setAttribute('aria-label', keyboardButton.title);
+  }
+
   window.cmd = run = function(m){
+    if (m.type === 'keyboard'){ setKeyboardVisible(m.visible); return; }
     if (frCmd(m)) return;
     if (m.type === 'set'){
       fileBase = m.fileBase || fileBase;
@@ -602,8 +613,8 @@ ${opts.editable ? `<div id="bar">
     ed.addEventListener('drop', function(e){ e.preventDefault(); });
   }
   document.addEventListener('selectionchange', function(){ save(); state(); });
-  ed.addEventListener('focus', function(){ post({type:'focus'}); });
-  ed.addEventListener('blur', function(){ post({type:'blur'}); });
+  ed.addEventListener('focus', function(){ setKeyboardVisible(true); post({type:'focus'}); });
+  ed.addEventListener('blur', function(){ setKeyboardVisible(false); post({type:'blur'}); });
   ed.addEventListener('keydown', function(e){
     if (e.key !== 'Enter') return;
     var b = topBlock(sel().anchorNode);
@@ -655,8 +666,15 @@ ${opts.editable ? `<div id="bar">
     if (kind === 'pane'){ pane(formatOnly && document.getElementById('p-' + val)?.classList.contains('open') ? null : val); return; }
     if (kind === 'close'){ pane(null); return; }
     if (kind === 'photo' || kind === 'link'){ save(); post({type: kind}); return; }
+    if (kind === 'showkb'){
+      pane(null);
+      // Android Back can hide the keyboard while the editor still has focus.
+      if (document.activeElement === ed){ save(); ed.blur(); }
+      restore();
+      return;
+    }
     if (kind === 'hidekb'){
-      pane(null); ed.blur();
+      pane(null); save(); ed.blur();
       if (mobileToolbar) post({type:'dismissKeyboard'});
       return;
     }
@@ -680,6 +698,8 @@ ${opts.editable ? `<div id="bar">
       var t = e.changedTouches[0], el = e.target.closest ? e.target.closest('[data-act]') : null;
       var moved = start && (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10);
       if (moved) return; // native horizontal scrolling keeps its momentum
+      // Let the tap focus the Android WebView before the click handler focuses the note.
+      if (el?.dataset.act === 'showkb') return;
       e.preventDefault(); // no mouse events → no focus change
       if (el && !el.disabled) act(el.getAttribute('data-act'));
       var sheet = document.getElementById('more');

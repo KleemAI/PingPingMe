@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Keyboard, Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { useTheme } from "@/lib/theme";
@@ -21,8 +21,17 @@ export function NoteFormattingEditor({ html, onChange, controls, onHistory }: {
   const webView = useRef<WebView<unknown>>(null);
   const moreOpen = useRef(false);
   const history = useRef<NoteEditorHistory>({ canUndo: false, canRedo: false });
-  const command = (message: { type: "exec"; cmd: "undo" | "redo" } | { type: "closeMore" }) =>
-    webView.current?.injectJavaScript( `window.cmd?.(${JSON.stringify(message)}); true;`);
+  const command = useCallback((message: { type: "exec"; cmd: "undo" | "redo" } | { type: "closeMore" } | { type: "keyboard"; visible: boolean }) =>
+    webView.current?.injectJavaScript(`window.cmd?.(${JSON.stringify(message)}); true;`), []);
+
+  // The native title input and Android Back can change keyboard visibility without a WebView focus event.
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const show = Keyboard.addListener("keyboardDidShow", () => command({ type: "keyboard", visible: true }));
+    const hide = Keyboard.addListener("keyboardDidHide", () => command({ type: "keyboard", visible: false }));
+    return () => { show.remove(); hide.remove(); };
+  }, [command]);
+
   useImperativeHandle(controls, () => ({
     history: (cmd) => command({ type: "exec", cmd }),
     closeMore: () => {
@@ -31,7 +40,7 @@ export function NoteFormattingEditor({ html, onChange, controls, onHistory }: {
       command({ type: "closeMore" });
       return true;
     },
-  }), []);
+  }), [command]);
 
   const receive = (data: string) => {
     const change = readNoteFormattingChange(data);
@@ -41,6 +50,7 @@ export function NoteFormattingEditor({ html, onChange, controls, onHistory }: {
     }
     try {
       const message = JSON.parse(data);
+      if (message?.type === "ready") command({ type: "keyboard", visible: Keyboard.isVisible() });
       if (message?.type === "dismissKeyboard") Keyboard.dismiss();
       if (message?.type === "more") {
         moreOpen.current = message.open === true;
