@@ -11,7 +11,8 @@ import { Button, Field, Modal, inputCls } from "./ui";
 import { ask } from "@/components/Confirm";
 import { useTodoLock, type OpenTask } from "@/lib/client/todoLock";
 import { TODO_MIN_PASSWORD, lockedText } from "@/lib/todoLock";
-import { NoteFormattingFrame, type NoteFormattingChange } from "../mobile/src/components/NoteFormattingFrame";
+import { NoteFormattingFrame } from "../mobile/src/components/NoteFormattingFrame";
+import { useNoteAutosave } from "../mobile/src/lib/useNoteAutosave";
 import { plainToHtml } from "../mobile/src/lib/noteDraft";
 
 type Filter = "all" | "today" | "default" | "given" | string;
@@ -248,13 +249,13 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
               <ul className="grid gap-3 sm:grid-cols-2">
                 {notes.map((note) => (
                   <li key={note.id} className="min-w-0">
-                    <button onClick={() => openNote(note)} aria-label={note.enc ? "Open locked note" : `Open note: ${note.title}`}
+                    <button onClick={() => openNote(note)} aria-label={note.enc ? "Open locked note" : `Open note: ${note.title || "Untitled note"}`}
                       className="group flex h-full min-h-24 w-full items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--panel-solid)] p-3 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--hover)]">
                       <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${note.enc ? "bg-[var(--panel-2)] text-[var(--muted)]" : "bg-[var(--accent-soft)] text-[var(--accent-strong)]"}`}>
                         {note.enc ? <Lock size={17} aria-hidden="true" /> : <FileText size={17} aria-hidden="true" />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block break-words text-sm font-semibold">{note.enc ? "Locked note" : note.title}</span>
+                        <span className="block break-words text-sm font-semibold">{note.enc ? "Locked note" : note.title || "Untitled note"}</span>
                         {note.enc ? <span className="mt-1 block text-xs text-[var(--muted)]">Password required</span>
                           : note.note && <span className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-[13px] text-[var(--muted)]">{note.note}</span>}
                       </span>
@@ -517,28 +518,19 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
 function NoteEditor({ note, taskId, onClose }: { note?: TodoNote; taskId?: string; onClose: () => void }) {
   const { act } = useStore();
   const lk = useTodoLock();
-  const [title, setTitle] = useState(note?.title ?? "");
-  const [body, setBody] = useState<NoteFormattingChange>({ note: note?.note ?? "", noteHtml: note?.noteHtml });
-  const [locked, setLocked] = useState(!!note?.enc);
-  const [busy, setBusy] = useState(false);
-  const [gate, setGate] = useState(false);
-  const tooLong = body.note.length > 2000 || (body.noteHtml?.length ?? 0) > 100_000;
-  const valid = !!title.trim() && !!body.note.trim() && !tooLong;
-
-  const save = async () => {
-    if (!valid || busy) return;
-    if (locked && !lk.isUnlocked()) { setGate(true); return; }
-    setBusy(true);
-    try {
-      const content = { title: title.trim(), note: body.note.trim(), noteHtml: body.noteHtml };
-      await act("note.save", { id: note?.id, updatedAt: note?.updatedAt, taskId, ...(locked ? lk.sealNote(content) : content) }, "Note saved");
-      onClose();
-    } finally { setBusy(false); }
+  const editor = useNoteAutosave({ note, taskId, act, lock: lk, onClose });
+  const { draft, edit, flush, busy, error } = editor;
+  useEffect(() => {
+    const saveOnHide = () => { if (document.hidden) void flush(); };
+    document.addEventListener("visibilitychange", saveOnHide);
+    return () => document.removeEventListener("visibilitychange", saveOnHide);
+  }, [flush]);
+  const close = async () => {
+    if (!error) return editor.close();
+    if (await ask({ title: "Discard unsaved changes?", ok: "Discard", danger: true })) onClose();
   };
   const remove = async () => {
-    if (!note || !await ask({ title: "Delete this note?", ok: "Delete", danger: true })) return;
-    await act("note.delete", { id: note.id }, "Note deleted");
-    onClose();
+    if (await ask({ title: "Delete this note?", ok: "Delete", danger: true })) await editor.remove();
   };
 
   if (note?.enc && !lk.isUnlocked()) {
@@ -546,26 +538,24 @@ function NoteEditor({ note, taskId, onClose }: { note?: TodoNote; taskId?: strin
   }
   return (
     <>
-      <Modal open={!gate} onClose={onClose} title={note ? "Edit note" : "New note"} wide="editor">
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save().catch(() => {}); }}>
-          <input aria-label="Note title" placeholder="Title" className="w-full rounded-lg bg-transparent px-2 py-2 text-2xl font-semibold outline-offset-2" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus />
+      <Modal open={!editor.gate} onClose={close} title={editor.id ? "Edit note" : "New note"} wide="editor">
+        <div className="space-y-3">
+          <input aria-label="Note title" placeholder="Title" className="w-full rounded-lg bg-transparent px-2 py-2 text-2xl font-semibold outline-offset-2" value={draft.title} onChange={(e) => edit({ title: e.target.value })} maxLength={200} autoFocus />
           <div className="overflow-hidden rounded-xl border border-[var(--border)]">
-            <NoteFormattingFrame html={body.noteHtml ?? plainToHtml(body.note)} onChange={setBody} desktopToolbar />
+            <NoteFormattingFrame html={draft.noteHtml ?? plainToHtml(draft.note)} onChange={edit} desktopToolbar />
           </div>
-          {tooLong && <p className="text-sm text-rose-600" role="alert">Shorten the note before saving. The text limit is 2,000 characters.</p>}
-          {(valid || locked) && (
-            <label className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-sm font-medium ${locked ? "bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "bg-[var(--hover)]"}`}>
-              <Lock size={15} aria-hidden="true" /><span className="flex-1">Lock this note</span><input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} className="size-4 accent-[var(--accent-strong)]" />
-            </label>
-          )}
+          {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
+          <label className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-sm font-medium ${draft.locked ? "bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "bg-[var(--hover)]"}`}>
+            <Lock size={15} aria-hidden="true" /><span className="flex-1">Lock this note</span><input type="checkbox" checked={draft.locked} disabled={busy} onChange={editor.toggleLock} className="size-4 accent-[var(--accent-strong)]" />
+          </label>
           <div className="flex items-center gap-2">
-            {note && <Button type="button" variant="ghost" className="text-rose-600" disabled={busy} onClick={() => remove().catch(() => {})}>Delete</Button>}
-            <Button type="button" variant="ghost" className="ml-auto" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={!valid || busy}>Save note</Button>
+            {editor.id && <Button type="button" variant="ghost" className="text-rose-600" disabled={busy} onClick={remove}>Delete</Button>}
+            <span role="status" className="ml-auto text-sm text-[var(--muted)]">{editor.status}</span>
+            {editor.canRetry && <Button type="button" variant="ghost" onClick={() => void flush()}>Retry</Button>}
           </div>
-        </form>
+        </div>
       </Modal>
-      {gate && <UnlockDialog lock onClose={() => setGate(false)} then={save} />}
+      {editor.gate && <UnlockDialog lock onClose={editor.closeGate} then={editor.unlocked} />}
     </>
   );
 }

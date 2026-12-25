@@ -333,7 +333,9 @@ export class TasksService {
     }
     const taskId = existing ? existing.taskId : optStr(p.taskId, 40);
     if (taskId && !existing && !await tx.em.exists(TaskEntity, { where: { id: taskId, ownerId, enc: IsNull() } })) throw notFound("Task");
-    const note = enc ? "" : str(p.note, "Note", 2000);
+    const title = enc ? "Locked note" : optStr(p.title, 200) ?? "";
+    const note = enc ? "" : optStr(p.note, 2000) ?? "";
+    if (!title && !note) throw badRequest("Enter a title or some note text");
     let noteHtml = "";
     if (!enc && typeof p.noteHtml === "string") {
       if (p.noteHtml.length > MAX_NOTE_HTML) throw badRequest("The formatted note is too long");
@@ -344,7 +346,7 @@ export class TasksService {
       noteHtml = existing.noteHtml;
     }
     const fields = {
-      title: enc ? "Locked note" : str(p.title, "Note title", 200),
+      title,
       note,
       noteHtml,
       enc,

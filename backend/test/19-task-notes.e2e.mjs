@@ -71,3 +71,21 @@ test("too-long notes are refused", async () => {
   const r = await post("/actions", { type: "task.save", payload: { title: "Big", noteHtml: "<div>" + "x".repeat(120_000) + "</div>", tzOffset: -330 } }, me);
   assert.equal(r.status, 400);
 });
+
+test("Notes autosave accepts either field, keeps formatting and rejects blank or stale saves", async () => {
+  const save = payload => post("/actions", { type: "note.save", payload }, me);
+  assert.equal((await save({ title: " ", note: "" })).status, 400);
+  const first = await ok(me, "note.save", { title: "Shopping", note: "", taskId });
+  assert.equal(first.title, "Shopping");
+  assert.equal(first.note, undefined);
+  const version = { id: first.id, updatedAt: first.updatedAt };
+  const second = await ok(me, "note.save", { ...version, title: "", note: "Milk", noteHtml: "<b>Milk</b>" });
+  assert.equal(second.id, first.id);
+  assert.equal(second.taskId, taskId);
+  assert.equal(second.noteHtml, "<b>Milk</b>");
+  assert.equal((await save({ ...version, title: "Outdated", note: "Old" })).status, 409);
+  assert.equal((await save({ title: "Long", note: "a".repeat(2001) })).status, 400);
+  const notes = (await (await get("/state", me)).json()).state.todoNotes;
+  assert.deepEqual(notes.filter(n => n.id === first.id), [second]);
+  await ok(me, "note.delete", { id: first.id });
+});

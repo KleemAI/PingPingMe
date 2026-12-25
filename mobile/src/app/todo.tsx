@@ -1,5 +1,5 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, SectionList, StyleSheet, View } from "react-native";
+import { ActivityIndicator, AppState, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, SectionList, StyleSheet, View } from "react-native";
 import { TextInput } from "@/components/Typography";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack } from "expo-router";
@@ -16,7 +16,7 @@ import { TodoPasswordSettings, TodoUnlock } from "@/components/TodoUnlock";
 import { useTodoLock, type OpenTask } from "@/lib/useTodoLock";
 import { NoteFormattingEditor, type NoteEditorControls, type NoteEditorHistory } from "@/components/NoteFormattingEditor";
 import { ModalSafeArea } from "@/components/ModalSafeArea";
-import type { NoteFormattingChange } from "@/components/NoteFormattingFrame";
+import { useNoteAutosave } from "@/lib/useNoteAutosave";
 import { plainToHtml } from "@/lib/noteDraft";
 
 type Item = { kind: "task" | "pending" | "given"; task: Task };
@@ -314,13 +314,13 @@ export default function Todo() {
         <ScrollView contentContainerStyle={{ padding: 12, gap: 9 }}>
           <Button icon="add" title="New note" onPress={() => setNoteEditor({})} style={{ alignSelf: "flex-end" }} />
           {visibleNotes.map((note) => (
-            <Pressable key={note.id} accessibilityRole="button" accessibilityLabel={note.enc ? "Open locked note" : `Open note: ${note.title}`} onPress={() => openNote(note)}
+            <Pressable key={note.id} accessibilityRole="button" accessibilityLabel={note.enc ? "Open locked note" : `Open note: ${note.title || "Untitled note"}`} onPress={() => openNote(note)}
               style={({ pressed }) => ({ backgroundColor: pressed ? c.card2 : c.card, borderColor: c.border, borderWidth: 1, borderRadius: 16, minHeight: 76, padding: 12, flexDirection: "row", alignItems: "center", gap: 11 })}>
               <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: note.enc ? c.card2 : c.accentSoft, alignItems: "center", justifyContent: "center" }}>
                 <Ionicons name={note.enc ? "lock-closed-outline" : "document-text-outline"} size={19} color={note.enc ? c.muted : c.accentStrong} />
               </View>
               <View style={{ flex: 1, gap: 4 }}>
-                <T weight="700" numberOfLines={2}>{note.enc ? "Locked note" : note.title}</T>
+                <T weight="700" numberOfLines={2}>{note.enc ? "Locked note" : note.title || "Untitled note"}</T>
                 {note.enc ? <T muted size={12.5}>Password required</T> : !!note.note && <T muted size={13} numberOfLines={2}>{note.note}</T>}
               </View>
               <Ionicons name="chevron-forward" size={18} color={c.muted} />
@@ -442,53 +442,34 @@ function NoteEditor({ note, onClose }: { note?: TodoNote; onClose: () => void })
   const { c } = useTheme();
   const { act } = useStore();
   const lk = useTodoLock("none");
-  const [title, setTitle] = useState(note?.title ?? "");
-  const [body, setBody] = useState<NoteFormattingChange>({ note: note?.note ?? "", noteHtml: note?.noteHtml });
+  const editor = useNoteAutosave({ note, act, lock: lk, onClose });
+  const { draft, edit, flush, busy, error } = editor;
   const controls = useRef<NoteEditorControls>(null);
   const [history, setHistory] = useState<NoteEditorHistory>({ canUndo: false, canRedo: false });
-  const [locked, setLocked] = useState(!!note?.enc);
-  const [busy, setBusy] = useState(false);
-  const [gate, setGate] = useState(false);
-  const [saveError, setSaveError] = useState("");
-  const tooLong = body.note.length > 2000 || (body.noteHtml?.length ?? 0) > 100_000;
-  const valid = !!title.trim() && !!body.note.trim() && !tooLong;
-
-  const persist = async () => {
-    setBusy(true);
-    setSaveError("");
-    try {
-      const content = { title: title.trim(), note: body.note.trim(), noteHtml: body.noteHtml };
-      await act("note.save", { id: note?.id, updatedAt: note?.updatedAt, ...(locked ? lk.sealNote(content) : content) }, "Note saved", { silent: true });
-      onClose();
-    } finally { setBusy(false); }
-  };
-  const save = async () => {
-    if (!valid || busy) return;
-    setSaveError("");
-    Keyboard.dismiss();
-    if (locked && !lk.isUnlocked()) { setGate(true); return; }
-    try { await persist(); } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Could not save the note. Try again.");
-    }
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => { if (state !== "active") void flush(); });
+    return () => sub.remove();
+  }, [flush]);
+  const back = async () => {
+    if (!error) return editor.close();
+    if (await confirm({ title: "Discard unsaved changes?", ok: "Discard", danger: true })) onClose();
   };
   const remove = async () => {
-    if (!note || !await confirm({ title: "Delete this note?", ok: "Delete", danger: true, icon: "trash-outline" })) return;
-    await act("note.delete", { id: note.id }, "Note deleted");
-    onClose();
+    if (await confirm({ title: "Delete this note?", ok: "Delete", danger: true, icon: "trash-outline" })) await editor.remove();
   };
   if (note?.enc && !lk.isUnlocked()) {
     return <Sheet open onClose={onClose} title="Locked note"><Button title="Close" onPress={onClose} /></Sheet>;
   }
   return (
     <>
-      <Modal visible={!gate} animationType="slide" onRequestClose={() => { if (!controls.current?.closeMore()) onClose(); }}>
+      <Modal visible={!editor.gate} animationType="slide" onRequestClose={() => { if (!controls.current?.closeMore()) void back(); }}>
         <ModalSafeArea style={{ backgroundColor: c.card }}>
           <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
             <View style={noteStyles.top}>
-              <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Back" style={noteStyles.icon}>
+              <Pressable onPress={back} disabled={busy} accessibilityRole="button" accessibilityLabel="Back" style={noteStyles.icon}>
                 <Ionicons name="chevron-back" size={24} color={c.accentStrong} />
               </Pressable>
-              <View style={{ flex: 1 }} />
+              <View style={{ flex: 1 }} accessibilityLiveRegion="polite"><T muted size={12}>{editor.status}</T></View>
               {Platform.OS !== "web" && <View style={[noteStyles.history, { borderColor: c.border, backgroundColor: c.card2 }]}>
                 {(["undo", "redo"] as const).map((command) => {
                   const enabled = command === "undo" ? history.canUndo : history.canRedo;
@@ -499,29 +480,29 @@ function NoteEditor({ note, onClose }: { note?: TodoNote; onClose: () => void })
                   </Pressable>;
                 })}
               </View>}
-              <Button small title="Save note" icon="checkmark" disabled={!valid || busy} onPress={save} />
             </View>
             <TextInput accessibilityLabel="Note title" placeholder="Title" placeholderTextColor={c.muted}
-              value={title} onChangeText={setTitle} maxLength={200} style={[noteStyles.title, { color: c.text }]} />
+              value={draft.title} onChangeText={(title) => edit({ title })} maxLength={200} style={[noteStyles.title, { color: c.text }]} />
             <View style={[noteStyles.details, noteStyles.actions]}>
-              <Pressable accessibilityRole="switch" accessibilityLabel="Lock this note" accessibilityState={{ checked: locked }}
-                onPress={() => setLocked(!locked)} style={[noteStyles.lock, { backgroundColor: locked ? c.accentSoft : c.card2 }]}>
-                <Ionicons name={locked ? "lock-closed-outline" : "lock-open-outline"} size={16} color={c.accentStrong} />
-                <T size={13}>{locked ? "Locked" : "Lock this note"}</T>
+              <Pressable accessibilityRole="switch" accessibilityLabel="Lock this note" accessibilityState={{ checked: draft.locked }}
+                disabled={busy} onPress={editor.toggleLock} style={[noteStyles.lock, { backgroundColor: draft.locked ? c.accentSoft : c.card2 }]}>
+                <Ionicons name={draft.locked ? "lock-closed-outline" : "lock-open-outline"} size={16} color={c.accentStrong} />
+                <T size={13}>Lock this note</T>
               </Pressable>
-              {note && <Pressable accessibilityRole="button" accessibilityLabel="Delete note" disabled={busy}
+              {editor.id && <Pressable accessibilityRole="button" accessibilityLabel="Delete note" disabled={busy}
                 style={noteStyles.icon} onPress={() => remove().catch(() => {})}>
                 <Ionicons name="trash-outline" size={19} color={c.danger} />
               </Pressable>}
             </View>
-            {(tooLong || !!saveError) && <View accessibilityRole="alert" style={noteStyles.details}>
-              <T size={13} color={c.danger}>{tooLong ? "Shorten the note before saving. The text limit is 2,000 characters." : saveError}</T>
+            {!!error && <View accessibilityRole="alert" style={noteStyles.details}>
+              <T size={13} color={c.danger}>{error}</T>
+              {editor.canRetry && <Button small variant="ghost" title="Retry" onPress={() => void flush()} />}
             </View>}
-            <NoteFormattingEditor html={body.noteHtml ?? plainToHtml(body.note)} onChange={setBody} controls={controls} onHistory={setHistory} />
+            <NoteFormattingEditor html={draft.noteHtml ?? plainToHtml(draft.note)} onChange={edit} controls={controls} onHistory={setHistory} />
           </KeyboardAvoidingView>
         </ModalSafeArea>
       </Modal>
-      <TodoUnlock lock open={gate} onClose={() => setGate(false)} beforeClose={persist} />
+      <TodoUnlock lock open={editor.gate} onClose={editor.closeGate} then={editor.unlocked} />
     </>
   );
 }
