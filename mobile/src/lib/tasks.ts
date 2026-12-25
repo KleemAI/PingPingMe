@@ -69,7 +69,7 @@ export function planTaskNotifications(tasks: Task[], now = Date.now()): PlannedN
     for (const date of dates) {
       if (t.dueTime) {
         const at = epochOf(date, t.dueTime, t.tzOffset);
-        if (at <= now + 5_000) continue;
+        if (at <= now) continue;
         const shared = t.audience === "everyone";
         out.push({
           id: `task-${t.id}-${date}`, at, kind: "task", taskId: t.id, speak: t.title,

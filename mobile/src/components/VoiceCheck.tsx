@@ -3,8 +3,8 @@ import { Linking, Platform, Switch, View } from "react-native";
 import * as Notifications from "expo-notifications";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
-import { notificationsAllowed } from "@/lib/reminders";
-import { lastVoice, onVoiceSetting, pinTitle, playClip, prepareVoices, setVoiceEnabled, voiceEnabled, voiceLog, voiceSupported } from "@/lib/reminderVoice";
+import { ensureReminderChannel, notificationsAllowed } from "@/lib/reminders";
+import { backgroundVoiceSupported, lastVoice, onVoiceSetting, pinTitle, playClip, prepareVoices, setVoiceEnabled, voiceEnabled, voiceLog } from "@/lib/reminderVoice";
 import { ReminderVoice, type VoiceDiagnosis } from "../../modules/reminder-voice";
 import { REMINDER_CATEGORY } from "@/lib/snooze";
 import { Button, Card, T } from "./ui";
@@ -21,7 +21,7 @@ export function VoiceSwitch({ onChange, withRingtone = false }: { onChange?: (on
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <View style={{ flex: 1 }}>
         <T size={14} weight="600">Say the to-do&apos;s title when it rings</T>
-        <T muted size={12.5}>{withRingtone
+        <T muted size={12.5}>{on && !backgroundVoiceSupported() ? "Keep the app open to hear titles. Use the installed Android app for locked-screen announcements." : withRingtone
           ? on ? "On: the title plays before your ringtone." : "Off: only your ringtone plays."
           : on ? "On: you hear the title when the reminder rings." : "Off: reminders use the normal notification sound."}</T>
       </View>
@@ -44,10 +44,10 @@ export function VoiceCheck({ bare = false }: { bare?: boolean }) {
 
   const refresh = useCallback(async () => {
     const out: Line[] = [];
-    const supported = voiceSupported();
+    const supported = backgroundVoiceSupported();
     out.push(supported
       ? { ok: true, text: "This app can speak to-do titles" }
-      : { ok: false, text: "This app can't speak titles here. Open the installed development app, not Expo Go." });
+      : { ok: null, text: "This build speaks titles only while the app is open." });
     const last = lastVoice();
     const diag: VoiceDiagnosis | null = ReminderVoice?.diagnose ? await ReminderVoice.diagnose(last?.channelId ?? null).catch(() => null) : null;
     if (diag) {
@@ -73,8 +73,8 @@ export function VoiceCheck({ bare = false }: { bare?: boolean }) {
     }
     const scheduled = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
     const ours = scheduled.filter((n) => typeof n.content.data?.planId === "string");
-    const spoken = ours.filter((n) => typeof n.content.data?.voiceUri === "string").length;
-    if (ours.length) out.push({ ok: spoken === ours.length, text: `${spoken} of ${ours.length} upcoming reminders will speak their title` });
+    const spoken = ours.filter((n) => typeof n.content.data?.voiceUri === "string" && !n.content.data.ringtoneOnly).length;
+    if (ours.length) out.push({ ok: spoken === ours.length, text: `${spoken} of ${ours.length} upcoming reminders have a spoken title ready` });
     for (const e of voiceLog().slice(0, 4)) {
       out.push({ ok: e.result.startsWith("✓"), text: `${new Date(e.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} “${e.text}”: ${e.result.replace(/^[✓✗] /, "")}` });
     }
@@ -106,21 +106,23 @@ export function VoiceCheck({ bare = false }: { bare?: boolean }) {
     const prep = await prepareVoices([TEST_TITLE], { server, token }, 70_000);
     if (!voiceEnabled()) return;
     const v = prep.voices.get(TEST_TITLE);
+    const channelId = v?.channelId ?? await ensureReminderChannel();
     await Notifications.cancelScheduledNotificationAsync("voice-test").catch(() => {});
     await Notifications.scheduleNotificationAsync({
       identifier: "voice-test",
       content: {
         title: `⏰ ${TEST_TITLE}`, body: v ? `You should hear “${TEST_TITLE}”.` : "No voice this time: normal sound.", sound: v?.sound ?? true,
         data: {
-          voiceTest: true, kind: "task", title: `⏰ ${TEST_TITLE}`, message: "Did you hear the title?", channelId: v?.channelId ?? "reminders",
+          voiceTest: true, kind: "task", title: `⏰ ${TEST_TITLE}`, message: "Did you hear the title?", channelId: channelId ?? null,
           ...(v ? { voiceUri: v.file } : {}), ...(v?.sound ? { iosSound: v.sound } : {}),
         },
         categoryIdentifier: REMINDER_CATEGORY,
         priority: Notifications.AndroidNotificationPriority.HIGH, color: "#2f7fe0",
       },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(Date.now() + 15_000), channelId: v?.channelId ?? "reminders", delivery: "alarmClock" },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(Date.now() + 15_000), channelId, delivery: "alarmClock" },
     });
-    setMsg(v ? "Now lock the phone. In 15 seconds it should say “Reminder test”." : `Voice not ready: ${voiceLog()[0]?.result.replace(/^✗ /, "") ?? "unknown reason"}. It will ring with the normal sound.`);
+    const instruction = v?.channelId || v?.sound ? "You can lock the phone." : "Keep the app open.";
+    setMsg(v ? `${instruction} In 15 seconds it should say “${TEST_TITLE}”.` : `Voice not ready: ${voiceLog()[0]?.result.replace(/^✗ /, "") ?? "unknown reason"}. It will ring with the normal sound.`);
     refresh().catch(() => {});
   };
 

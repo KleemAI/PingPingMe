@@ -11,6 +11,8 @@ import time
 import soundfile as sf
 from kittenml import KittenTTS2Tiny
 
+from indian_speech import generate, prepare_title
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "samples")
 
@@ -30,7 +32,7 @@ TITLES = [
     ("en", "Pick up the parcel from the courier office"),
     ("en", "Renew the shop licence"),
     ("en", "Pay the electricity bill"),
-    ("en", "doodh lana"),            # Hinglish, read by the English model
+    ("en", "doodh lana"),            # Hinglish
     ("en", "bijli ka bill bharna"),  # Hinglish
 ]
 MODELS = ["pico", "nano", "mini"]
@@ -43,17 +45,15 @@ def main():
     for name in MODELS:
         t0 = time.time()
         m = KittenTTS2Tiny(f"KittenML/kitten-tts-2-{name}")
-        names = lambda lang: [v["name"] if isinstance(v, dict) else v for v in m.voices(lang)]  # noqa: E731
-        en_all = names("en")
-        en_voices = [v for v in ("Eleanor", "Max") if v in en_all] or en_all[:2]
-        print(f"{name}: loaded in {time.time() - t0:.1f}s; hi voices {names('hi')}; en voices {en_all}", flush=True)
+        print(f"{name}: loaded in {time.time() - t0:.1f}s", flush=True)
         d = os.path.join(OUT, name)
         os.makedirs(d, exist_ok=True)
         clips = []
-        for i, (lang, text) in enumerate(TITLES):
-            for voice in (HI_VOICES if lang == "hi" else en_voices):
+        for i, (_, text) in enumerate(TITLES):
+            title = prepare_title(text)
+            for voice in HI_VOICES:
                 t1 = time.time()
-                audio = m.generate(text, voice=voice, language=lang)
+                audio = generate(m, title, voice)
                 file = f"{i + 1:02d}-{voice}.wav"
                 sf.write(os.path.join(d, file), audio, m.sample_rate, subtype="PCM_16")
                 secs = len(audio) / m.sample_rate

@@ -35,9 +35,9 @@ function NavigationViewport({ children }: { children: React.ReactNode }) {
 function Root() {
   const fontFamily = useAppFont();
   const { c, dark } = useTheme();
-  const { state, token, server } = useStore();
+  const { state, token, server, ready } = useStore();
   // reminders for everyone → notifications on this phone at their time, each saying its title out loud
-  useReminderNotifications(state?.broadcasts, !!token, state?.tasks, { server, token, accountId: state?.me.id });
+  useReminderNotifications(state?.broadcasts, ready ? !!token : undefined, state?.tasks, { server, token, accountId: state?.me.id });
   // to-dos given to / by you: new, accepted, declined, finished
   useTaskEvents(token ? state?.me.id : undefined, state?.tasks, state?.assignedTasks);
   // new messages → push notifications (installed app only, not Expo Go)

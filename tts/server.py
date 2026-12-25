@@ -1,4 +1,4 @@
-"""KittenTTS 2 clip service: speaks a to-do / reminder title (Hindi or English) and answers with a WAV file.
+"""KittenTTS 2 clip service for Indian task titles and reminders.
 
 The model is loaded ONCE when the service starts, never per request, so a clip comes back in a second or two.
 The backend calls this when a to-do is saved; the phone keeps the WAV and plays it when the reminder rings,
@@ -8,7 +8,7 @@ Run:   .venv\\Scripts\\python server.py            (or start-tts.bat)
 Env:   TTS_MODEL=nano|mini (default nano)   TTS_PORT=4100   TTS_HOST=127.0.0.1
        TTS_VOICE_HI=Priya   TTS_VOICE_EN=Eleanor   TTS_SECRET=<shared secret the backend sends in x-tts-secret>
 
-POST /speak  {"text": "दूध लाना", "lang": "hi"|"en" (optional, guessed from the letters)}  → audio/wav (PCM 16-bit, mono)
+POST /speak  {"text": "दूध लाना", "preferredLanguage": "auto"} → audio/wav (PCM 16-bit, mono)
 GET  /health → {"ok": true, "model": ..., "voices": {...}}
 """
 import io
@@ -24,12 +24,13 @@ import numpy as np
 import soundfile as sf
 from kittenml import KittenTTS2Tiny
 
+from indian_speech import LANGUAGES, generate, prepare_title
+
 MODEL = os.environ.get("TTS_MODEL", "nano").strip().lower()
 HOST = os.environ.get("TTS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TTS_PORT", "4100"))
 SECRET = os.environ.get("TTS_SECRET", "")
 MAX_CHARS = 160
-DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 # emoji, symbols and the like are not spoken
 NOT_SPOKEN = re.compile(r"[🀀-🫿⌀-⏿☀-➿⬀-⯿️‍]")
 
@@ -68,13 +69,15 @@ def clean(text):
     return re.sub(r"\s+", " ", text).strip()[:MAX_CHARS]
 
 
-def guess_lang(text):
-    return "hi" if DEVANAGARI.search(text) else "en"
-
-
-def speak(text, lang):
+def speak(title, speaker):
     with lock:
-        audio = np.asarray(tts.generate(text, voice=VOICES[lang], language=lang), dtype=np.float32).reshape(-1)
+        if speaker == "en":  # explicit legacy /speak override
+            samples = tts.generate(title, voice=VOICES["en"], language="en")
+        else:
+            samples = generate(tts, title, VOICES["hi"])
+        audio = np.asarray(samples, dtype=np.float32).reshape(-1)
+    if not audio.size or not np.isfinite(audio).all() or not np.any(audio):
+        raise ValueError("No audio generated")
     rate = tts.sample_rate
     # a little silence around it: some phones cut the first moment of a notification sound
     pad = np.zeros(int(rate * 0.25), dtype=np.float32)
@@ -102,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._json(200, {"ok": True, "model": MODEL, "voices": VOICES})
+            return self._json(200, {"ok": True, "model": MODEL, "voices": VOICES, "languages": sorted(LANGUAGES)})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -115,22 +118,29 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(size, 8192)) or b"{}")
         except (ValueError, json.JSONDecodeError):
             return self._json(400, {"error": "send JSON: {\"text\": \"...\"}"})
+        if not isinstance(body, dict):
+            return self._json(400, {"error": "send a JSON object"})
         text = clean(str(body.get("text", "")))
         if not text:
             return self._json(400, {"error": "text is empty"})
-        lang = body.get("lang") if body.get("lang") in VOICES else guess_lang(text)
+        preferred = body.get("preferredLanguage", body.get("lang", "auto"))
+        if not isinstance(preferred, str) or (preferred != "auto" and preferred not in LANGUAGES):
+            return self._json(400, {"error": "unsupported language"})
+        speaker = "en" if body.get("lang") == "en" else "hi"
         t1 = time.time()
         try:
-            wav = speak(text, lang)
+            title = text if speaker == "en" else prepare_title(text, preferred)
+            lang = "en" if speaker == "en" else title.lang
+            wav = speak(title, speaker)
         except Exception as e:  # noqa: BLE001 — answer, don't crash the service
-            print(f"speak failed for {text!r}: {e}", flush=True)
+            print(f"speak failed: {type(e).__name__}", flush=True)
             return self._json(500, {"error": "could not speak this text"})
-        print(f"{lang} {len(wav) // 1024} KB in {time.time() - t1:.2f}s  {text}", flush=True)
+        print(f"{lang} {len(wav) // 1024} KB in {time.time() - t1:.2f}s", flush=True)
         self.send_response(200)
         self.send_header("content-type", "audio/wav")
         self.send_header("content-length", str(len(wav)))
         self.send_header("x-tts-lang", lang)
-        self.send_header("x-tts-voice", VOICES[lang])
+        self.send_header("x-tts-voice", VOICES[speaker])
         self.send_header("x-tts-model", MODEL)
         self.end_headers()
         self.wfile.write(wav)

@@ -3,12 +3,13 @@ import { ActivityIndicator, AppState, Keyboard, KeyboardAvoidingView, Linking, M
 import { TextInput } from "@/components/Typography";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack } from "expo-router";
+import * as Notifications from "expo-notifications";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import type { Task, TodoNote } from "@/lib/types";
 import { notificationsAllowed } from "@/lib/reminders";
-import { onVoiceSetting, playTaskTitle, voiceEnabled } from "@/lib/reminderVoice";
+import { onVoiceSetting, playTaskTitle, setVoiceLanguage, VOICE_LANGUAGES, voiceEnabled, voiceLanguage, type VoiceLanguage } from "@/lib/reminderVoice";
 import { byDue, dueText, isOverdue, localDate, repeatLabel, SECTION_TITLE, sectionOf, type Section } from "@/lib/tasks";
 import { Button, Sheet, T } from "@/components/ui";
 import { confirm } from "@/components/Confirm";
@@ -34,13 +35,25 @@ export default function Todo() {
   const [newList, setNewList] = useState<string | null>(null);
   const [filter, setFilter] = useState<ListFilter>("all");
   const [pickList, setPickList] = useState(false);
+  const [pickVoice, setPickVoice] = useState(false);
   const [searching, setSearching] = useState(false);
   const [q, setQ] = useState("");
   const [showDone, setShowDone] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [needsAlarmAccess, setNeedsAlarmAccess] = useState(false);
   const [speaking, setSpeaking] = useState<string | null>(null);
   const [voiceOn, setVoiceOn] = useState(() => Platform.OS !== "web" && voiceEnabled());
-  useEffect(() => { notificationsAllowed(false).then(setAllowed).catch(() => setAllowed(false)); }, []);
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const refresh = () => {
+      notificationsAllowed(false).then(setAllowed).catch(() => setAllowed(false));
+      if (Platform.OS === "android") Notifications.getExactAlarmPermissionsAsync()
+        .then((result) => setNeedsAlarmAccess(!result.granted && result.canAskAgain)).catch(() => {});
+    };
+    refresh();
+    const sub = AppState.addEventListener("change", (state) => { if (state === "active") refresh(); });
+    return () => sub.remove();
+  }, []);
   useEffect(() => onVoiceSetting(setVoiceOn), []);
 
   // Only an expanded legacy list needs its task titles decrypted in this screen.
@@ -214,7 +227,8 @@ export default function Todo() {
           <Ionicons name="chevron-forward" size={16} color={c.muted} />
         </Pressable>
         {voiceOn && !t.enc && !secretIds.has(t.listId ?? "") && (
-          <Pressable onPress={() => void announceTitle(t)} disabled={speaking !== null} accessibilityRole="button"
+          <Pressable onPress={() => void announceTitle(t)} onLongPress={() => setPickVoice(true)} disabled={speaking !== null} accessibilityRole="button"
+            accessibilityHint="Hold to choose the pronunciation language"
             accessibilityLabel={`Read title aloud: ${title}`} accessibilityState={{ busy: speaking === t.id, disabled: speaking !== null }}
             style={({ pressed }) => ({ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: pressed ? c.card2 : "transparent" })}>
             {speaking === t.id ? <ActivityIndicator size="small" color={c.accentStrong} /> : <Ionicons name="volume-medium-outline" size={20} color={c.muted} />}
@@ -285,6 +299,12 @@ export default function Todo() {
         ),
         headerRight: () => (
           <View style={{ flexDirection: "row", alignItems: "center" }}>
+            {tab === "Tasks" && !searching && Platform.OS !== "web" && (
+              <Pressable onPress={() => setPickVoice(true)} style={{ paddingHorizontal: 10, minHeight: 44, justifyContent: "center" }}
+                accessibilityRole="button" accessibilityLabel="Task announcer language">
+                <Ionicons name="language-outline" size={22} color={c.text} />
+              </Pressable>
+            )}
             {tab === "Notes" && !searching && <Pressable onPress={() => setPwSettings(true)} hitSlop={10} style={{ paddingHorizontal: 12 }} accessibilityRole="button" accessibilityLabel="Notes password">
               <Ionicons name="key-outline" size={21} color={c.text} />
             </Pressable>}
@@ -374,6 +394,18 @@ export default function Todo() {
         </Pressable>
       )}
 
+      {allowed && needsAlarmAccess && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Allow exact alarms"
+          onPress={async () => {
+            try {
+              const result = await Notifications.requestExactAlarmPermissionsAsync();
+              setNeedsAlarmAccess(!result.granted && result.canAskAgain);
+            } catch { await Linking.openSettings(); }
+          }}
+          style={{ margin: 12, marginBottom: 0, backgroundColor: c.note, borderColor: c.noteBorder, borderWidth: 1, borderRadius: 12, padding: 12 }}>
+          <T size={13.5} color={c.noteText}><T weight="700" size={13.5}>Allow exact alarms</T> so reminders ring on time, even with the app closed.</T>
+        </Pressable>
+      )}
       {empty ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 18, padding: 24 }}>
           <Ionicons name="list-outline" size={36} color={c.muted} />
@@ -409,6 +441,19 @@ export default function Todo() {
 
       </>)}
 
+      <Sheet open={pickVoice} onClose={() => setPickVoice(false)} title="Task announcer language">
+        {pickVoice && <>
+          <T muted size={13}>Tasks and reminders use an Indian voice on this phone. Automatic detects the script. Choose a language if words sound wrong.</T>
+          {(Object.keys(VOICE_LANGUAGES) as VoiceLanguage[]).map((code) => (
+            <Pressable key={code} accessibilityRole="radio" accessibilityState={{ checked: voiceLanguage() === code }}
+              onPress={() => { setVoiceLanguage(code); setPickVoice(false); }}
+              style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <T style={{ flex: 1 }}>{VOICE_LANGUAGES[code]}</T>
+              {voiceLanguage() === code && <Ionicons name="checkmark" size={21} color={c.accentStrong} />}
+            </Pressable>
+          ))}
+        </>}
+      </Sheet>
       <Sheet open={pickList} onClose={() => setPickList(false)} title="Lists">
         {([["all", "All Lists", "albums-outline"], ["today", "Today", "today-outline"], ["default", "Default", "list-outline"], ["given", "Given by me", "send-outline"]] as const)
           .concat(lists.map((l) => [l.id, l.name, "folder-outline"] as const) as never)

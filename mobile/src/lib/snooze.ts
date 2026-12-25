@@ -54,7 +54,7 @@ async function scheduleSnooze(request: Notifications.NotificationRequest, d: Dat
     delete d.iosSound;
     d.channelId = "reminders";
   }
-  const channelId = typeof d.channelId === "string" ? d.channelId : "reminders";
+  const channelId = typeof d.channelId === "string" ? d.channelId : undefined;
   const body = c.body ?? (c as { text?: string }).text ?? "";
   await Notifications.scheduleNotificationAsync({
     identifier: `snooze-${of}`,
@@ -80,7 +80,7 @@ export function taskReminderSoundKey(d: Data) {
 /** Keep the snooze time while applying the current sound preferences. */
 export async function updateScheduledSnoozes(requests: Notifications.NotificationRequest[], getSound: (taskId?: string, title?: string) => {
   sound: Voice | undefined; ringtoneOnly: boolean;
-}, speak: boolean) {
+}, speak: boolean, defaultChannel?: string) {
   for (const request of requests) {
     const d = { ...dataOf(request.content) };
     if (!speak && request.identifier === "voice-test") {
@@ -91,10 +91,11 @@ export async function updateScheduledSnoozes(requests: Notifications.Notificatio
     if (d.kind === "task" || d.kind === "day") {
       const { taskId, title } = taskReminderSoundKey(d);
       const { sound, ringtoneOnly } = getSound(taskId, title);
-      if (d.voiceUri === sound?.file && d.channelId === (sound?.channelId ?? "reminders")) continue;
+      const channelId = sound?.channelId ?? defaultChannel ?? null;
+      if ((d.voiceUri ?? null) === (sound?.file ?? null) && d.channelId === channelId) continue;
       d.voiceUri = sound?.file ?? null;
       d.iosSound = sound?.sound ?? null;
-      d.channelId = sound?.channelId ?? "reminders";
+      d.channelId = channelId;
       d.ringtoneOnly = ringtoneOnly;
     } else if (speak || !d.voiceUri) continue;
     const trigger = request.trigger as { type?: string; value?: number } | null;

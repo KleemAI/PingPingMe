@@ -8,7 +8,7 @@ import { callBusy } from "./calls/events";
 import { TODO_RINGTONE_VERSION, todoRingtoneWav, type TodoRingtone } from "./todoRingtone";
 
 /**
- * Spoken to-do titles (KittenTTS 2, Hindi + English) for reminder notifications.
+ * Spoken to-do titles (KittenTTS 2, Indian languages) for reminder notifications.
  *
  * When a to-do or reminder is saved, the next notification sync asks the server to speak its title once and keeps
  * the WAV on the phone. The notification is then scheduled with that file as its sound, so when it rings — app
@@ -17,7 +17,7 @@ import { TODO_RINGTONE_VERSION, todoRingtoneWav, type TodoRingtone } from "./tod
  *  • Android: the clip lives in the app's files folder and gets its own notification channel whose sound it is
  *    (modules/reminder-voice), since Android 8+ takes the sound from the channel.
  *  • App open when it rings: the app plays the saved clip itself (see reminders.ts), whatever the channel does.
- * Anything missing (server's voice service off, offline, Expo Go, old app build) → the normal notification sound.
+ * Without the Android module, the saved clip still plays in the foreground. Background alerts use the default sound.
  */
 
 export type VoiceAuth = { server: string; token: string | null };
@@ -28,6 +28,7 @@ export type VoiceLogEntry = { at: number; text: string; result: string };
 
 const CHANNEL_PREFIX = "voice-";
 const FILE_PREFIX = "todo_voice_";
+export const TITLE_VOICE_VERSION = "india-v2";
 const RETRY_AFTER = 10 * 60_000; // after the server says "no voice service", don't ask again for a while
 let pausedUntil = 0;
 
@@ -48,6 +49,17 @@ let pinned: { hash: string; until: number } | null = null;
 
 // the user's choice: speak titles (default) or plain notifications only; kept in a small file on the phone
 let enabled: boolean | null = null;
+export const VOICE_LANGUAGES = {
+  auto: "Automatic", as: "Assamese · অসমীয়া", bn: "Bengali · বাংলা", brx: "Bodo · बड़ो", doi: "Dogri · डोगरी",
+  en: "English (India)", gu: "Gujarati · ગુજરાતી", hi: "Hindi · हिन्दी", kn: "Kannada · ಕನ್ನಡ",
+  ks: "Kashmiri · کٲشُر", kok: "Konkani · कोंकणी", mai: "Maithili · मैथिली", ml: "Malayalam · മലയാളം",
+  mni: "Manipuri · ꯃꯤꯇꯩꯂꯣꯟ", mr: "Marathi · मराठी", ne: "Nepali · नेपाली", or: "Odia · ଓଡ଼ିଆ",
+  pa: "Punjabi · ਪੰਜਾਬੀ", sa: "Sanskrit · संस्कृतम्", sat: "Santali · ᱥᱟᱱᱛᱟᱲᱤ", sd: "Sindhi · سنڌي",
+  ta: "Tamil · தமிழ்", te: "Telugu · తెలుగు", ur: "Urdu · اردو",
+} as const;
+export type VoiceLanguage = keyof typeof VOICE_LANGUAGES;
+let language: VoiceLanguage = "auto";
+const languageListeners = new Set<(value: VoiceLanguage) => void>();
 const listeners = new Set<(on: boolean) => void>();
 const activeClips = new Set<() => void>();
 const settingFile = () => new File(Paths.document, "reminder-voice-setting.json");
@@ -58,13 +70,37 @@ export function stopReminderPlayback() {
 /** Whether reminders should speak their title (the user's switch in Reminders → Spoken reminders). */
 export function voiceEnabled() {
   if (enabled === null) {
-    try { const f = settingFile(); enabled = f.exists ? JSON.parse(f.textSync()).on !== false : true; } catch { enabled = true; }
+    try {
+      const f = settingFile();
+      const saved = f.exists ? JSON.parse(f.textSync()) : {};
+      enabled = saved.on !== false;
+      if (typeof saved.language === "string" && Object.hasOwn(VOICE_LANGUAGES, saved.language)) language = saved.language;
+    } catch { enabled = true; }
   }
   return enabled;
 }
+function saveVoiceSetting() {
+  try { settingFile().writeSync(JSON.stringify({ on: enabled, language })); } catch {}
+}
+export function voiceLanguage() {
+  voiceEnabled(); // load the shared preferences once, including older on/off-only files
+  return language;
+}
+export function setVoiceLanguage(value: VoiceLanguage) {
+  if (voiceLanguage() === value) return;
+  language = value;
+  lastOk = null;
+  saveVoiceSetting();
+  languageListeners.forEach((l) => l(value));
+}
+export function onVoiceLanguage(l: (value: VoiceLanguage) => void) {
+  languageListeners.add(l);
+  return () => { languageListeners.delete(l); };
+}
 export function setVoiceEnabled(on: boolean) {
+  voiceEnabled();
   enabled = on;
-  try { settingFile().writeSync(JSON.stringify({ on })); } catch {}
+  saveVoiceSetting();
   if (!on) stopReminderPlayback();
   listeners.forEach((l) => l(on));
 }
@@ -77,8 +113,8 @@ export function onVoiceSetting(l: (on: boolean) => void) {
 export const spokenText = (title: string) =>
   title.replace(/[\u{1F000}-\u{1FAFF}\u{2300}-\u{23FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").trim().slice(0, 160);
 
-/** Whether this phone/app build can ring with a spoken title. */
-export const voiceSupported = () => Platform.OS === "ios" || (Platform.OS === "android" && !!ReminderVoice);
+/** Background playback needs OS support. Foreground playback only needs the saved WAV. */
+export const backgroundVoiceSupported = () => Platform.OS === "ios" || (Platform.OS === "android" && !!ReminderVoice);
 
 function clipDir() {
   // iOS only plays custom notification sounds from the app bundle or <app>/Library/Sounds
@@ -91,8 +127,11 @@ async function hashOf(text: string) {
   return (await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text)).slice(0, 16);
 }
 
+// A new pronunciation needs fresh title WAVs and Android channels, even for existing tasks.
+const titleHashOf = (text: string, preferred: VoiceLanguage) => hashOf(JSON.stringify([TITLE_VOICE_VERSION, preferred, text]));
+
 /** Fetch the spoken clip into `out`. Returns "" when saved, otherwise why not. */
-async function download(text: string, out: File, auth: VoiceAuth, options: { timeoutMs?: number; manual?: boolean } = {}): Promise<string> {
+async function download(text: string, out: File, auth: VoiceAuth, preferredLanguage: VoiceLanguage, options: { timeoutMs?: number; manual?: boolean } = {}): Promise<string> {
   if (!auth.token) return "not signed in";
   if (!options.manual && Date.now() < pausedUntil) return "server's voice service was off a moment ago (tries again in a few minutes)";
   const ctl = new AbortController();
@@ -101,7 +140,7 @@ async function download(text: string, out: File, auth: VoiceAuth, options: { tim
     const r = await fetch(`${auth.server.replace(/\/$/, "")}/api/v1/tts/clip`, {
       method: "POST", signal: ctl.signal,
       headers: { "content-type": "application/json", Authorization: `Bearer ${auth.token}` },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, preferredLanguage }),
     });
     if (r.status === 503 || r.status === 404 || r.status === 429) pausedUntil = Date.now() + RETRY_AFTER; // off / old server / limit
     if (!r.ok) return `server answered ${r.status}${r.status === 503 ? " (voice service off: start tts\\start-tts.bat)" : ""}`;
@@ -126,7 +165,8 @@ async function download(text: string, out: File, auth: VoiceAuth, options: { tim
 async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, downloadUntil: number, ringtone?: TodoRingtone, keep?: Set<string>): Promise<{ hash: string; voice: Voice | null }> {
   const text = spokenText(title);
   if (!text && !ringtone) return { hash: "", voice: null };
-  const titleHash = text ? await hashOf(text) : "";
+  const preferred = voiceLanguage();
+  const titleHash = text ? await titleHashOf(text, preferred) : "";
   const hash = ringtone ? await hashOf(JSON.stringify([TODO_RINGTONE_VERSION, ringtone, titleHash])) : titleHash;
   if (titleHash) keep?.add(titleHash);
   const file = new File(dir, `${FILE_PREFIX}${hash}.wav`);
@@ -135,7 +175,7 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, download
     if (text) {
       if (!(speech.exists && speech.size > 1000)) {
         const timeLeft = downloadUntil - Date.now();
-        const why = timeLeft > 0 ? await download(text, speech, auth, { timeoutMs: timeLeft }) : "waiting: the server was slow, tries again shortly";
+        const why = timeLeft > 0 ? await download(text, speech, auth, preferred, { timeoutMs: timeLeft }) : "waiting: the server was slow, tries again shortly";
         if (why) { note(text, `✗ ${why}`); return { hash, voice: null }; }
       }
     }
@@ -146,17 +186,19 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, download
     if (text) { lastOk = { ...voice, text }; note(text, "✓ ready"); }
     return { hash, voice };
   }
-  const res = await ReminderVoice!
-    .createVoiceChannel(`${CHANNEL_PREFIX}${hash}`, (text ? `Spoken: ${text}` : "To-Do ringtone").slice(0, 60), "Plays the sound for this reminder", file.uri)
+  const res = await ReminderVoice?.createVoiceChannel(`${CHANNEL_PREFIX}${hash}`, (text ? `Spoken: ${text}` : "To-Do ringtone").slice(0, 60), "Plays the sound for this reminder", file.uri)
     .catch((e: unknown) => `error: ${String((e as Error)?.message ?? e).slice(0, 80)}`);
   // older app builds answer true/false, newer ones "ok:<channel id>" or the reason
   const channelId = res === true ? `${CHANNEL_PREFIX}${hash}` : typeof res === "string" && res.startsWith("ok:") ? res.slice(3) : "";
-  if (!channelId) {
-    note(text, `✗ phone could not make its sound: ${res === false ? "no reason given (old app build)" : res}`);
-    return { hash, voice: null };
+  const voice = channelId
+    ? { tag: `voice:${hash}:${channelId}`, hash, file: file.uri, channelId }
+    : { tag: `foreground:${hash}`, hash, file: file.uri };
+  if (text) {
+    lastOk = { ...voice, text };
+    if (channelId) note(text, "✓ ready");
+    else if (!ReminderVoice) note(text, "✓ ready while the app is open");
+    else note(text, `✗ only ready while the app is open. Sound channel failed (${res || "unknown reason"})`);
   }
-  const voice = { tag: `voice:${hash}:${channelId}`, hash, file: file.uri, channelId };
-  if (text) { lastOk = { ...voice, text }; note(text, "✓ ready"); }
   return { hash, voice };
 }
 
@@ -166,7 +208,7 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, download
  */
 export async function prepareVoices(titles: string[], auth: VoiceAuth, budgetMs = 45_000, ringtone?: TodoRingtone): Promise<Prepared> {
   const out: Prepared = { voices: new Map(), keep: new Set(), missing: 0 };
-  if (!voiceSupported()) return out;
+  if (Platform.OS === "web") return out;
   const dir = clipDir();
   try { dir.create({ intermediates: true, idempotent: true }); } catch (e) {
     note("—", `✗ could not make the clip folder: ${String((e as Error)?.message ?? e).slice(0, 60)}`);
@@ -180,7 +222,11 @@ export async function prepareVoices(titles: string[], auth: VoiceAuth, budgetMs 
       return { hash: "", voice: null };
     });
     if (r.hash) out.keep.add(r.hash);
-    if (r.voice) out.voices.set(title, r.voice);
+    if (r.voice) {
+      out.voices.set(title, r.voice);
+      // Retry a failed native channel without losing the playable foreground clip.
+      if (Platform.OS === "android" && ReminderVoice && !r.voice.channelId) out.missing++;
+    }
     else if (r.hash || ringtone) out.missing++;
   }
   return out;
@@ -188,7 +234,7 @@ export async function prepareVoices(titles: string[], auth: VoiceAuth, budgetMs 
 
 /** Remove clips and Android channels nothing uses any more (`keep` = clip hashes, `channels` = channel ids in use). */
 export async function pruneVoices(keep: Set<string>, channels: Set<string> = new Set()) {
-  if (!voiceSupported()) return;
+  if (Platform.OS === "web") return;
   const hashes = new Set(keep);
   const inUse = new Set(channels);
   // clips (and their channels) of a test reminder, and of reminders still showing in the notification shade:
@@ -212,7 +258,7 @@ export async function pruneVoices(keep: Set<string>, channels: Set<string> = new
       }
     }
   } catch { /* nothing to clean */ }
-  if (Platform.OS === "android") {
+  if (Platform.OS === "android" && ReminderVoice) {
     await ReminderVoice?.removeVoiceSounds?.([...hashes].map((h) => `${FILE_PREFIX}${h}.wav`)).catch(() => 0);
     for (const ch of await Notifications.getNotificationChannelsAsync().catch(() => [])) {
       if (ch.id.startsWith(CHANNEL_PREFIX) && !inUse.has(ch.id) && !heldChannel(ch.id)) {
@@ -225,7 +271,7 @@ export async function pruneVoices(keep: Set<string>, channels: Set<string> = new
 /** Keep a test reminder's clip and channel through syncs for a while (call before preparing it). */
 export async function pinTitle(title: string, ms = 30 * 60_000) {
   const text = spokenText(title);
-  if (text) pinned = { hash: await hashOf(text), until: Date.now() + ms };
+  if (text) pinned = { hash: await titleHashOf(text, voiceLanguage()), until: Date.now() + ms };
 }
 
 /** Play a saved clip inside the app (app open when the reminder rings, or the in-app check). */
@@ -276,12 +322,13 @@ export function previewTodoRingtone(ringtone: TodoRingtone) {
 export async function playTaskTitle(title: string, auth: VoiceAuth) {
   const text = spokenText(title);
   if (!text || !auth.token || Platform.OS === "web" || !voiceEnabled() || callBusy()) return false;
-  const hash = await hashOf(text);
+  const preferred = voiceLanguage();
+  const hash = await titleHashOf(text, preferred);
   const saved = new File(clipDir(), `${FILE_PREFIX}${hash}.wav`);
   const temporary = saved.exists ? undefined : new File(Paths.cache, `todo-title-${Crypto.randomUUID()}.wav`);
   const file = temporary ?? saved;
   try {
-    if (temporary && await download(text, temporary, auth, { manual: true })) return false;
+    if (temporary && await download(text, temporary, auth, preferred, { manual: true })) return false;
     return await new Promise<boolean>((resolve) => {
       if (!playClip(file.uri, () => resolve(true))) resolve(false);
     });
