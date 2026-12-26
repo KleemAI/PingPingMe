@@ -3,6 +3,7 @@
 import { saveDraft, readDraft } from "@/mobile/src/shared/chatList";
 import { collectPolls, isPollText, type Vote } from "@/mobile/src/shared/polls";
 import { PollEditor, PollCard } from "./ChatPoll";
+import { ChatTask } from "./ChatTask";
 import { Fragment, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { ChartNoAxesColumn, Images, FolderOpen, Camera, Music, Share2, Check, CheckCheck, Clock3, CalendarClock, AlertCircle, RotateCw, Lock, Paperclip, SendHorizontal, Zap, X, StickyNote, Store, MessageCircle, Loader2, Smile, Timer, EyeOff, CircleDot, ChevronDown, Reply, Forward, Star, StarOff, Pin, PinOff, Copy, CheckSquare, Pencil, Trash2, Ban } from "lucide-react";
 import type { Attachment, Message, SavedReply } from "@/lib/types";
@@ -158,9 +159,9 @@ export const inEditWindow = (m: Pick<Message, "createdAt">) => Date.now() - m.cr
 export const DELETED_TEXT = "This message was deleted";
 /** Your own message you may still edit: text, not view once / forwarded / deleted, within 50 minutes, readable here. */
 export const canEditOwn = (m: Message, mine: boolean) =>
-  mine && !isPollText(m.text) && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
+  mine && !m.taskCard && !isPollText(m.text) && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
 /** Your own message you may delete for everyone (any time — only editing has the 50-minute limit). */
-export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system && !m.call;
+export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system && !m.call && !m.taskCard;
 const isMine = (m: Pick<Message, "direction" | "authorId">, meId?: string) => (meId ? m.authorId === meId : m.direction === "out");
 
 /** One line about a message, for reply quotes and the pinned bar. */
@@ -528,7 +529,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = 
                 {m.deleted && !keptForAudit(m) ? <Deleted mine={mine} /> : <>
                   {m.deleted && <AuditCopy />}
                   {m.replyTo && <Quote m={byId.get(m.replyTo)} meId={tools?.meId} onClick={() => jump(m.replyTo!)} />}
-                  {polls.has(m.id) ? <PollCard poll={polls.get(m.id)!} vote={onVote && !m.local && !sel.length ? text => onVote(m.id, text) : undefined}/> : m.text && <RichText text={m.text} />}
+                  {m.taskCard && !m.deleted ? <ChatTask card={m.taskCard} mine={mine} selecting={!!sel.length} /> : polls.has(m.id) ? <PollCard poll={polls.get(m.id)!} vote={onVote && !m.local && !sel.length ? text => onVote(m.id, text) : undefined}/> : m.text && <RichText text={m.text} />}
                   {m.viewOnce
                     ? <ViewOnceBody m={m} mine={mine} onOpen={() => { if (!m.local) void openViewOnce(m); }} />
                     : m.attachments.map((a) => <AttachmentChip key={a.id} a={a} />)}

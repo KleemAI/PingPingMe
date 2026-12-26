@@ -30,8 +30,9 @@ export class StateController {
   /** `{ type, payload }` — see GET /actions for the commands your role may run. */
   @Post("actions") @HttpCode(200)
   async act(@CurrentUser() u: User, @Body() body: { type?: string; payload?: Record<string, unknown> }) {
-    const result = await this.actions.run(u, String(body?.type ?? ""), body?.payload ?? {});
-    return { ok: true, result };
+    const type = String(body?.type ?? "");
+    const { result, version } = await this.actions.runWithVersion(u, type, body?.payload ?? {});
+    return { ok: true, result, ...((type.startsWith("task.") || type === "pm.read") && { version }) };
   }
 
   @Get("actions")

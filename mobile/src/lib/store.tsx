@@ -15,6 +15,7 @@ import { clearOutbox } from "./outbox";
 import { mark } from "./startupTiming";
 import { clearInbox, saveInbox } from "./inboxCache";
 import { DEFAULT_SERVER, normalizeServer, takeSession } from "./startup";
+import { createVersionSync } from "../shared/versionSync";
 import { createPeopleFeed } from "./peopleFeed";
 export { normalizeServer };
 
@@ -215,14 +216,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => { active = false; };
   }, [requestState]);
 
+  const syncState = useMemo(() => {
+    // Keep the request queue local to this login, including when the account changes.
+    let sync: ReturnType<typeof createVersionSync> | undefined;
+    return (target: number) => {
+      sync ??= createVersionSync(() => version.current, async requested => {
+        if (initial.current?.token === token) await initial.current.promise;
+        if (tokenRef.current === token && requested > version.current) await refresh();
+      });
+      return sync(target);
+    };
+  }, [token, refresh]);
+
   // Live updates: Socket.IO pushes "changed" after every write on the server (any user, web or mobile).
   // A slow version poll stays on as a safety net, and runs every 4 s whenever the socket is down.
   useEffect(() => {
     if (!token) return;
-    const syncState = async (target: number) => {
-      if (initial.current?.token === token) await initial.current.promise;
-      if (tokenRef.current === token && (!version.current || target > version.current)) await refresh();
-    };
     let active = AppState.currentState === "active";
     let live = false;
     let socket: Socket | null = null;
@@ -272,7 +281,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     }, 4000);
     return () => { sub.remove(); clearInterval(id); setTypingSocket(null); orderAlerts.connect(); socket?.close(); };
-  }, [token, peopleFeed, refresh, toast, clearSession]);
+  }, [token, peopleFeed, refresh, syncState, toast, clearSession]);
 
   /** POST to a public auth route on the given server; turns network / server problems into readable errors. */
   const authPost = useCallback(async (base: string, path: string, body: object) => {
@@ -400,6 +409,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return data.result;
     }
     if (okText) toast(okText);
+    if ((type.startsWith("task.") || type === "pm.read") && Number.isSafeInteger(data.version)) {
+      // These writes are complete at commit. No delayed delivery check is needed.
+      if (session === tokenRef.current) await Promise.all([syncState(data.version), peopleFeed.load(data.version)]);
+      return data.result;
+    }
     if (type.startsWith("scheduled.")) {
       // nothing on screen waits for the whole app state here: answer now, reload it in the background (the database is
       // far away, so a reload costs seconds)
@@ -409,7 +423,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     else await refresh();
     setTimeout(refresh, 1800); // pick up delivery receipts
     return data.result;
-  }), [call, refresh, toast]);
+  }), [call, peopleFeed, refresh, syncState, toast]);
 
   const upload = useCallback(async (picked: { uri: string; name: string; mimeType?: string; size?: number; file?: Blob }, opts?: { raw?: boolean }) => {
     // photos: 1080 px JPEG before they leave the phone — except raw files (a product sold for download keeps its full quality)

@@ -34,6 +34,11 @@ export class UnitOfWork {
   get manager() { return this.ds.manager; }
 
   async write<T>(user: User, fn: (tx: Tx) => Promise<T>): Promise<T> {
+    return (await this.writeWithVersion(user, fn)).result;
+  }
+
+  /** The same committed version sent over Socket.IO, without another counter read. */
+  async writeWithVersion<T>(user: User, fn: (tx: Tx) => Promise<T>) {
     const jobs: (() => Promise<unknown>)[] = [];
     const scope: ChangeScope = { groups: [], users: [] };
     const { result, version } = await this.ds.transaction(async (em) => {
@@ -51,7 +56,7 @@ export class UnitOfWork {
     });
     this.bus.emit(version, scope);
     for (const job of jobs) await job().catch((e) => this.log.error(`after-commit job failed: ${e?.message ?? e}`));
-    return result;
+    return { result, version };
   }
 
   async version(): Promise<number> {

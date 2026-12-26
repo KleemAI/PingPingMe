@@ -10,7 +10,7 @@ import { TodoButton } from "./Todo";
 import ThemePicker from "./layout/ThemePicker";
 import { ContactPicker, NewChatButton } from "./ContactPicker";
 import { ChatPhoto } from "@/components/ChatPhoto";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Ban, Check, Crown, Download, FolderOpen, Heart, Images, Info, Loader2, Lock, LogOut, Megaphone, MessagesSquare, MoreVertical, Pencil, Search, Settings, Trash2, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/lib/client/store";
@@ -28,6 +28,7 @@ import { E2E_GROUP_LIMIT, LOCKED_TEXT, convertForForward, filesOf, openMessage, 
 import type { E2EFile, MyDevice } from "@/lib/e2eCore";
 import { postingPrompt } from "../mobile/src/shared/posting";
 import { ask } from "@/components/Confirm";
+import { taskRevokePrompt } from "@/mobile/src/shared/taskChat";
 import { failedChatKeys, sendNow, useOutbox, withOutbox } from "@/lib/client/outbox";
 import { CallHeaderButtons, GroupCallBanner } from "./calls/CallButtons";
 import { useCalls, useCallStarter } from "./calls/CallProvider";
@@ -146,7 +147,7 @@ export function ForwardDialog({ msgs, meId, onClose }: { msgs: Message[]; meId: 
   // like WhatsApp: the search also finds people you haven't chatted with yet by username
   const { found, searching } = usePeopleSearch(q);
   const targets: ForwardTarget[] = useMemo(() => [
-    ...(chats ?? []).filter((c) => !c.blocked).map((c) => ({ key: c.id, name: c.with.name, username: c.with.username, sub: c.with.hint, group: false, send: { chatId: c.id }, people: [c.with.id], large: false, action: "pm.send", at: c.lastMessageAt })),
+    ...(chats ?? []).filter((c) => !c.blocked && !c.tasksOnly).map((c) => ({ key: c.id, name: c.with.name, username: c.with.username, sub: c.with.hint, group: false, send: { chatId: c.id }, people: [c.with.id], large: false, action: "pm.send", at: c.lastMessageAt })),
     ...groups.filter((g) => g.canSend !== false).map((g) => ({ key: g.id, name: g.name, group: true, send: { groupId: g.id }, people: g.members.map((x) => x.id), large: isLargeGroup(g), action: "group.send", at: g.lastMessageAt })),
   ].sort((a, b) => b.at - a.at), [chats, groups]); // most recent chat first, like WhatsApp (where you just forwarded comes up top)
   const t = q.trim().toLowerCase();
@@ -637,9 +638,16 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
   // end-to-end encryption with this person
   const e2e = useE2E(me?.id, [person.id]);
   const chat = useMemo(() => chats?.find((c) => c.id === chatId || c.with.id === person.id) ?? null, [chats, chatId, person.id]);
+  const reading = useRef<string | null>(null);
+  const chatToRead = chat?.unread ? chat.id : undefined;
+  const readKey = chat?.unread ? `${chat.id}:${chat.lastMessageAt}:${chat.unread}` : null;
   useEffect(() => {
-    if (chat?.unread) act("pm.read", { chatId: chat.id }).then(reload).catch(() => {});
-  }, [chat?.id, chat?.unread]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!chatToRead || !readKey || reading.current === readKey) return;
+    reading.current = readKey;
+    void act("pm.read", { chatId: chatToRead }).catch(() => {}).finally(() => {
+      if (reading.current === readKey) reading.current = null;
+    });
+  }, [act, chatToRead, readKey]);
 
   const messages: Message[] = useMemo(() => {
     if (chat) {
@@ -648,7 +656,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
         const body = m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null;
         return {
           id: m.id, audience: "customer", direction: mine ? "out" : "in", authorId: m.authorId, authorName: mine ? me?.name ?? "You" : chat.with.name,
-          text: callPreview(m, me?.id, false) ?? msgText(m, e2e.me), call: m.deleted ? undefined : m.call,
+          text: callPreview(m, me?.id, false) ?? msgText(m, e2e.me), call: m.deleted ? undefined : m.call, taskCard: m.taskCard,
           attachments: m.e2e ? filesOf(body, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
           status: mine ? (m.undelivered ? "sent" : chat.theirReadAt && chat.theirReadAt >= m.createdAt ? "read" : "delivered") : undefined,
           replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
@@ -728,13 +736,26 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
                   : <div className="truncate text-[12px] text-[var(--muted)]">{header.sub}</div>}
               </div>
               {e2e.enabled && <span title="End-to-end encrypted: only the two of you can read these messages" className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-1 text-[11.5px] text-[var(--accent-strong)]"><Lock size={12} /><span className="@max-[640px]:hidden">Encrypted</span></span>}
-              <CallHeaderButtons photo={chat?.with.photo} name={header.name} target={{ type: "personal", userId: pmPerson?.id ?? "" }} blockedText={isBlocked ? `Unblock ${header.name} to call` : undefined} />
-              {chat && !isBlocked && <DisappearingPicker value={chat.disappearSeconds} onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
+              {!chat?.tasksOnly && <CallHeaderButtons photo={chat?.with.photo} name={header.name} target={{ type: "personal", userId: pmPerson?.id ?? "" }} blockedText={isBlocked ? `Unblock ${header.name} to call` : undefined} />}
+              {chat && !chat.tasksOnly && !isBlocked && <DisappearingPicker value={chat.disappearSeconds} onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
               <div ref={menuRef} className="relative">
                 <button onClick={() => setMenu((x) => !x)} title="More" aria-label="More" aria-expanded={menu} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--hover)]"><MoreVertical size={19} /></button>
                 {menu && (
                   <>
-                    <div className="animate-pop absolute top-full right-0 z-30 mt-1 min-w-[190px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
+                    <div className="animate-pop absolute top-full right-0 z-30 mt-1 max-h-[70vh] w-[265px] max-w-[86vw] overflow-y-auto rounded-[16px] border border-[var(--border)] bg-[var(--panel-solid)] py-1 shadow-xl">
+                      {chat && <button type="button" role="switch" aria-checked={!!chat.autoAcceptTasks} disabled={!chat.autoAcceptTasks}
+                        className="flex w-full items-center gap-3 border-b border-[var(--border)] px-3 py-3 text-left text-sm enabled:hover:bg-[var(--hover)]"
+                        onClick={async () => {
+                          setMenu(false);
+                          if (await ask(taskRevokePrompt)) {
+                            void act("task.revoke", { chatId: chat.id }, "Automatic acceptance turned off").catch(() => {});
+                          }
+                        }}>
+                        <span className="flex-1">Auto-accept to-dos</span>
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${chat.autoAcceptTasks ? "bg-[var(--accent-soft)] text-[var(--accent-strong)]" : "bg-[var(--hover)] text-[var(--muted)]"}`}>
+                          {chat.autoAcceptTasks ? "ON" : "OFF"}
+                        </span>
+                      </button>}
                       {chatOptions.items(() => setMenu(false))}
                       <button onClick={() => { setMenu(false); if (!pmPerson) return; if (isBlocked) unblock(pmPerson); else block(pmPerson); }}
                         className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-[var(--hover)] ${isBlocked ? "" : "text-[var(--danger)]"}`}>
@@ -752,7 +773,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
             const sealed = await sealFor(e2e, text, []);
             await act("pm.send", { chatId: chat.id, ...sealed, attachments: [], replyTo });
             await reload();
-          }} tools={chat ? pmTools : undefined}
+          }} tools={chat && !chat.tasksOnly ? pmTools : undefined}
               onCallClick={calls.available ? (m) => {
                 if (!m.call || !pmPerson) return;
                 if (isBlocked) { toast(`Unblock ${header.name} to call`, "error"); return; }
@@ -766,7 +787,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
               editing={editing}
               onCancelEdit={() => setEditing(null)}
               typing={isBlocked ? null : pmTypingChat}
-              disabled={isBlocked ? `You blocked ${header.name}. Tap to unblock.` : undefined}
+              disabled={chat?.tasksOnly ? "Only to-do assignments are available in this chat." : isBlocked ? `You blocked ${header.name}. Tap to unblock.` : undefined}
               onDisabledClick={isBlocked && pmPerson ? () => unblock(pmPerson) : undefined}
               encrypt={e2e.enabled}
               modes={[{ id: "pm", kind: "customer", label: "Message", hint: e2e.enabled ? `🔒 End-to-end encrypted — only ${header.name.split(" ")[0]} and you can read it` : `Only ${header.name.split(" ")[0]} and you can see this chat` }]}

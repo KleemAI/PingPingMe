@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BellOff, BellRing, CalendarDays, Check, ChevronDown, ChevronRight, Eye, EyeOff, FileText, Folder, KeyRound, ListTodo, Lock, LockOpen, Plus, Search, Send, ShieldAlert, Trash2, UserPlus, X } from "lucide-react";
 import { useStore } from "@/lib/client/store";
+import { taskConsent } from "@/mobile/src/shared/taskChat";
 import type { Task, TaskPerson, TodoNote } from "@/lib/types";
 import { REPEAT_LABEL, UNITS, repeatText, type Repeat, type RepeatUnit } from "@/lib/recurrence";
 import { byDue, dueText, isOverdue, localDate, planTaskNotifications, repeatLabel, SECTION_TITLE, sectionOf, timeText, tz, type Section } from "@/lib/tasks";
@@ -206,6 +207,7 @@ function TodoPanel({ onClose }: { onClose: () => void }) {
         {t.note && <p className="whitespace-pre-wrap text-[13px]">{t.note}</p>}
         <div className="text-[12px] text-[var(--muted)]">{[`from ${t.assignedByName}`, dueText(t), repeatLabel(t) && `🔁 ${repeatLabel(t)}`].filter(Boolean).join("  ·  ")}</div>
       </div>
+      <p className="text-xs text-[var(--muted)]">{taskConsent}</p>
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="outline" onClick={() => respond(t, false)}><X size={14} /> Decline</Button>
         <Button size="sm" onClick={() => respond(t, true)}><Check size={14} /> Accept</Button>
@@ -411,7 +413,7 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
         id: task?.id, ...(enc ? { enc } : { title: f.title.trim(), note, ...(keepHtml ? { noteHtml: keepHtml } : {}) }), dueDate: f.dueDate || undefined, dueTime: f.dueDate ? f.dueTime || undefined : undefined,
         repeat: f.dueDate ? f.repeat : "none", repeatEvery: Number(f.repeatEvery) || 1, repeatUnit: f.repeatUnit,
         listId, audience: task?.audience ?? "me", tzOffset: tz(),
-      }, task ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} — it starts once they accept` : "Task added");
+      }, task ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} in chat` : "Task added");
       onClose(lockThis && !lists.find((l) => l.id === listId)?.secret);
     } catch { /* toast shown */ } finally { setBusy(false); }
   };
@@ -430,7 +432,7 @@ function TaskEditor({ task, list, today, onClose }: { task?: OpenTask; list: str
         {task?.assignedBy && <p className="text-[12.5px] text-[var(--muted)]">Given to you by {task.assignedByName}.</p>}
 
         {!task && (
-          <Field label="Assign to" hint={others.length ? "They must accept it first. You'll be told when they accept, decline or finish it." : undefined}>
+          <Field label="Assign to" hint={others.length ? "They can respond in chat. If they’ve already allowed your to-dos, it’s accepted automatically." : undefined}>
             <div className="flex flex-wrap items-center gap-1.5 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] p-1.5">
               {to.map((uid) => (
                 <button type="button" key={uid} onClick={() => toggleTo(uid)} className="flex items-center gap-1 rounded-full bg-[var(--accent-soft)] py-1 pl-2.5 pr-1.5 text-[13px] font-semibold text-[var(--accent-strong)]">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChatMenuAction, ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
 import { Pressable, View } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
@@ -12,6 +12,7 @@ import { usePersonalChats } from "@/lib/people";
 import type { Message, Person } from "@/lib/types";
 import { Avatar, Sheet, T } from "@/components/ui";
 import { confirm } from "@/components/Confirm";
+import { taskRevokePrompt } from "@/shared/taskChat";
 import { HeaderSkeleton, ThreadSkeleton } from "@/components/Skeleton";
 import { Composer, DisappearingButton, MessageList, disappearLabel, usePendingEdits } from "@/components/Thread";
 import { filesOf, msgText, openMessage, useE2E } from "@/lib/e2e";
@@ -55,9 +56,16 @@ export default function PersonalChatScreen() {
   };
 
   useClearUnreadMark(chat ? { kind: "pm", id: chat.id } : null); // opening it takes off "marked unread"
+  const reading = useRef<string | null>(null);
+  const chatToRead = chat?.unread ? chat.id : undefined;
+  const readKey = chat?.unread ? `${chat.id}:${chat.lastMessageAt}:${chat.unread}` : null;
   useEffect(() => {
-    if (chat?.unread) act("pm.read", { chatId: chat.id }).then(reload).catch(() => {});
-  }, [chat?.id, chat?.unread]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!chatToRead || !readKey || reading.current === readKey) return;
+    reading.current = readKey;
+    void act("pm.read", { chatId: chatToRead }).catch(() => {}).finally(() => {
+      if (reading.current === readKey) reading.current = null;
+    });
+  }, [act, chatToRead, readKey]);
 
   // end-to-end encryption: on once both of you have a key
   const e2e = useE2E(me?.id, person ? [person.id] : []);
@@ -71,7 +79,7 @@ export default function PersonalChatScreen() {
       text: msgText(m, e2e.me), attachments: m.e2e ? filesOf(openMessage(m.id, m.e2e, e2e.me), m.attachments) : m.attachments, createdAt: m.createdAt,
       expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
       status: mine ? (m.undelivered ? "sent" : chat!.theirReadAt && chat!.theirReadAt >= m.createdAt ? "read" : "delivered") : undefined,
-      replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e, call: m.call,
+      replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e, call: m.call, taskCard: m.taskCard,
     } as Message;
   }), [chat, me?.id, me?.name, e2e.me]);
   // the server's messages plus mine still sending — keyed by the person, so a first message (no chat yet) shows too
@@ -107,13 +115,13 @@ export default function PersonalChatScreen() {
         ) : chats === null ? <HeaderSkeleton /> : null,
         headerRight: () => person ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
-            <CallHeaderButtons photo={person.photo} name={person.name} target={{ type: "personal", userId: person.id }} blockedText={blocked ? `Unblock ${person.name} to call` : undefined} />
+            {!chat?.tasksOnly && <CallHeaderButtons photo={person.photo} name={person.name} target={{ type: "personal", userId: person.id }} blockedText={blocked ? `Unblock ${person.name} to call` : undefined} />}
             <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Chat options"><Ionicons name="ellipsis-vertical" size={22} color={c.text} /></Pressable>
           </View>
         ) : null,
       }} />
       <ScreenKeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={headerHeight}>
-        {chat && !blocked && <DisappearingButton row value={chat.disappearSeconds}
+        {chat && !chat.tasksOnly && !blocked && <DisappearingButton row value={chat.disappearSeconds}
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {(!chat && chatId && chats === null && !out.length) || (e2e.loadingDevice && chat?.messages.some(m=>m.e2e))
           ? <ThreadSkeleton /> /* loading, not "no messages" */
@@ -122,7 +130,7 @@ export default function PersonalChatScreen() {
             const sealed = await e2e.sealFor(text, []);
             await act("pm.send", { chatId: chat.id, ...sealed, attachments: [], replyTo });
             await reload();
-          }} tools={chat ? tools : undefined}
+          }} tools={chat && !chat.tasksOnly ? tools : undefined}
               onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio", person.name, person.photo) : undefined} />}
         {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         {person && (
@@ -133,7 +141,7 @@ export default function PersonalChatScreen() {
             editing={editing}
             onCancelEdit={() => setEditing(null)}
             typing={typingChat}
-            disabled={blocked ? `You blocked ${person.name}. Tap to unblock.` : undefined}
+            disabled={chat?.tasksOnly ? "Only to-do assignments are available in this chat." : blocked ? `You blocked ${person.name}. Tap to unblock.` : undefined}
             onDisabledPress={blocked ? unblock : undefined}
             encrypt={e2e.enabled}
             modes={[{ id: "pm", kind: "customer", label: "Message", hint: e2e.enabled ? `🔒 End-to-end encrypted — only ${person.name.split(" ")[0]} and you can read it` : `Only ${person.name.split(" ")[0]} and you see this chat` }]}
@@ -172,6 +180,22 @@ export default function PersonalChatScreen() {
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={person?.name ?? ""}>
         {chat && <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg }}>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Auto-accept to-dos"
+            accessibilityState={{ checked: !!chat.autoAcceptTasks, disabled: !chat.autoAcceptTasks }}
+            disabled={!chat.autoAcceptTasks} onPress={async () => {
+              setMenu(false);
+              if (await confirm({ ...taskRevokePrompt, icon: "checkbox-outline" })) {
+                void act("task.revoke", { chatId: chat.id }, "Automatic acceptance turned off").catch(() => {});
+              }
+            }} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 10 }}>
+            <View style={{ width: 36, height: 36, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: c.accentSoft }}>
+              <Ionicons name="checkbox-outline" size={19} color={c.accentStrong} />
+            </View>
+            <T size={15} weight="600" style={{ flex: 1 }}>Auto-accept to-dos</T>
+            <View style={{ backgroundColor: chat.autoAcceptTasks ? c.accentSoft : c.card2, borderRadius: 15, paddingHorizontal: 10, paddingVertical: 5 }}>
+              <T size={12} weight="700" color={chat.autoAcceptTasks ? c.accentStrong : c.muted}>{chat.autoAcceptTasks ? "ON" : "OFF"}</T>
+            </View>
+          </Pressable>
           <ChatOptionButtons onClose={() => setMenu(false)} chat={{ kind: "pm", id: chat.id }} />
         </View>}
         {blocked

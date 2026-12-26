@@ -5,6 +5,7 @@ import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingV
 import { router, Stack } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { Ionicons } from "@expo/vector-icons";
+import { taskConsent } from "@/shared/taskChat";
 import { useStore } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import type { Task, TodoNote } from "@/lib/types";
@@ -264,6 +265,7 @@ export default function Todo() {
           <T size={12.5} muted>{[`from ${t.assignedByName}`, dueText(t), repeatLabel(t) && `🔁 ${repeatLabel(t)}`].filter(Boolean).join("  ·  ")}</T>
         </View>
       </View>
+      <T size={12.5} muted>{taskConsent}</T>
       <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
         <Button small variant="outline" icon="close" title="Decline" onPress={() => respond(t, false)} />
         <Button small icon="checkmark" title="Accept" onPress={() => respond(t, true)} />

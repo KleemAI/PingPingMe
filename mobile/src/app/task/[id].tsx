@@ -140,13 +140,14 @@ function TaskForm({ state, params }: { state: AppState; params: TaskParams }) {
       id: existing?.id, ...(enc ? { enc } : { title, noteHtml: f.noteHtml }), dueDate: f.dueDate ?? undefined, dueTime: f.dueDate ? f.dueTime ?? undefined : undefined,
       repeat: f.dueDate ? f.repeat : "none", repeatEvery: Number(f.repeatEvery) || 1, repeatUnit: f.repeatUnit,
       listId, audience: f.audience, tzOffset: noteView ? existing?.tzOffset ?? tz() : tz(),
-    }, noteView ? "Note saved" : existing ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} — it starts once they accept` : "Task added");
+    }, noteView ? "Note saved" : existing ? "Task saved" : giving ? `Sent to ${others.length === 1 ? nameOf(others[0]) : `${others.length} people`} in chat` : "Task added");
     // A group assignment returns the creator's own copy first when they included themselves.
     const taskId = existing?.id ?? (Array.isArray(result) ? result[0] : result);
     if (canSetTitleAnnouncement && typeof taskId === "string") {
       try { setTaskReminderSettings(ringtoneScope, taskId, taskSound); } catch { toast("Task saved, but its reminder sound settings couldn’t be saved on this phone.", "error"); }
     }
-    router.back();
+    if (router.canGoBack()) router.back();
+    else router.replace("/todo");
   };
   const remove = () => {
     if (!existing) return;
@@ -251,7 +252,7 @@ function TaskForm({ state, params }: { state: AppState; params: TaskParams }) {
                 <T size={13.5}>{people.length ? "Choose people" : "Me"}</T>
               </Pressable>
             </View>
-            {others.length > 0 && <T muted size={12.5}>They get a notification and must accept it first. You’ll be told when they accept, decline or finish it.</T>}
+            {others.length > 0 && <T muted size={12.5}>They can respond in chat. If they’ve already allowed your to-dos, it’s accepted automatically.</T>}
           </View>
         )}
         {existing?.assignedBy && <T muted size={13}>Given to you by {existing.assignedByName}.</T>}

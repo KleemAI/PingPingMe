@@ -7,10 +7,11 @@ import type { Broadcast, Task, TaskList, TaskPerson, TodoNote, TodoVault, User }
 import { badRequest, conflict, forbidden, notFound } from "../common/errors";
 import { clean, Payload, newId, oneOf, optStr, str } from "../common/util";
 import { isTeam } from "../auth/decorators";
-import { TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity, UserEntity } from "../database/entities";
+import { BlockEntity, PersonalChatEntity, PersonalMessageEntity, TaskEntity, TaskListEntity, TodoNoteEntity, TodoVaultEntity, UserEntity } from "../database/entities";
 import { EmailVerification } from "../auth/email-verification.service";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
-import { whoBlocked } from "../people/people.service";
+import { blockedBy } from "../people/people.service";
+import { acceptsTasks, assignmentChats, assignmentMessage, recordResponse } from "./task-chat";
 import { REPEATS, UNITS, epochOf, isDate, isTime, nextDate, occurrences, todayIn, type RepeatRule } from "./recurrence";
 
 const MAX_OPEN = 500; // open tasks per user
@@ -208,7 +209,7 @@ export class TasksService {
 
   /**
    * task.save { …, assignees: [userId…] } — give the to-do to one or more people (you can include yourself).
-   * Each active assignee gets their own copy that waits for them to accept it.
+   * Each assignee gets their own copy and a chat card. Only the recipient can opt into automatic acceptance.
    */
   private async give(tx: Tx, p: Payload, fields: Record<string, unknown>, now: number) {
     if (fields.audience === "everyone") throw badRequest("Pick people or everyone, not both");
@@ -218,25 +219,40 @@ export class TasksService {
     const users = others.length ? await tx.em.find(UserEntity, { where: { id: In(others), active: true } }) : [];
     if (users.length !== others.length) throw notFound("Person");
     // someone who blocked you in chats can't get your to-dos (neutral: they aren't named as blocking)
-    const blockers = await whoBlocked(tx.em, tx.user.id, users.map((u) => u.id));
-    const refused = users.find((u) => blockers.has(u.id));
+    const blocks = others.length ? await tx.em.find(BlockEntity, {
+      select: { blockerId: true, blockedId: true },
+      where: [{ blockerId: In(others), blockedId: tx.user.id }, { blockerId: tx.user.id, blockedId: In(others) }],
+    }) : [];
+    const refused = users.find(u => blocks.some(b => b.blockerId === u.id));
     if (refused) throw forbidden(`${refused.name} can't get this to-do`);
+    if (blocks.length) throw forbidden("Unblock this person before sending a to-do");
     const out: string[] = [];
     if (ids.includes(tx.user.id)) {
       const id = newId("tk");
       await tx.em.insert(TaskEntity, { id, ownerId: tx.user.id, ownerName: tx.user.name, ...fields, done: false, doneAt: null, createdAt: now, updatedAt: now });
       out.push(id);
     }
-    for (const u of users) {
-      if ((await tx.em.count(TaskEntity, { where: { ownerId: u.id, done: false } })) >= MAX_OPEN) throw conflict(`${u.name} has too many open tasks`);
-      const id = newId("tk");
-      await tx.em.insert(TaskEntity, {
-        id, ownerId: u.id, ownerName: u.name, ...fields, listId: null, audience: "me",
-        assignedBy: tx.user.id, assignedByName: tx.user.name, status: "pending", done: false, doneAt: null, createdAt: now, updatedAt: now,
+    if (!users.length) return out;
+    const full = await tx.em.createQueryBuilder(TaskEntity, "t").select("t.ownerId", "owner")
+      .where("t.ownerId IN (:...others) AND t.done = false AND t.status != 'declined'", { others })
+      .groupBy("t.ownerId").having("COUNT(*) >= :limit", { limit: MAX_OPEN }).getRawOne<{ owner: string }>();
+    if (full) throw conflict(`${users.find(u => u.id === full.owner)?.name ?? "This person"} has too many open tasks`);
+
+    const chats = await assignmentChats(tx, tx.user.id, others, now);
+    const copies = users.map((u) => {
+      const automatic = acceptsTasks(chats.get(u.id)!, u.id);
+      return tx.em.create(TaskEntity, {
+        id: newId("tk"), ownerId: u.id, ownerName: u.name, ...fields, listId: null, audience: "me",
+        assignedBy: tx.user.id, assignedByName: tx.user.name, status: automatic ? "accepted" : "pending",
+        respondedAt: automatic ? now : null, done: false, doneAt: null, createdAt: now, updatedAt: now,
       });
-      out.push(id);
-    }
-    return out;
+    });
+    await tx.em.insert(TaskEntity, copies);
+    await tx.em.insert(PersonalMessageEntity, copies.map(t => assignmentMessage(chats.get(t.ownerId)!, t)));
+    const existingIds = [...chats.values()].filter(c => c.lastMessageAt < now).map(c => c.id);
+    if (existingIds.length) await tx.em.update(PersonalChatEntity, { id: In(existingIds) }, { lastMessageAt: now });
+    tx.onlyUsers(tx.user.id, ...others);
+    return [...out, ...copies.map(t => t.id)];
   }
 
   /** task.respond { id, accept } — accept or decline a to-do someone gave you. */
@@ -244,10 +260,14 @@ export class TasksService {
     const t = await tx.em.findOne(TaskEntity, { where: { id: String(p.id ?? ""), ownerId: tx.user.id } });
     if (!t) throw notFound("Task");
     if (t.status !== "pending") throw conflict(t.status === "accepted" ? "Already accepted" : "Already declined");
-    t.status = p.accept === false ? "declined" : "accepted";
-    t.respondedAt = t.updatedAt = Date.now();
-    await tx.em.save(t);
-    return t.status;
+    if (!t.assignedBy || typeof p.accept !== "boolean") throw badRequest("Choose Accept or Decline");
+    if (p.accept && await blockedBy(tx.em, tx.user.id, t.assignedBy)) throw forbidden("Unblock this person before accepting their to-do");
+    const status = p.accept ? "accepted" : "declined";
+    t.status = status;
+    const now = Date.now();
+    await tx.em.update(TaskEntity, t.id, { status, respondedAt: now, updatedAt: now });
+    await recordResponse(tx, t, status);
+    return status;
   }
 
   /** task.mute { id, muted } — turn a to-do's notifications off or back on. It stays in your list; the giver sees no change. */
@@ -312,6 +332,7 @@ export class TasksService {
   async remove(tx: Tx, p: Payload) {
     const given = await tx.em.findOne(TaskEntity, { where: { id: String(p.id ?? ""), assignedBy: tx.user.id } });
     const t = given && given.ownerId !== tx.user.id ? given : await this.own(tx, p.id); // the giver can take it back
+    if (t.assignedBy && t.status !== "declined") await recordResponse(tx, t, "withdrawn");
     await tx.em.delete(TaskEntity, { id: t.id });
   }
 

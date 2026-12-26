@@ -39,7 +39,7 @@ const person = (u: { photo?: string | null; id: string; name: string; role: stri
   photo: u.photo ?? undefined, id: u.id, name: u.name, role: u.role === "customer" || u.role === "reseller" ? u.role : "team",
   ...(u.username ? { username: u.username, hint: `@${u.username}` } : {}),
 });
-const pair = (a: string, b: string) => (a < b ? { userA: a, userB: b } : { userA: b, userB: a });
+export const pair = (a: string, b: string) => (a < b ? { userA: a, userB: b } : { userA: b, userB: a });
 /** The disappearing timer `userId` sees: their own pick while the other person has them blocked, else the shared one. */
 const timerFor = (chat: PersonalChatEntity, userId: string, blockedByOther: boolean) =>
   blockedByOther && chat.hiddenDisappearBy === userId ? chat.hiddenDisappearSeconds ?? 0 : chat.disappearSeconds;
@@ -149,6 +149,7 @@ export class PeopleService {
     const hidden = new Set(hiddenRows.map((h) => h.messageId));
     const cleared = new Map(clearedRows.map((r) => [r.chatId, r.clearedAt!]));
     for (const p of people) if (theyBlocked.has(p.id) || iBlocked.has(p.id)) delete p.photo;
+    const tasksOnly = new Set((people as { id: string; role: string }[]).filter((p) => !canContact(user, p)).map((p) => p.id));
     const byId = new Map<string, Person>((people as Parameters<typeof person>[0][]).map((p) => [p.id, person(p)]));
     const now = Date.now();
     const out: PersonalChat[] = [];
@@ -173,6 +174,8 @@ export class PeopleService {
         theirReadAt: (theyBlocked.has(other) ? theyBlocked.get(other)!.readAt : mine ? c.readB : c.readA) ?? undefined,
         disappearSeconds: timerFor(c, user.id, theyBlocked.has(other)) || undefined,
         blocked: iBlocked.has(other) || undefined,
+        autoAcceptTasks: (mine ? c.autoTasksA : c.autoTasksB) || undefined,
+        tasksOnly: tasksOnly.has(other) || undefined,
         pinned: c.pinned?.length ? c.pinned.filter((id) => msgs.some((m) => m.id === id)) : undefined,
         messages: msgs.map((m) => ({
           id: m.id, chatId: m.chatId, authorId: m.authorId, text: m.text, createdAt: m.createdAt,
@@ -183,7 +186,7 @@ export class PeopleService {
           replyTo: m.replyTo ?? undefined, forwarded: m.forwarded || undefined,
           editedAt: m.editedAt ?? undefined, deleted: m.deletedAt ? true : undefined,
           undelivered: m.hiddenForRecipient || undefined, // only ever your own message here: a single tick
-          call: m.call ?? undefined,
+          call: m.call ?? undefined, taskCard: m.taskCard ?? undefined,
         })),
       });
     }
@@ -315,7 +318,7 @@ export class PeopleService {
     const { m } = found;
     if (m.authorId !== tx.user.id) throw forbidden("You can only edit your own messages");
     if (m.deletedAt) throw badRequest("This message was deleted");
-    if (m.viewOnce || m.forwarded || ("system" in m && m.system)) throw badRequest("This message can't be edited");
+    if (("taskCard" in m && m.taskCard) || m.viewOnce || m.forwarded || ("system" in m && m.system)) throw badRequest("This message can't be edited");
     if (windowOver(m.createdAt)) throw badRequest("Messages can be edited only within 50 minutes of sending");
     if (!m.e2e && !m.text.trim()) throw badRequest("Only messages with text can be edited");
     const e2e = readEnvelope(p.e2e);
@@ -378,6 +381,7 @@ export class PeopleService {
       return true;
     }
     if (m.authorId !== tx.user.id) throw forbidden("You can only delete your own messages for everyone");
+    if ("taskCard" in m && m.taskCard) throw badRequest("Manage this assignment in To-Do");
     if ("system" in m && m.system) throw notFound("Message");
     if (m.deletedAt) return true;
     const fileIds = m.attachments.map((a) => a.id);
@@ -442,6 +446,18 @@ export class PeopleService {
     return chat;
   }
 
+  /** Never grant permission here. Only accepting an incoming task grants it. */
+  async revokeTasks(tx: Tx, p: Payload) {
+    const id = str(p.chatId, "chatId", 40);
+    // Check membership and switch off only the caller's permission in the same statement.
+    const result = await tx.em.createQueryBuilder().update(PersonalChatEntity).set({
+      autoTasksA: () => "CASE WHEN user_a = :me THEN false ELSE auto_tasks_a END",
+      autoTasksB: () => "CASE WHEN user_b = :me THEN false ELSE auto_tasks_b END",
+    }).where("id = :id AND (user_a = :me OR user_b = :me)", { id, me: tx.user.id }).execute();
+    if (!result.affected) throw notFound("Chat");
+    tx.onlyUsers(tx.user.id);
+  }
+
   /** pm.disappearing { chatId, seconds } — either person turns disappearing messages on/off; both see a notice. */
   async disappearing(tx: Tx, p: Payload) {
     const chat = await this.myChat(tx, p.chatId);
@@ -488,10 +504,8 @@ export class PeopleService {
 
   /** pm.read { chatId } — mark a chat as read. */
   async read(tx: Tx, p: Payload) {
-    const chat = await tx.em.findOne(PersonalChatEntity, { where: { id: str(p.chatId, "chatId", 40) } });
-    if (!chat || (chat.userA !== tx.user.id && chat.userB !== tx.user.id)) throw notFound("Chat");
-    if (chat.userA === tx.user.id) chat.readA = Date.now(); else chat.readB = Date.now();
-    await tx.em.save(chat);
+    const chat = await this.myChat(tx, p.chatId);
+    await tx.em.update(PersonalChatEntity, chat.id, chat.userA === tx.user.id ? { readA: Date.now() } : { readB: Date.now() });
     const other = chat.userA === tx.user.id ? chat.userB : chat.userA;
     // someone who blocked you doesn't get your read receipt
     tx.onlyUsers(tx.user.id, ...((await blockedBy(tx.em, other, tx.user.id)) ? [] : [other]));
@@ -503,11 +517,12 @@ export class PeopleService {
     const id = str(p.userId, "userId", 40);
     if (id === tx.user.id) throw badRequest("You can't block yourself");
     const u = await tx.em.findOne(UserEntity, { where: { id } });
-    if (!u || !canContact(tx.user, u)) throw notFound("Person");
+    const chat = await tx.em.findOne(PersonalChatEntity, { where: pair(tx.user.id, id) });
+    if (!u || (!chat && !canContact(tx.user, u))) throw notFound("Person");
     if (!(await blockedBy(tx.em, tx.user.id, u.id))) {
       // keep my read receipt as it was, so their older blue ticks don't change
-      const chat = await tx.em.findOne(PersonalChatEntity, { where: pair(tx.user.id, u.id) });
       const readAt = chat ? (chat.userA === tx.user.id ? chat.readA : chat.readB) : null;
+      if (chat) await tx.em.update(PersonalChatEntity, chat.id, chat.userA === tx.user.id ? { autoTasksA: false } : { autoTasksB: false });
       await tx.em.insert(BlockEntity, { id: newId("blk"), blockerId: tx.user.id, blockedId: u.id, createdAt: Date.now(), readAt });
     }
     tx.onlyUsers(tx.user.id); // never ping them

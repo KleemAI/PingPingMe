@@ -1,6 +1,7 @@
 import { saveDraft, readDraft } from "@/shared/chatList";
 import { collectPolls, isPollText, type Vote } from "@/shared/polls";
 import { PollEditor, PollCard } from "./ChatPoll";
+import { ChatTask } from "./ChatTask";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Animated, PanResponder, Share, ActivityIndicator, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/components/Typography";
@@ -204,9 +205,9 @@ export const inEditWindow = (m: Pick<Message, "createdAt">) => Date.now() - m.cr
 export const DELETED_TEXT = "This message was deleted";
 /** Your own message you may still edit: text, not view once / forwarded / deleted, within 50 minutes, readable here. */
 export const canEditOwn = (m: Message, mine: boolean) =>
-  mine && !isPollText(m.text) && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
+  mine && !m.taskCard && !isPollText(m.text) && inEditWindow(m) && !m.deleted && !m.viewOnce && !m.forwarded && !m.system && !!m.text.trim() && !m.text.startsWith("🔒");
 /** Your own message you may delete for everyone (any time — only editing has the 50-minute limit). */
-export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system && !m.call;
+export const canDeleteOwn = (m: Message, mine: boolean) => mine && !m.deleted && !m.system && !m.call && !m.taskCard;
 const canDelete = (tools: MessageTools, m: Message) => !!tools.onDelete && (!!tools.deleteForMe || !!tools.canDeleteForEveryone?.(m));
 
 /** Admins get the content of an inbox message deleted for everyone (audit); everyone else gets nothing of it. */
@@ -595,7 +596,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
                     ) : <T size={12.5} muted style={{ fontStyle: "italic" }}>Original message isn&apos;t available</T>}
                   </Pressable>
                 )}
-                {polls.has(m.id) ? <PollCard poll={polls.get(m.id)!} vote={onVote && !m.local && !sel.length ? text => onVote(m.id, text) : undefined}/> : !!m.text && !gone && <RichText text={m.text} size={16} />}
+                {m.taskCard && !m.deleted ? <ChatTask card={m.taskCard} mine={mine} selecting={!!sel.length} /> : polls.has(m.id) ? <PollCard poll={polls.get(m.id)!} vote={onVote && !m.local && !sel.length ? text => onVote(m.id, text) : undefined}/> : !!m.text && !gone && <RichText text={m.text} size={16} />}
                 {gone ? null : m.viewOnce
                   ? <ViewOnceBody m={m} mine={mine} onOpen={() => { if (!m.local) void openViewOnce(m); }} press={{ onLongPress: usable ? () => toggle(m.id) : () => {}, onPressInstead: usable && sel.length ? () => toggle(m.id) : undefined }} />
                   : m.attachments.map((a) => <AttachmentChip key={a.id} a={a} onLongPress={usable ? () => toggle(m.id) : () => {}} onPressInstead={usable && sel.length ? () => toggle(m.id) : undefined} />)}

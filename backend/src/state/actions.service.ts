@@ -80,6 +80,7 @@ export class ActionsService {
       "task.batch": (t, p) => tasks.batch(t, p),
       "task.done": (t, p) => tasks.done(t, p),
       "task.respond": (t, p) => tasks.respond(t, p),
+      "task.revoke": (t, p) => people.revokeTasks(t, p),
       "task.mute": (t, p) => tasks.mute(t, p),
       "task.delete": (t, p) => tasks.remove(t, p),
       "task.clearDone": (t) => tasks.clearDone(t),
@@ -321,6 +322,10 @@ export class ActionsService {
   }
 
   async run(user: User, type: string, payload: Payload = {}) {
+    return (await this.runWithVersion(user, type, payload)).result;
+  }
+
+  async runWithVersion(user: User, type: string, payload: Payload = {}): Promise<{ result: unknown; version?: number }> {
     const handler = this.handlerFor(user, type);
     if (!handler) {
       const exists = type in this.team || type in this.reseller || type in this.customer;
@@ -330,14 +335,14 @@ export class ActionsService {
     await this.limiter.take(`act:${user.id}`, isTeam(user) ? { ...rule, limit: rule.limit * 5 } : rule, "You're doing that too fast");
     const p = payload && typeof payload === "object" ? payload : {};
     // To-Do password: the email work (send / check a code) runs before — and outside — the write transaction
-    if (type === "todo.password.code") return this.tasks.sendCode(user);
-    if (type === "todo.password.recover") return this.tasks.recoverKey(user, p);
+    if (type === "todo.password.code") return { result: await this.tasks.sendCode(user) };
+    if (type === "todo.password.recover") return { result: await this.tasks.recoverKey(user, p) };
     if (type === "todo.password.reset") await this.tasks.checkCode(user, type, p);
     // a read: one query, no transaction, no "changed" for everyone
-    if (type === "username.check") return checkUsername(this.uow.manager, p.username, user.id);
-    let result: unknown;
+    if (type === "username.check") return { result: await checkUsername(this.uow.manager, p.username, user.id) };
     try {
-      result = await this.uow.write(user, (tx) => handler(tx, p));
+      const { result, version } = await this.uow.writeWithVersion(user, (tx) => handler(tx, p));
+      return { result: result ?? null, version };
     } catch (e) {
       // someone took the same @username at the same moment
       if (type === "username.claim" && isUniqueViolation(e)) {
@@ -346,6 +351,5 @@ export class ActionsService {
       }
       throw e;
     }
-    return result ?? null;
   }
 }

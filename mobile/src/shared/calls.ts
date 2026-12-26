@@ -1,6 +1,6 @@
 type Log = { callId: string; media: "audio" | "video"; durationMs: number; outcome: string };
 type Thread = { id: string; messages: { authorId: string; call?: Log; deleted?: boolean; createdAt: number }[] };
-type Contact = Thread & { with: { id: string; name: string; photo?: string }; blocked?: boolean };
+type Contact = Thread & { with: { id: string; name: string; photo?: string }; blocked?: boolean; tasksOnly?: boolean };
 type Group = Thread & { name: string; photo?: string; announcement?: boolean; canSend: boolean };
 
 export function callDeletion(items: readonly { call?: unknown }[]) {
@@ -31,7 +31,7 @@ export type CallTab = typeof callTabs[number];
 
 export function callDirectory(chats: Contact[] | null, groups: Group[], meId?: string, tab: CallTab = "Contacts") {
   const peers = [
-    ...(chats ?? []).filter(chat => !chat.blocked).map(chat => ({
+    ...(chats ?? []).filter(chat => !chat.blocked && !chat.tasksOnly).map(chat => ({
       id: chat.id, name: chat.with.name, photo: chat.with.photo, messages: chat.messages,
       target: { type: "personal" as const, userId: chat.with.id },
     })),

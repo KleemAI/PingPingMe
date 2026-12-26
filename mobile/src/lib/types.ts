@@ -84,6 +84,7 @@ export type Audience = "customer" | "reseller" | "internal";
 export type DeliveryStatus = "queued" | "sent" | "delivered" | "read" | "failed";
 
 export type Message = {
+  taskCard?: TaskChatCard;
   id: string;
   audience: Audience;
   conversationId?: string;
@@ -458,7 +459,13 @@ export type LinkedDevice = { id: string; name: string; kind: "web" | "mobile" | 
 /** Someone available for personal chat. `hint` displays their @username. */
 export type Person = { photo?: string; id: string; name: string; role: "customer" | "team" | "reseller"; username?: string; hint?: string; blocked?: boolean /* search: you blocked them */ };
 export type E2EEnvelope = { v: 1; from: string; fromKey: string; nonce: string; ct: string; keys: Record<string, string> };
+/** Assignment snapshot. A response changes this same chat entry, even after a decline leaves the list. */
+export type TaskChatCard = Pick<Task, "id" | "title" | "dueDate" | "dueTime" | "tzOffset"> & {
+  status: NonNullable<Task["status"]> | "withdrawn";
+  automatic?: boolean;
+};
 export type PersonalMessage = {
+  taskCard?: TaskChatCard;
   id: string; chatId: string; authorId: string; text: string; attachments: Attachment[]; createdAt: number;
   expiresAt?: number; viewOnce?: boolean; viewedAt?: number;
   e2e?: E2EEnvelope; // encrypted: text is empty, the app decrypts this
@@ -469,6 +476,8 @@ export type PersonalMessage = {
   call?: CallLog; // a call between you two ended (the row is written by the server)
 };
 export type PersonalChat = { id: string; with: Person; lastMessageAt: number; unread: number; theirReadAt?: number; disappearSeconds?: number; messages: PersonalMessage[];
+  autoAcceptTasks?: boolean; // only my permission for incoming tasks
+  tasksOnly?: boolean;
   blocked?: boolean; // you blocked this person: they can't message you, you can't message them until you unblock
   pinned?: string[]; // pinned message ids, newest first (at most 50) — both people see them
 };

@@ -56,7 +56,7 @@ export function ForwardSheet({ msgs, meId, onClose }: { msgs: Message[] | null; 
   const { found, searching } = usePeopleSearch(q);
 
   const targets: Target[] = useMemo(() => [
-    ...(chats ?? []).filter((x) => !x.blocked).map((x) => ({ key: x.id, name: x.with.name, username: x.with.username, sub: x.with.hint, group: false, send: { chatId: x.id }, people: [x.with.id], large: false, action: "pm.send", at: x.lastMessageAt })),
+    ...(chats ?? []).filter((x) => !x.blocked && !x.tasksOnly).map((x) => ({ key: x.id, name: x.with.name, username: x.with.username, sub: x.with.hint, group: false, send: { chatId: x.id }, people: [x.with.id], large: false, action: "pm.send", at: x.lastMessageAt })),
     ...groups.filter((g) => g.canSend !== false).map((g) => ({ key: g.id, name: g.name, group: true, send: { groupId: g.id }, people: g.members.map((x) => x.id), large: !!g.large, action: "group.send", at: g.lastMessageAt })),
   ].sort((a, b) => b.at - a.at), [chats, groups]); // most recent chat first, like WhatsApp (where you just forwarded comes up top)
   const t = q.trim().toLowerCase();

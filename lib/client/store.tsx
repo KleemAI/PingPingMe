@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, startTransition, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createVersionSync } from "@/mobile/src/shared/versionSync";
 import { meetingCode } from "@/mobile/src/shared/meetings";
 import { useRouter } from "next/navigation";
 import { io, type Socket } from "socket.io-client";
@@ -110,6 +111,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
     void peopleFeed.load(data.version);
     setState(s);
   }, [allowedKey, peopleFeed, router]);
+  const syncState = useMemo(() => createVersionSync(() => version.current, refresh), [refresh]);
 
   // Live updates. With the NestJS backend, Socket.IO pushes "changed" after every write
   // (signed in with the session cookie); a slow poll stays on as a safety net.
@@ -136,7 +138,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       });
       socket.on("changed", ({ version }: { version: number }) => {
         void peopleFeed.load(version);
-        refresh();
+        void syncState(version);
       });
       socket.on("p2p_order", orderAlerts.receive);
       socket.on("p2p_order_viewed", orderAlerts.dismiss);
@@ -160,7 +162,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       if (!live || tick % 5 === 0) refresh();
     }, 3000);
     return () => { clearInterval(id); setTypingSocket(null); orderAlerts.connect(); socket?.close(); };
-  }, [peopleFeed, refresh, router]);
+  }, [peopleFeed, refresh, router, syncState]);
 
   const act = useCallback(
     // the loader (BusyBar) stays on until the screen shows the result, not just until the server answers
@@ -183,6 +185,11 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
         return data.result;
       }
       if (okText) toast(okText);
+      if ((type.startsWith("task.") || type === "pm.read") && Number.isSafeInteger(data.version)) {
+        // These writes are complete at commit. No delayed delivery check is needed.
+        await Promise.all([syncState(data.version), peopleFeed.load(data.version)]);
+        return data.result;
+      }
       if (type.startsWith("scheduled.")) {
         // nothing on screen waits for the whole app state here: answer now, reload it in the background
         for (const fn of scheduledListeners) fn();
@@ -193,7 +200,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
       setTimeout(refresh, 1800);
       return data.result;
     }),
-    [refresh, toast]
+    [peopleFeed, refresh, syncState, toast]
   );
 
   const upload = useCallback((picked: File, opts?: { productPhoto?: "original" | "edited" }) => track(async () => {

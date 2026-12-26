@@ -2,11 +2,10 @@ import { Column, Entity, Generated, Index, PrimaryColumn } from "typeorm";
 import type { E2EEnvelope } from "../../common/contract";
 import { TS, TS_NULL } from "../transformers";
 import type { Attachment } from "../../common/contract";
-import type { CallLog } from "../../common/contract";
+import type { CallLog, TaskChatCard } from "../../common/contract";
 
 /**
- * Personal chats: one-to-one chats between customers and the team (people find each other by name or phone).
- * user_a < user_b, so a pair has one chat. Resellers are not part of personal chats (no direct customer ↔ reseller contact).
+ * user_a < user_b, so a pair has one chat. Some pairs may only exchange task cards.
  */
 @Entity("personal_chats")
 @Index(["userA", "userB"], { unique: true })
@@ -19,6 +18,9 @@ export class PersonalChatEntity {
   /** when each side last read the chat (unread = the other's messages after this) */
   @Column({ name: "read_a", ...TS_NULL }) readA: number | null;
   @Column({ name: "read_b", ...TS_NULL }) readB: number | null;
+  /** Each member controls only incoming assignments from the other member. */
+  @Column({ name: "auto_tasks_a", default: false }) autoTasksA: boolean;
+  @Column({ name: "auto_tasks_b", default: false }) autoTasksB: boolean;
   /** Disappearing messages: new messages leave the chat this many seconds after sending (0 = off). Rows stay. */
   @Column({ name: "disappear_seconds", type: "int", default: 0 }) disappearSeconds: number;
   /** A timer picked by someone the other person has blocked: applies to their own view and sends only, never to the blocker. */
@@ -30,6 +32,7 @@ export class PersonalChatEntity {
 
 @Entity("personal_messages")
 export class PersonalMessageEntity {
+  @Column({ name: "task_card", type: "jsonb", nullable: true }) taskCard: TaskChatCard | null;
   @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
   @Column({ type: "bigint" }) @Generated("increment") seq: string;
   @Index() @Column({ name: "chat_id", type: "varchar", length: 40 }) chatId: string;
