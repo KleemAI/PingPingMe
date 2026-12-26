@@ -5,7 +5,7 @@ import * as Notifications from "expo-notifications";
 import { createAudioPlayer } from "expo-audio";
 import { ReminderVoice } from "../../modules/reminder-voice";
 import { callBusy } from "./calls/events";
-import { TODO_RINGTONE_VERSION, todoRingtoneWav, type TodoRingtone } from "./todoRingtone";
+import { TODO_RINGTONE_VERSION, todoRingtoneWav, type RingtoneDraft, type TodoRingtone } from "./todoRingtone";
 
 /**
  * Spoken to-do titles (KittenTTS 2, Indian languages) for reminder notifications.
@@ -179,7 +179,7 @@ async function voiceFor(title: string, auth: VoiceAuth, dir: Directory, download
         if (why) { note(text, `✗ ${why}`); return { hash, voice: null }; }
       }
     }
-    if (ringtone) file.writeSync(todoRingtoneWav(ringtone, text ? speech.bytesSync() : undefined));
+    if (ringtone) file.writeSync(await todoRingtoneWav(ringtone, text ? speech.bytesSync() : undefined));
   }
   if (Platform.OS === "ios") {
     const voice = { tag: `voice:${hash}`, hash, file: file.uri, sound: file.name };
@@ -276,10 +276,14 @@ export async function pinTitle(title: string, ms = 30 * 60_000) {
 
 /** Play a saved clip inside the app (app open when the reminder rings, or the in-app check). */
 export function playClip(uri: string, onEnd?: () => void, ignoreVoiceSetting = false) {
+  return !!startClip(uri, onEnd, ignoreVoiceSetting);
+}
+
+function startClip(uri: string, onEnd?: () => void, ignoreVoiceSetting = false) {
   // ringing or on a call: don't talk over it (the reminder still shows as a pop-up and in the notification list)
-  if ((!ignoreVoiceSetting && !voiceEnabled()) || callBusy()) return false;
+  if ((!ignoreVoiceSetting && !voiceEnabled()) || callBusy()) return;
   try {
-    if (!new File(uri).exists) return false;
+    if (!new File(uri).exists) return;
     const player = createAudioPlayer(uri);
     let done = false;
     let lastTime = 0;
@@ -303,19 +307,33 @@ export function playClip(uri: string, onEnd?: () => void, ignoreVoiceSetting = f
     });
     activeClips.add(end);
     timeout = setTimeout(end, 30_000);
-    try { player.play(); } catch { end(); return false; }
-    return true;
+    try { player.play(); } catch { end(); return; }
+    return end;
   } catch {
-    return false;
+    return;
   }
 }
 
-export function previewTodoRingtone(ringtone: TodoRingtone) {
+let stopPreview: (() => void) | undefined;
+let previewRequest = 0;
+
+export function stopTodoRingtonePreview() {
+  previewRequest++;
+  stopPreview?.();
+  stopPreview = undefined;
+}
+
+export async function previewTodoRingtone(ringtone: TodoRingtone | RingtoneDraft) {
+  stopTodoRingtonePreview();
+  const request = previewRequest;
   try {
-    const file = new File(Paths.cache, `${TODO_RINGTONE_VERSION}-${ringtone}.wav`);
-    if (!file.exists) file.writeSync(todoRingtoneWav(ringtone));
-    return playClip(file.uri, undefined, true);
-  } catch { return false; }
+    const draft = typeof ringtone !== "string";
+    const file = new File(Paths.cache, `${TODO_RINGTONE_VERSION}-${draft ? "draft" : ringtone}.wav`);
+    if (draft || !file.exists) file.writeSync(await todoRingtoneWav(ringtone));
+    if (request !== previewRequest) return true;
+    stopPreview = startClip(file.uri, () => { stopPreview = undefined; }, true);
+    return !!stopPreview;
+  } catch { return request !== previewRequest; }
 }
 
 /** Play a title on demand without creating a reminder or notification channel. */

@@ -1,30 +1,63 @@
-import { useLayoutEffect, useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, Platform, Pressable, Switch, View } from "react-native";
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Keyboard, Platform, Pressable, Switch, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "@/lib/store";
+import type { AppState } from "@/lib/types";
 import { useTheme } from "@/lib/theme";
 import { REPEAT_LABEL, UNITS, repeatText, type Repeat, type RepeatUnit } from "@/lib/recurrence";
 import { localDate, timeText, tz } from "@/lib/tasks";
-import { Avatar, Button, Card, Input, SearchBar, Select, Sheet, T } from "@/components/ui";
+import { Avatar, Button, Card, Input, Screen, SearchBar, Select, Sheet, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
 import { DateTimeField } from "@/components/DateTimeField";
 import { htmlToText, noteDraft, plainToHtml } from "@/lib/noteDraft";
 import { confirm, notice } from "@/components/Confirm";
 import { useTodoLock } from "@/lib/useTodoLock";
 import { TodoUnlock } from "@/components/TodoUnlock";
-import { TodoRingtonePicker } from "@/components/TodoRingtonePicker";
+import { TodoRingtoneList, TodoRingtonePicker } from "@/components/TodoRingtonePicker";
 import { voiceEnabled } from "@/lib/reminderVoice";
-import { getTaskReminderSettings, getTodoRingtone, onTodoRingtone, setTaskReminderSettings, setTodoRingtone, TODO_RINGTONES, todoRingtoneScope } from "@/lib/todoRingtone";
+import { getTaskReminderSettings, getTodoRingtone, onTodoRingtone, setTaskReminderSettings, setTodoRingtone, todoRingtoneLabel, todoRingtoneScope } from "@/lib/todoRingtone";
 
 const Label = ({ children }: { children: React.ReactNode }) => { const { c } = useTheme(); return <T weight="700" size={15} color={c.accentStrong}>{children}</T>; };
 
-/** New / edit task — like a phone to-do app: what, due date, time, notification, repeat, list (and, for the team, who it's for). */
+type TaskParams = { id: string; list?: string; inList?: string; view?: "note" | "task" };
+
 export default function TaskEdit() {
-  const { id, list, inList, view } = useLocalSearchParams<{ id: string; list?: string; inList?: string; view?: "note" | "task" }>();
+  const params = useLocalSearchParams<TaskParams>();
+  const { state, ready, token, refresh, server } = useStore();
+  // A deep link can arrive before the session, lists and assignee are available.
+  if (state) return <TaskForm key={`${server}:${state.me.id}:${params.id}`} state={state} params={params} />;
+  const isNew = params.id === "new";
+  return (
+    <Screen>
+      <Stack.Screen options={{ title: isNew ? "New Task" : "Task" }} />
+      {!ready ? (
+        <ActivityIndicator accessibilityLabel="Loading your account" size="large" />
+      ) : (
+        <>
+          <Card style={{ padding: 16, gap: 12 }}>
+            <T weight="600">{token ? "Couldn’t load your tasks." : isNew ? "Sign in to create a task." : "Sign in to view this task."}</T>
+            {token
+              ? <Button title="Try again" onPress={refresh} />
+              : <Button title="Sign in" onPress={() => router.replace("/login")} />}
+          </Card>
+          {isNew && Platform.OS !== "web" && (
+            <>
+              <T size={18} weight="700">Preview ringtones</T>
+              <TodoRingtoneList />
+            </>
+          )}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+function TaskForm({ state, params }: { state: AppState; params: TaskParams }) {
+  const { id, list, inList, view } = params;
   const { c } = useTheme();
-  const { state, act, server, toast } = useStore();
-  const ringtoneScope = todoRingtoneScope(server, state?.me.id);
+  const { act, server, toast } = useStore();
+  const ringtoneScope = todoRingtoneScope(server, state.me.id);
   const lk = useTodoLock();
   const existing = id !== "new" ? lk.tasks.find((t) => t.id === id) : undefined;
   const lists = lk.lists.filter((l) => !l.secret || l.id === existing?.listId);
@@ -42,6 +75,7 @@ export default function TaskEdit() {
   const [newList, setNewList] = useState<string | null>(null);
   const [pickRingtone, setPickRingtone] = useState(false);
   const [defaultRingtone, setDefaultRingtone] = useState(getTodoRingtone);
+  const ringtoneLabel = useMemo(() => todoRingtoneLabel(defaultRingtone), [defaultRingtone]);
   useEffect(() => onTodoRingtone(setDefaultRingtone), []);
   const [taskSound, setTaskSound] = useState(() => {
     const saved = Platform.OS !== "web" && id !== "new" ? getTaskReminderSettings(ringtoneScope)[id] : undefined;
@@ -50,7 +84,7 @@ export default function TaskEdit() {
   const { speakTitle } = taskSound;
   const [custom, setCustom] = useState(false);
   const [gate, setGate] = useState(false); // the password sheet, before saving a locked to-do
-  const [to, setTo] = useState<string[]>(() => (state ? [state.me.id] : [])); // assign to (new tasks): me and/or others
+  const [to, setTo] = useState<string[]>(() => [state.me.id]); // assign to (new tasks): me and/or others
   const [picking, setPicking] = useState(false);
   const [who, setWho] = useState("");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -58,7 +92,7 @@ export default function TaskEdit() {
   useFocusEffect(useCallback(() => { const r = noteDraft.take(); if (r !== undefined) setF((x) => ({ ...x, noteHtml: r })); }, []));
   // the task was deleted (here or on another device): back to the list
   // …or it's in a locked list and the lists were locked again
-  const gone = id !== "new" && !!state && (!existing || existing.locked);
+  const gone = id !== "new" && (!existing || existing.locked);
   useEffect(() => { if (gone) router.dismissTo("/todo"); }, [gone]);
   // the password is asked every time a locked to-do is opened: leaving it locks again (an open locked list stays open)
   const lockRef = useRef(lk.lock);
@@ -67,7 +101,7 @@ export default function TaskEdit() {
   const soloRef = useRef(false);
   useLayoutEffect(() => { soloRef.current = !!existing?.enc; });
   useEffect(() => () => { if (inList !== "1" && soloRef.current) lockRef.current(); }, [inList]);
-  if (!state || gone) return null;
+  if (gone) return null;
   const me = state.me.id;
   const people = state.taskPeople ?? [];
   const query = who.trim().toLowerCase();
@@ -262,11 +296,11 @@ export default function TaskEdit() {
               </View>
             )}
             {showReminderPreferences && <Pressable onPress={() => { Keyboard.dismiss(); setPickRingtone(true); }} accessibilityRole="button"
-              accessibilityLabel={`Default ringtone: ${TODO_RINGTONES[defaultRingtone].label}`}
+              accessibilityLabel={`Default ringtone: ${ringtoneLabel}`}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginTop: canSetTitleAnnouncement ? 8 : 0, minHeight: 44, borderTopWidth: canSetTitleAnnouncement ? 1 : 0, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
               <Ionicons name="musical-note-outline" size={18} color={c.accentStrong} />
               <T weight="600" style={{ flex: 1 }}>Default ringtone</T>
-              <T muted size={13}>{TODO_RINGTONES[defaultRingtone].label}</T>
+              <T muted size={13} numberOfLines={1} style={{ maxWidth: "48%" }}>{ringtoneLabel}</T>
               <Ionicons name="chevron-forward" size={16} color={c.muted} />
             </Pressable>}
           </Card>
