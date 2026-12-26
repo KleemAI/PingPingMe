@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Search, Store } from "lucide-react";
+import { savedShops } from "@/mobile/src/shared/sellerShop";
+import { firstPlanId, offer } from "@/mobile/src/shared/p2pMoney";
+import { Search, ShoppingCart, Store } from "lucide-react";
 import { canSellAs, inr, useP2P } from "@/lib/p2p/store";
 import type { PaymentMethod } from "@/lib/p2p/types";
 import { Empty, inputCls } from "@/components/ui";
@@ -52,6 +54,13 @@ export default function P2PMarket() {
         </div>
       </div>
 
+      {!!s.cart?.length && <nav aria-label="Saved carts" className="flex flex-wrap items-center gap-2">
+        {savedShops(s).map(shop => (
+          <Link key={shop.id} href={`/p2p/merchant/${shop.id}?tab=cart`} className="flex min-h-11 items-center gap-2 rounded-xl bg-[var(--accent-soft)] px-4 text-sm font-semibold text-[var(--accent-strong)]">
+            <ShoppingCart size={16} />{shop.name} · Cart ({shop.count})
+          </Link>
+        ))}
+      </nav>}
       <label className="glass flex h-12 items-center gap-2.5 rounded-[14px] px-4 focus-within:border-[var(--accent)]">
         <Search size={18} className="shrink-0 text-[var(--muted)]" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products or sellers" aria-label="Search products or sellers"
@@ -128,7 +137,7 @@ export default function P2PMarket() {
                       {a.autoDelivery && <InstantBadge />}
                     </div>
                   </div>
-                  <SellerHandle m={m} />
+                  <SellerHandle m={m} shop={a.side === "sell"} />
                   <div className="h-px bg-[var(--border)]" />
                   <DeliveryLine m={m} />
                 </div>
@@ -139,7 +148,7 @@ export default function P2PMarket() {
                 <span>{a.payments.join(" · ")} · pay within {a.payWindowMin} min</span>
               </div>
               <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
-                <span className="text-[22px] font-semibold tabular-nums">{inr(a.price)}</span>
+                <span className="text-[22px] font-semibold tabular-nums">{inr(offer(a, firstPlanId(a)).price)}</span>
                 <span className="text-[14px] text-[var(--muted)]">{a.unit ?? "/ unit"}</span>
                 <Link href={`/p2p/trade/${a.id}`} aria-label={`${side === "buy" ? "Buy" : "Sell"} ${a.product}`}
                   className="ml-auto flex min-h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-6 text-[var(--on-primary)] text-[15px] font-semibold transition hover:brightness-110">

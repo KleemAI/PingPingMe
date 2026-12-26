@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { subtotal } from "@/mobile/src/shared/p2pMoney";
 import { Clock, Mail, Megaphone, Paperclip, Settings2, X } from "lucide-react";
 import { completionText, inr, positiveText, useP2P, type AdOptions } from "@/lib/p2p/store";
 import type { P2PAd, P2PAttachment, PaymentMethod } from "@/lib/p2p/types";
@@ -74,14 +75,18 @@ function SellOptions({ o, set, idp }: { o: Opt; set: (p: Partial<Opt>) => void; 
 }
 
 export default function MyAds() {
-  const { s, me, createAd, toggleAd, adOptions, canSell } = useP2P();
+  const { s, me, createAd, toggleShop, toggleAd, adOptions, canSell } = useP2P();
   const mine = s.ads.filter((a) => a.merchantId === s.meId).sort((a, b) => b.createdAt - a.createdAt);
   const toRelease = s.orders.filter((o) => o.sellerId === s.meId && o.status === "paid");
   const held = (adId: string) => s.orders.filter((o) => o.adId === adId && ["pending_payment", "paid", "appeal"].includes(o.status)).reduce((n, o) => n + o.qty, 0);
 
   const products = Array.from(new Set([...SUGGESTED, ...s.ads.map((a) => a.product)])).sort();
-  const [f, setF] = useState({ side: "sell" as "sell" | "buy", product: "", price: "", qty: "", min: "", max: "", window: "30", terms: "", payments: [me.payTo?.bank && !me.payTo.upi ? "Bank transfer" : "UPI"] as PaymentMethod[] });
+  const [f, setF] = useState({ side: "sell" as "sell" | "buy", product: "", category: "", price: "", qty: "", min: "", max: "", window: "30", terms: "", payments: [me.payTo?.bank && !me.payTo.upi ? "Bank transfer" : "UPI"] as PaymentMethod[] });
   const pending = f.side === "sell" && !canSell;
+  const [plans, setPlans] = useState<{ label: string; price: string; soldOut: boolean }[]>([]);
+  const withPlans = f.side === "sell" && plans.length > 0;
+  const editPlan = (index: number, patch: Partial<(typeof plans)[number]>) =>
+    setPlans(items => items.map((p, i) => i === index ? { ...p, ...patch } : p));
   const photos = useProductPhotos();
   const editPhotos = useProductPhotos();
   const [opt, setOpt] = useState<Opt>(NO_OPT);
@@ -112,17 +117,28 @@ export default function MyAds() {
     if (busy) return;
     if (f.side === "sell" && canSell && f.payments.some(m => m === "UPI" ? !me.payTo?.upi : !me.payTo?.bank))
       return setErr("Add the selected payment details in Profile or choose another payment method.");
+    const options = withPlans ? plans.map(p => ({ ...p, label: p.label.trim(), price: num(p.price) })) : undefined;
+    if (options?.some(p => !p.label || !(p.price > 0))) return setErr("Give each plan a name and price.");
+    if (options?.every(p => p.soldOut)) return setErr("Keep at least one plan available.");
+    const prices = options?.map(p => p.price);
+    const price = prices ? Math.min(...prices) : num(f.price);
     const o = f.side === "sell" ? toOptions(opt) : undefined;
     if (typeof o === "string") return setErr(o);
     setBusy(true);
     const images = f.side === "sell" ? await photos.save() : undefined;
     if (images === null) return setBusy(false);
-    const r = await createAd({ images, side: f.side, product: f.product, price: num(f.price), totalQty: num(f.qty), minAmount: num(f.min), maxAmount: num(f.max), payments: f.payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined, ...o });
+    const r = await createAd({
+      images, side: f.side, product: f.product, category: f.side === "sell" ? f.category.trim() || undefined : undefined,
+      price, plans: options, totalQty: num(f.qty), minAmount: prices ? price : num(f.min),
+      maxAmount: prices ? subtotal(Math.max(...prices), num(f.qty)) : num(f.max),
+      payments: f.payments, payWindowMin: Number(f.window), terms: f.terms.trim() || undefined, ...o,
+    });
     setBusy(false);
     if (!r.ok) return setErr(r.error);
     if (pending) requestAnimationFrame(() => document.getElementById("my-ads")?.scrollIntoView({ block: "start" }));
     setOk(pending ? "Saved to My Products. Pending verification." : "Your product is live on the market.");
-    setF((x) => ({ ...x, product: "", price: "", qty: "", min: "", max: "", terms: "" }));
+    setF((x) => ({ ...x, product: "", category: "", price: "", qty: "", min: "", max: "", terms: "" }));
+    setPlans([]);
     setOpt(NO_OPT);
     photos.reset();
   };
@@ -145,7 +161,18 @@ export default function MyAds() {
 
       <div className="flex flex-wrap items-start gap-5">
         <section className="min-w-0 flex-[999_1_520px] space-y-3">
-          <h1 id="my-ads" className="scroll-mt-28 text-2xl font-semibold">My Products</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 id="my-ads" className="scroll-mt-28 text-2xl font-semibold">My Products</h1>
+            <Link className="rounded-xl bg-[var(--accent-soft)] px-4 py-3 text-sm font-semibold text-[var(--accent-strong)]" href={`/p2p/merchant/${s.meId}`}>Preview my shop →</Link>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--panel-solid)] p-4">
+            <div><div className="font-semibold">Shop menu</div>
+              <p className="text-sm text-[var(--muted)]">{me.shopBot === undefined ? "Add payment details in Profile to enable shopping in chat." : "Show your catalog and shopping menu in chat."}</p>
+            </div>
+            <button type="button" role="switch" aria-label="Shop menu" aria-checked={!!me.shopBot} disabled={me.shopBot === undefined}
+              className={"rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-50 " + (me.shopBot ? "chip-on" : "bg-[var(--hover)]")}
+              onClick={async () => { const r = await toggleShop(!me.shopBot); setToggleErr(r.ok ? "" : r.error); }}>{me.shopBot ? "On" : "Off"}</button>
+          </div>
           {toggleErr && <p role="alert" className="rounded-[14px] border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm font-medium text-[var(--danger)]">{toggleErr}</p>}
           {mine.length === 0 && <Card><Empty icon={Megaphone} title="No products yet" text="Use the form to add your first product." /></Card>}
           {mine.map((a) => (
@@ -216,11 +243,27 @@ export default function MyAds() {
               <datalist id="p2p-products">{products.map((p) => <option key={p} value={p} />)}</datalist>
               <span className="mt-1 block text-[12px] font-normal text-[var(--muted)]">Pick a suggestion or type your own product name.</span>
             </label>
+            {f.side === "sell" && <label className="block text-[13px] font-semibold">Shop category (optional)
+              <input value={f.category} onChange={e => set({ category: e.target.value })} maxLength={40} placeholder="e.g. Templates" className={`${inputCls} mt-1.5 h-11`} />
+            </label>}
+            {f.side === "sell" && <fieldset className="space-y-2">
+              <legend className="text-[13px] font-semibold">Plans (optional)</legend>
+              {plans.map((p, i) => <div key={i} className="grid grid-cols-2 gap-2 rounded-xl bg-[var(--hover)] p-3">
+                <input aria-label={`Plan ${i + 1} name`} value={p.label} onChange={e => editPlan(i, { label: e.target.value })} placeholder="e.g. 1 month" maxLength={30} className={inputCls} />
+                <input aria-label={`Plan ${i + 1} price`} value={p.price} onChange={e => editPlan(i, { price: e.target.value })} placeholder="Price (₹)" inputMode="decimal" className={inputCls} />
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={p.soldOut} onChange={e => editPlan(i, { soldOut: e.target.checked })} />Sold out</label>
+                <button type="button" onClick={() => setPlans(items => items.filter((_, j) => i !== j))} className="min-h-9 justify-self-end text-sm text-[var(--danger)]">Remove</button>
+              </div>)}
+              {plans.length < 8 && <button type="button" className="min-h-10 text-sm font-semibold text-[var(--accent-strong)]" onClick={() => setPlans(items => [...items, { label: "", price: items.length ? "" : f.price, soldOut: false }])}>+ Add plan</button>}
+              {withPlans && <p className="text-xs text-[var(--muted)]">All plans share the total quantity below.</p>}
+            </fieldset>}
             <div className="grid grid-cols-2 gap-3">
-              <label className="text-[13px] font-semibold">Price per unit (₹)<input value={f.price} onChange={(e) => set({ price: e.target.value })} inputMode="decimal" className={`${inputCls} mt-1.5 h-11`} /></label>
+              {!withPlans && <label className="text-[13px] font-semibold">Price per unit (₹)<input value={f.price} onChange={(e) => set({ price: e.target.value })} inputMode="decimal" className={`${inputCls} mt-1.5 h-11`} /></label>}
               <label className="text-[13px] font-semibold">Total quantity<input value={f.qty} onChange={(e) => set({ qty: e.target.value })} inputMode="numeric" className={`${inputCls} mt-1.5 h-11`} /></label>
+              {!withPlans && <>
               <label className="text-[13px] font-semibold">Min order (₹)<input value={f.min} onChange={(e) => set({ min: e.target.value })} inputMode="numeric" className={`${inputCls} mt-1.5 h-11`} /></label>
               <label className="text-[13px] font-semibold">Max order (₹)<input value={f.max} onChange={(e) => set({ max: e.target.value })} inputMode="numeric" className={`${inputCls} mt-1.5 h-11`} /></label>
+              </>}
             </div>
             <fieldset>
               <legend className="mb-1.5 text-[13px] font-semibold">Payment methods you accept</legend>

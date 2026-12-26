@@ -1,3 +1,5 @@
+import { MenuButton, ShopPreview } from "./p2p/ShopMenu";
+import type { ChatShop } from "@/shared/chatShop";
 import { saveDraft, readDraft } from "@/shared/chatList";
 import { collectPolls, isPollText, type Vote } from "@/shared/polls";
 import { PollEditor, PollCard } from "./ChatPoll";
@@ -275,8 +277,10 @@ function SwipeReply({ children, onReply, onPosition }: {
   );
 }
 
-export function MessageList({ messages: all, onVote, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress, onSwipeReply }: {
+export function MessageList({ shopMenu, renderShop, messages: all, onVote, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress, onSwipeReply }: {
   messages: Message[];
+  shopMenu?: ChatShop;
+  renderShop?: (message: Message) => React.ReactNode;
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
   viewer?: "team" | "reseller";
@@ -291,7 +295,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
   /** a call row was tapped: call back (personal chats) or join a group call still going on */
   onCallPress?: (m: Message) => void;
 }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const { glows } = useGlass();
   const { act, openFile, server, token, toast } = useStore(); // openAction: "pm.open" in personal chats
   const ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -450,7 +454,9 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
         </View>
       </Pressable>
     )}
-    <ScrollView ref={ref} style={{ flex: 1, backgroundColor: wallpaper ? c.bg : c.screen, backgroundImage: glows }} contentContainerStyle={{ paddingVertical: 10, paddingHorizontal: 10 }}
+    <ScrollView ref={ref} style={{ flex: 1, backgroundColor: shopMenu?.sellerId ? (dark ? "#101c29" : "#edf3fc") : wallpaper ? c.bg : c.screen, backgroundImage: shopMenu?.sellerId
+      ? dark ? "linear-gradient(155deg, #101924, #152434 58%, #101e2b)" : "linear-gradient(145deg, #e1edfc, #eff4fc 56%, #e6eafa)"
+      : glows }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 10, paddingHorizontal: 10, ...(shopMenu?.sellerId ? { flexGrow: 1, justifyContent: "flex-end" as const } : {}) }}
       onContentSizeChange={() => { if (jumped.current) { jumped.current = false; return; } toEnd(); }}
       onLayout={(e) => {
         const h = e.nativeEvent.layout.height;
@@ -462,7 +468,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
         const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
         atBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120;
       }}>
-      {messages.length === 0 && <T muted style={{ textAlign: "center", marginTop: 60 }}>No messages yet</T>}
+      {messages.length === 0 && !shopMenu?.sellerId && <T muted style={{ textAlign: "center", marginTop: 60 }}>No messages yet</T>}
       {messages.map((m, i) => {
         const prev = messages[i - 1];
         const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
@@ -473,6 +479,11 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
             <View style={{ backgroundColor: c.bubbleIn, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}><T size={12} muted>{dayDivider(m.createdAt)}</T></View>
           </View>
         );
+        if (m.shopCard && renderShop && !m.deleted) {
+          return <Fragment key={m.id}>{divider}
+            <View onLayout={e => { ys.current.set(m.id, e.nativeEvent.layout.y); }}>{renderShop(m)}</View>
+          </Fragment>;
+        }
         if (m.call && !m.deleted) {
           const selectable = !!tools?.deleteForMe && !!tools.onDelete;
           const selected = sel.includes(m.id);
@@ -622,6 +633,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, viewer = "te
           </Fragment>
         );
       })}
+      {shopMenu?.sellerId && <ShopPreview menu={shopMenu} />}
     </ScrollView>
     </>
   );
@@ -636,7 +648,8 @@ export function Composer(props: Parameters<typeof ChatComposer>[0]) {
   return <ChatComposer key={key} {...props} draftId={key} />;
 }
 
-function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledPress, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
+function ChatComposer({ shopMenu, draftId, modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledPress, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
+  shopMenu?: ChatShop;
   draftId: string | null;
   modes: ComposerMode[];
   onSend: (modeId: string, text: string, attachments: Attachment[], opts?: { viewOnce?: boolean }) => Promise<unknown>;
@@ -682,9 +695,18 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
     const sub = Keyboard.addListener("keyboardDidShow", (e) => { if (e.endCoordinates.height > 150) setKbHeight(Math.min(380, e.endCoordinates.height)); });
     return () => sub.remove();
   }, []);
+  // The phone keyboard replaces the shop shortcuts while typing. Restoring
+  // them also handles Android's back button, which can leave the input focused.
+  const shopKeyboard = shopMenu?.sellerId ? shopMenu.setKeyboardVisible : undefined;
+  useEffect(() => {
+    if (!shopKeyboard || Platform.OS === "web") return;
+    const show = Keyboard.addListener("keyboardDidShow", () => shopKeyboard(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => shopKeyboard(false));
+    return () => { show.remove(); hide.remove(); shopKeyboard(false); };
+  }, [shopKeyboard]);
   const toggleEmoji = () => {
     if (emoji) { setEmoji(false); input.current?.focus(); } // back to the keyboard
-    else { Keyboard.dismiss(); setEmoji(true); }
+    else { Keyboard.dismiss(); shopMenu?.close(); setEmoji(true); }
   };
   const [focused, setFocused] = useState(false);
   const sel = useRef({ start: 0, end: 0 });
@@ -864,6 +886,14 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
     }
   };
 
+  const shop = !!shopMenu?.sellerId;
+  const attachment = !editing && <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel="Add attachment"
+    accessibilityHint="Choose photos, camera, files or audio. Hold for recent photos." hitSlop={6}
+    onPress={() => { Keyboard.dismiss(); setEmoji(false); setSources(true); }} onLongPress={() => void attach("gallery")}
+    style={{ padding: 9, paddingLeft: shop ? 6 : 2 }}>
+    <Ionicons name="attach" size={21} color={c.muted} />
+  </Pressable>;
+
   return (
     <View style={{ backgroundColor: c.header, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 8 }}>
       {pollOpen && (mode.id === "pm" || mode.id === "group") && !editing && <PollEditor close={() => setPollOpen(false)} send={text => onSend(mode.id, text, [])}/>}
@@ -914,7 +944,7 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
         </View>
       )}
       {Platform.OS !== "android" && showFormatting && <FormatBar onFormat={format} />}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center", paddingBottom: 6 }} keyboardShouldPersistTaps="handled">
+      {!shopMenu?.sellerId && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center", paddingBottom: 6 }} keyboardShouldPersistTaps="handled">
         {modes.map((m) => {
           const on = m.id === mode.id;
           const col = m.kind === "customer" ? c.accent : m.kind === "reseller" ? c.reseller : "#e0a400";
@@ -926,7 +956,7 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
           );
         })}
         <T size={11.5} muted>{mode.hint}</T>
-      </ScrollView>
+      </ScrollView>}
       {uploading && (
         <View accessibilityRole="progressbar" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}>
           <ActivityIndicator size="small" color={c.accentStrong} />
@@ -950,21 +980,23 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
         </View>
       )}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6 }}>
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", backgroundColor: c.input, borderRadius: 22, borderWidth: 1, borderColor: mode.kind === "internal" ? c.noteBorder : focused ? c.accentStrong : c.borderStrong, paddingHorizontal: 4 }}>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: shop ? "center" : "flex-end", backgroundColor: c.input, borderRadius: 22, borderWidth: 1, borderColor: mode.kind === "internal" ? c.noteBorder : focused ? c.accentStrong : c.borderStrong, paddingHorizontal: 4 }}>
+          {!!shopMenu?.sellerId && <MenuButton menu={shopMenu} onPress={() => { input.current?.blur(); setEmoji(false); }} />}
           <Pressable onPress={toggleEmoji} hitSlop={6} style={{ padding: 9 }} accessibilityLabel={emoji ? "Show keyboard" : "Emoji and stickers"}>
             <Ionicons name={emoji ? "keypad-outline" : "happy-outline"} size={21} color={emoji ? c.accentStrong : c.muted} />
           </Pressable>
-          {!editing && <Pressable disabled={busy} onPress={()=>{Keyboard.dismiss();setEmoji(false);setSources(true)}} onLongPress={()=>void attach("gallery")} accessibilityRole="button" accessibilityLabel="Add attachment" accessibilityHint="Choose photos, camera, files or audio. Hold for recent photos." hitSlop={6} style={{ padding: 9, paddingLeft: 2 }}><Ionicons name="attach" size={21} color={c.muted} /></Pressable>}
-          <TextInput value={text} onChangeText={setText} multiline maxLength={MAX_MESSAGE} onSelectionChange={(e) => { sel.current = e.nativeEvent.selection; setSelection(sel.current.end > sel.current.start); }}
+          {!shop && attachment}
+          <TextInput value={text} onChangeText={setText} multiline numberOfLines={(shop || mode.id === "shop") && Platform.OS === "web" ? 1 : undefined} maxLength={MAX_MESSAGE} onSelectionChange={(e) => { sel.current = e.nativeEvent.selection; setSelection(sel.current.end > sel.current.start); }}
             ref={input} showSoftInputOnFocus
-            onFocus={() => { setFocused(true); setEmoji(false); }} onBlur={() => { setFocused(false); setSelection(false); }} accessibilityLabel={mode.kind === "internal" ? "Internal note" : "Message"} placeholder={mode.kind === "internal" ? "Note" : "Message"}
+            onFocus={() => { setFocused(true); setEmoji(false); if (Platform.OS !== "web") shopKeyboard?.(true); }} onBlur={() => { setFocused(false); setSelection(false); }} accessibilityLabel={mode.kind === "internal" ? "Internal note" : "Message"} placeholder={mode.kind === "internal" ? "Note" : "Message"}
             placeholderTextColor={c.muted} style={{ flex: 1, color: c.text, fontSize: 16, maxHeight: 120, paddingTop: 10, paddingBottom: 10 }} />
+          {shop && attachment}
           {savedReplies.length > 0 && <Pressable accessibilityLabel="Saved replies" onPress={() => setShowSaved((s) => !s)} hitSlop={6} style={{ padding: 9 }}><Ionicons name="flash-outline" size={19} color={c.muted} /></Pressable>}
           {!!onSchedule && !editing && <Pressable onPress={openSchedule} hitSlop={6} style={{ padding: 9 }} accessibilityLabel="Schedule message"><Ionicons name="calendar-outline" size={20} color={c.muted} /></Pressable>}
         </View>
-        {mode.kind !== "internal" && !editing && <VoiceRecordButton key={mode.id} onRecorded={sendVoice} disabled={busy} hideIdle={canSend || busy} />}
-        {(mode.kind === "internal" || editing || canSend || busy || Platform.OS === "web") && <Pressable onPress={send} disabled={busy || (!canSend && !(onSchedule && !editing))} delayLongPress={400} accessibilityLabel="Send" accessibilityHint={onSchedule && !editing ? "Long-press to schedule" : undefined}
-          onLongPress={onSchedule && !editing ? openSchedule : undefined} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: color, alignItems: "center", justifyContent: "center", opacity: !canSend ? 0.5 : 1 }}>
+        {mode.kind !== "internal" && !editing && <VoiceRecordButton key={mode.id} shop={shop} onRecorded={sendVoice} disabled={busy} hideIdle={canSend || busy} />}
+        {(mode.kind === "internal" || editing || canSend || busy || Platform.OS === "web") && <Pressable accessibilityRole="button" onPress={send} disabled={busy || (!canSend && !(onSchedule && !editing))} delayLongPress={400} accessibilityLabel="Send" accessibilityHint={onSchedule && !editing ? "Long-press to schedule" : undefined}
+          onLongPress={onSchedule && !editing ? openSchedule : undefined} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: shop ? "#1671dc" : color, alignItems: "center", justifyContent: "center", opacity: !canSend ? 0.5 : 1 }}>
           {busy ? <ActivityIndicator color="#fff" /> : <Ionicons name={mode.kind === "internal" ? "document-text" : "send"} size={19} color="#fff" />}
         </Pressable>}
       </View>

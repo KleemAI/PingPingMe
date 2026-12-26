@@ -43,7 +43,7 @@ export function contactChoices(chats: Direct[] | null, db?:Directory, found?:Per
     if (seen.has(person.id) || person.blocked) return;
     seen.add(person.id);
     choices.push({id:"pm:"+person.id, name:person.name, photo:person.photo, person, chatId,
-      subtitle:person.username ? "@"+person.username : person.hint || "Personal"});
+      subtitle:person.shopOnly ? "Seller · Shop menu" : person.username ? "@"+person.username : person.hint || "Personal"});
   }
   const eligible = directory && found ? new Set(found.map(p=>p.id)) : null;
   const matches = (p:Person) => !term || [p.name,p.username,p.hint].some(v=>v?.toLocaleLowerCase().includes(term));

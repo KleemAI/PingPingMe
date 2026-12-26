@@ -24,7 +24,7 @@ export function ContactPicker({close,chats,db,customerDirectory=false,openContac
   const {c}=useTheme();
   const [page,setPage]=useState<"list"|"search"|"event"|"more">("list");
   const [q,setQ]=useState("");
-  const {found,searching,failed}=usePeopleSearch(q,customerDirectory);
+  const {found,searching,failed}=usePeopleSearch(q,customerDirectory,true);
   const people=contactChoices(chats,db,failed?null:found,q,customerDirectory);
   const back=()=>{if(page==="list")close();else {setPage("list");setQ("");}};
   const actions=[

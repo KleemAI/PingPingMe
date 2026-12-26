@@ -2,7 +2,7 @@ import { Column, Entity, Generated, Index, PrimaryColumn } from "typeorm";
 import type { E2EEnvelope } from "../../common/contract";
 import { TS, TS_NULL } from "../transformers";
 import type { Attachment } from "../../common/contract";
-import type { CallLog, TaskChatCard } from "../../common/contract";
+import type { CallLog, TaskChatCard, ShopCard } from "../../common/contract";
 
 /**
  * user_a < user_b, so a pair has one chat. Some pairs may only exchange task cards.
@@ -32,6 +32,7 @@ export class PersonalChatEntity {
 
 @Entity("personal_messages")
 export class PersonalMessageEntity {
+  @Column({ name: "shop_card", type: "jsonb", nullable: true }) shopCard: ShopCard | null;
   @Column({ name: "task_card", type: "jsonb", nullable: true }) taskCard: TaskChatCard | null;
   @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
   @Column({ type: "bigint" }) @Generated("increment") seq: string;

@@ -14,6 +14,7 @@ import { useStore } from "@/lib/store";
 import { screenSurface, useTheme } from "@/lib/theme";
 import { listTime } from "@/lib/format";
 import { plain } from "@/lib/chatFormat";
+import { ShopThreads } from "./ShopThreads";
 import { membersLabel, usePersonalChats } from "@/lib/people";
 import { fuzzyScore } from "@/lib/fuzzy";
 import { matchesChatUsername } from "@/lib/username";
@@ -41,7 +42,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   const { c } = useTheme();
   const { state, act } = useStore();
   const me = state?.me;
-  const { chats, groups, communities, blocked, reload } = usePersonalChats();
+  const { chats, shopChats, groups, communities, blocked, reload } = usePersonalChats();
   useEffect(() => { if (chats) mark("rows"); }, [chats]);
   // pinned chats and folders (yours only; the web shows the same); long-press a chat for its menu
   const ix = useChatPrefs();
@@ -79,9 +80,11 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
   const t = q.trim().toLowerCase();
   const typingAll = useTypingAll(); // "typing…" in a row replaces its last message while it lasts
   const typingOf = (r: Row) => (r.ref ? typingText(typingAll[`${r.ref.kind}:${r.ref.id}`] ?? [], r.ref.kind === "group") : null);
-  const openPerson = (p: Person, chatId?: string) => router.push({
+  const openPerson = (p: Person, chatId?: string) => p.shopOnly
+    ? router.push({ pathname: "/p2p/shop-chat/[id]", params: { id: p.id } })
+    : router.push({
     pathname: "/people/[id]",
-    params: chatId ? { id: chatId } : { id: "new", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" },
+    params: chatId ? { id: chatId } : { id: "new", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "", catalog: p.hasCatalog ? "1" : "" },
   });
   const chatRows: Row[] = [
       ...(chats ?? []).filter((ch) => !t || ch.with.name.toLowerCase().includes(t) || matchesChatUsername(t, ch.with.username)).map((ch): Row => {
@@ -90,7 +93,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           ref: { kind: "pm", id: ch.id },
           menu: { kind: "pm", id: ch.id, name: ch.with.name, unread: ch.unread, canClear: true, block: blockOf(ch.with, !!ch.blocked || blocked.some((b) => b.id === ch.with.id)) },
           // a call: "Missed voice call", "Voice call · 4:12" (no "You:" in front)
-          sub: last?.call ? callLogText(last.call, last.authorId === me?.id, false) : last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : attachmentLabel(last.attachments)}` : "" };
+          sub: last?.call ? callLogText(last.call, last.authorId === me?.id, false) : last ? `${last.shopCard ? "Shop · " : last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, myDev) ? plain(msgText(last, myDev)) : attachmentLabel(last.attachments)}` : "" };
       }),
       ...groups.filter((g) => !t || fuzzyScore(t, g.name) >= 0.55).map((g): Row => {
         const last = g.messages.at(-1);
@@ -198,7 +201,8 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           style={{ marginTop: 6 }}
           keyExtractor={(r) => r.key}
           keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={filter !== "All chats" && !t ? <Empty icon="filter-outline" title="No matching chats" text="Reset the filter to see all chats." /> : tab !== ALL && !t
+          ListHeaderComponent={!t && tab === ALL && filter === "All chats" ? <ShopThreads threads={shopChats} /> : undefined}
+          ListEmptyComponent={!t && tab === ALL && filter === "All chats" && shopChats.length ? undefined : filter !== "All chats" && !t ? <Empty icon="filter-outline" title="No matching chats" text="Reset the filter to see all chats." /> : tab !== ALL && !t
             ? <Empty icon="folder-open-outline" title="No chats in this folder" text="Long-press a chat in All and pick Add to folder." />
             : <Empty icon="people-outline" title={t ? "Nobody found" : "No chats yet"}
                 text={t ? "Enter at least 2 characters of a username." : "Search by username above to start a chat."} />}

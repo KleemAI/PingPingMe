@@ -1,5 +1,7 @@
 "use client";
 
+import { MenuButton, ShopPreview } from "./ShopMenu";
+import type { ChatShop } from "@/mobile/src/shared/chatShop";
 import { saveDraft, readDraft } from "@/mobile/src/shared/chatList";
 import { collectPolls, isPollText, type Vote } from "@/mobile/src/shared/polls";
 import { PollEditor, PollCard } from "./ChatPoll";
@@ -279,8 +281,10 @@ function BubbleMenu({ m, tools, mine, up, onSelect, onClose, onDelete }: { m: Me
   );
 }
 
-export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = true, viewer = "team", showAuthor = true, openAction = "message.open", tools, onCallClick }: {
+export function MessageList({ shopMenu, renderShop, messages: all, onVote, side, onRetry, wallpaper = true, viewer = "team", showAuthor = true, openAction = "message.open", tools, onCallClick }: {
   messages: Message[];
+  shopMenu?: ChatShop;
+  renderShop?: (message: Message) => React.ReactNode;
   side: (m: Message) => "left" | "right";
   onRetry?: (m: Message) => void;
   wallpaper?: boolean;
@@ -389,15 +393,21 @@ export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = 
           </span>
         </button>
       )}
-    <div ref={ref} className={`scroll-thin flex-1 overflow-y-auto py-3 ${wallpaper ? "chat-wallpaper" : "bg-transparent"}`}>
+    <div ref={ref} className={`scroll-thin min-h-0 flex-1 overflow-y-auto py-3 ${shopMenu?.sellerId ? "flex flex-col bg-linear-to-br from-[#e1edfc] via-[#eff4fc] to-[#e6eafa] before:mt-auto [&>*]:shrink-0 dark:from-[#101924] dark:via-[#152434] dark:to-[#101e2b]" : wallpaper ? "chat-wallpaper" : "bg-transparent"}`}>
       {viewing && <ViewOnceViewer items={viewing} onClose={() => setViewing(null)} />}
       {deleting && tools && <DeleteDialog ms={deleting} tools={tools} onRun={(fe) => runDelete(deleting, fe)} onClose={() => { setDeleting(null); setSel([]); }} />}
-      {messages.length === 0 && <div className="py-16 text-center text-sm text-[var(--muted)]">No messages yet</div>}
+      {messages.length === 0 && !shopMenu?.sellerId && <div className="py-16 text-center text-sm text-[var(--muted)]">No messages yet</div>}
       {messages.map((m, i) => {
         const prev = messages[i - 1];
         const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
         const s = side(m);
         const tail = newDay || !prev || side(prev) !== s || prev.audience !== m.audience || prev.authorId !== m.authorId || prev.authorName !== m.authorName || m.createdAt - prev.createdAt > 300000;
+        if (m.shopCard && renderShop && !m.deleted) {
+          return <Fragment key={m.id}>
+            {newDay && <DayDivider ts={m.createdAt} />}
+            <div data-msg={m.id}>{renderShop(m)}</div>
+          </Fragment>;
+        }
         if (m.call && !m.deleted) {
           const selectable = !!tools?.deleteForMe && !!tools.onDelete;
           const selected = sel.includes(m.id);
@@ -553,6 +563,7 @@ export function MessageList({ messages: all, onVote, side, onRetry, wallpaper = 
           </Fragment>
         );
       })}
+      {shopMenu?.sellerId && <ShopPreview menu={shopMenu} />}
     </div>
     </div>
   );
@@ -602,7 +613,8 @@ export function Composer(props: Parameters<typeof ChatComposer>[0]) {
   return <ChatComposer key={key} {...props} draftId={key} />;
 }
 
-function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledClick, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
+function ChatComposer({ shopMenu, draftId, modes, onSend, onSchedule, savedReplies = [], disabled, onDisabledClick, allowViewOnce, encrypt, replyTo, onCancelReply, meId, editing, onCancelEdit, typing }: {
+  shopMenu?: ChatShop;
   draftId: string | null;
   modes: ComposerMode[];
   onSend: (modeId: string, text: string, attachments: Attachment[], opts?: { viewOnce?: boolean }) => Promise<unknown>;
@@ -809,7 +821,7 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
       )}
       {emoji && <EmojiPanel onEmoji={insert} onSticker={mode.kind === "internal" || editing ? undefined : sendSticker} />}
       {selection && !!text && !emoji && <FormatBar onFormat={format} />}
-      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+      {!shopMenu?.sellerId && <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
         {modes.map((m) => {
           const s = MODE_STYLE[m.kind];
           const Icon = s.icon;
@@ -821,7 +833,7 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
           );
         })}
         <span className="ml-1 truncate text-[12px] text-[var(--muted)]">{mode.hint}</span>
-      </div>
+      </div>}
 
       {files.length > 0 && (
         <div className="mb-1.5 flex flex-wrap gap-1.5">
@@ -842,10 +854,11 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
       )}
 
       <div className="flex items-end gap-2">
-        <div className={`pp-write flex min-w-0 flex-1 items-end gap-1 rounded-[14px] border border-[var(--border-strong)] bg-[var(--input)] px-1.5 ring-1 backdrop-blur-md ${st.ring}`}>
+        <div className={`pp-write flex min-w-0 flex-1 gap-1 ${shopMenu?.sellerId ? "items-center rounded-[24px]" : "items-end rounded-[14px]"} border border-[var(--border-strong)] bg-[var(--input)] px-1.5 ring-1 backdrop-blur-md ${st.ring}`}>
+          {!!shopMenu?.sellerId && <MenuButton menu={shopMenu} onPress={() => setEmoji(false)} />}
           <button type="button" onClick={() => setEmoji((x) => !x)} title="Emoji & stickers" aria-label="Emoji and stickers" aria-expanded={emoji}
             className={`p-2 ${emoji ? "text-[var(--accent-strong)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`}><Smile size={19} /></button>
-          <button type="button" disabled={busy || uploading} aria-haspopup="dialog" onClick={() => sources.current?.showModal()} hidden={!!editing} title="Attach a photo, video or document" aria-label="Attach file" className="p-2 text-[var(--muted)] hover:text-[var(--text)]">{uploading ? <Loader2 size={19} className="animate-spin" /> : <Paperclip size={19} />}</button>
+          <button type="button" disabled={busy || uploading} aria-haspopup="dialog" onClick={() => sources.current?.showModal()} hidden={!!editing} title="Attach a photo, video or document" aria-label="Attach file" className={`p-2 text-[var(--muted)] hover:text-[var(--text)] ${shopMenu?.sellerId ? "order-last" : ""}`}>{uploading ? <Loader2 size={19} className="animate-spin" /> : <Paperclip size={19} />}</button>
           {pollOpen && (mode.id === "pm" || mode.id === "group") && !editing && <PollEditor close={() => setPollOpen(false)} send={text => onSend(mode.id, text, [])}/>}
           <dialog ref={sources} aria-label="Attach from" onClick={e=>{if(e.target===e.currentTarget)sources.current?.close()}}
             className="m-auto w-[min(92vw,360px)] rounded-3xl bg-[var(--panel)] text-[var(--text)] shadow-2xl backdrop:bg-black/50">
@@ -910,7 +923,7 @@ function ChatComposer({ draftId, modes, onSend, onSchedule, savedReplies = [], d
         {mode.kind !== "internal" && !editing && <VoiceRecorder hideIdle={canSend || busy} key={mode.id} onRecorded={sendVoice} disabled={uploading} />}
         {(mode.kind === "internal" || editing || canSend || busy) && <button aria-label="Send" onClick={send} disabled={!canSend || busy || uploading} title={onSchedule && !editing ? "Send (right-click to schedule)" : "Send"}
           onContextMenu={onSchedule && !editing ? (e) => { e.preventDefault(); openSchedule(); } : undefined}
-          className={`flex size-11 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${st.btn}`}>
+          className={`flex size-11 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${shopMenu?.sellerId ? "bg-[#1671dc] text-white" : st.btn}`}>
           {busy ? <Loader2 size={18} className="animate-spin" /> : mode.kind === "internal" ? <StickyNote size={18} /> : <SendHorizontal size={19} />}
         </button>}
       </div>

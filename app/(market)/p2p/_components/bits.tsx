@@ -1,18 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { ProductGallery } from "@/components/ProductPhotos";
-import { BadgeCheck, BookOpen, Box, ChevronRight, Clock, Gamepad2, ImageIcon, Shirt, Smartphone, Tag, Zap } from "lucide-react";
-import type { Merchant, P2PAd } from "@/lib/p2p/types";
+import { BadgeCheck, ChevronRight, Clock, Zap } from "lucide-react";
+import type { Merchant } from "@/lib/p2p/types";
 import { completionText, positiveText } from "@/lib/p2p/store";
 import { Avatar } from "@/components/ui";
 
 /** Seller name + trust stats, as in the market cards. */
-export function MerchantLine({ m, size = 40, link = true }: { m: Merchant; size?: number; link?: boolean }) {
+export function MerchantLine({ m, size = 40, link = true, banner = false }: { m: Merchant; size?: number; link?: boolean; banner?: boolean }) {
   const name = (
-    <span className="flex items-center gap-1.5 text-[15px] font-semibold">
+    <span className={"flex items-center gap-1.5 font-semibold wrap-anywhere " + (banner ? "text-lg" : "text-[15px]")}>
       {m.name}
-      {m.verified && <BadgeCheck size={17} className="text-[var(--accent-strong)]" aria-label="Verified" />}
+      {m.verified && <BadgeCheck size={17} className={banner ? "shrink-0 text-cyan-200" : "shrink-0 text-[var(--accent-strong)]"} aria-label="Verified" />}
     </span>
   );
   return (
@@ -20,9 +19,9 @@ export function MerchantLine({ m, size = 40, link = true }: { m: Merchant; size?
       <Avatar name={m.name} size={size} />
       <div className="min-w-0">
         {link && m.id !== "me" ? <Link href={`/p2p/merchant/${m.id}`} className="hover:underline">{name}</Link> : name}
-        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12.5px] text-[var(--muted)]">
-          {m.trades + m.cancelled === 0 ? <span>New member</span> : <>
-            <span>{m.trades.toLocaleString("en-IN")} trades</span>
+        <div className={"flex flex-wrap gap-x-3 gap-y-0.5 text-[12.5px] " + (banner ? "text-blue-100" : "text-[var(--muted)]")}>
+          {m.trades + m.cancelled === 0 ? <span>{banner ? "New seller" : "New member"}</span> : <>
+            <span>{m.trades.toLocaleString("en-IN")} {m.trades === 1 ? "trade" : "trades"}</span>
             <span>{completionText(m)} completion</span>
             <span>👍 {positiveText(m)}</span>
           </>}
@@ -41,29 +40,7 @@ export function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** An icon for a category without a picture (same mapping as the mobile app). */
-function categoryIcon(category?: string) {
-  const c = (category ?? "").toLowerCase();
-  if (/course|class|learn|tutor|book/.test(c)) return BookOpen;
-  if (/cloth|fashion|wear|shirt|dress/.test(c)) return Shirt;
-  if (/ai|tool|software|app|saas/.test(c)) return Zap;
-  if (/3d|model|design|art/.test(c)) return Box;
-  if (/game/.test(c)) return Gamepad2;
-  if (/phone|electronic|gadget|watch|speaker/.test(c)) return Smartphone;
-  return Tag;
-}
-
-/** The listing's picture on a glass tile (or the category icon when it has none). */
-export function ListingImage({ ad, size = 108 }: { ad: P2PAd; size?: number }) {
-  const Icon = ad.image ? ImageIcon : categoryIcon(ad.category);
-  return (
-    <div className="glass-tile relative flex shrink-0 items-center justify-center overflow-hidden rounded-2xl text-[var(--muted)]" style={{ width: size, height: size }}>
-      {ad.image
-        ? <ProductGallery product={ad} name={ad.product} />
-        : <Icon size={size * 0.4} strokeWidth={1.5} />}
-    </div>
-  );
-}
+export { ListingImage } from "@/components/ListingImage";
 
 /** "@north_and_thread" — a seller's name written as a handle. */
 export const handle = (m: Merchant) => "@" + m.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
@@ -93,11 +70,12 @@ export function DeliveryLine({ m }: { m?: Merchant }) {
 }
 
 /** Seller handle with a verified tick, linking to their page. */
-export function SellerHandle({ m }: { m: Merchant }) {
+export function SellerHandle({ m, shop }: { m: Merchant; shop?: boolean }) {
   return (
     <Link href={`/p2p/merchant/${m.id}`} className="group flex min-w-0 items-center gap-2 text-[14px]">
       <span className="truncate group-hover:underline">{handle(m)}</span>
       {m.verified && <BadgeCheck size={15} className="shrink-0 text-[var(--accent-strong)]" aria-label="Verified" />}
+      {shop && <span className="text-[13px] font-semibold text-[var(--accent-strong)]">Catalog</span>}
       <ChevronRight size={16} className="shrink-0 text-[var(--muted)]" />
     </Link>
   );

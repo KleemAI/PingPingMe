@@ -256,7 +256,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       socket.on("p2p_order", orderAlerts.receive);
       socket.on("p2p_order_viewed", orderAlerts.dismiss);
       socket.on("notice", notice => {
-        if (tokenRef.current === token) orderAlerts.notice(notice);
+        if (tokenRef.current !== token) return;
+        orderAlerts.notice(notice);
+        if (active && notice?.data?.type === "p2p-order" && notice.data.kind === "released") {
+          toast(notice.title + " · " + notice.body);
+        }
       });
       // calls: ringing, answered / declined elsewhere, ended (the call manager in components/calls handles them)
       socket.on("call:incoming", (d: { call: CallView }) => emitCallEvent({ type: "incoming", call: d?.call }));
@@ -409,7 +413,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return data.result;
     }
     if (okText) toast(okText);
-    if ((type.startsWith("task.") || type === "pm.read") && Number.isSafeInteger(data.version)) {
+    if ((type.startsWith("task.") || type === "pm.read" || type === "p2p.shop.message" || type === "p2p.shop.turn" || type === "p2p.shop.toggle") && Number.isSafeInteger(data.version)) {
       // These writes are complete at commit. No delayed delivery check is needed.
       if (session === tokenRef.current) await Promise.all([syncState(data.version), peopleFeed.load(data.version)]);
       return data.result;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import { saveOrderFile } from "@/lib/orderDownload";
@@ -13,6 +13,7 @@ import { inr, paymentCountdown, STATUS, useP2P } from "@/lib/p2p";
 import { extensionHours, extensionLabel, extensionPrompt, paymentDeadline, type ExtensionHours } from "@/shared/p2pPaymentTime";
 import { discardItem, retryItem, sendNow, stillPending, useOutbox } from "@/lib/outbox";
 import { Button, Card, Empty, Input, KV, Pill, Sheet, T } from "@/components/ui";
+import { shopChatMode } from "@/shared/sellerShop";
 import { MerchantLine } from "@/components/P2P";
 import { CancelOrder } from "@/components/p2p/CancelOrder";
 import { MediaAttachment } from "@/components/Media";
@@ -31,7 +32,7 @@ export default function OrderScreen() {
   const session = useStore();
   const { upload, openFile, toast } = session;
   const showPdf = usePdf();
-  const { s, order, merchant, myRole, now, run, say } = useP2P();
+  const { s, me, order, merchant, myRole, now, run, say } = useP2P();
   const [proof, setProof] = useState<{ uri: string; name: string; mimeType?: string; file?: Blob } | null>(null);
   const [appealOpen, setAppealOpen] = useState(false);
   const [extending, setExtending] = useState(false);
@@ -287,6 +288,19 @@ export default function OrderScreen() {
         </Card>
       </ScrollView>
 
+      {role === "buyer" && seller && s.ads.some(a => a.merchantId === o.sellerId && a.side === "sell" && a.online) &&
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-evenly", paddingVertical: 4 }}>
+          {["Catalog", "Cart"].map(tab => <Pressable key={tab} accessibilityRole="link" style={{ padding: 11 }}
+            onPress={() => router.push({ pathname: "/p2p/merchant/[id]", params: { id: seller.id, tab: tab.toLowerCase() } })}>
+            <T weight="600" size={14} color={c.accentStrong}>{tab}</T>
+          </Pressable>)}
+          {seller.shopBot !== false && shopChatMode(me, seller) && <Pressable accessibilityRole="link" style={{ padding: 11 }}
+            onPress={() => shopChatMode(me, seller) === "shopping"
+              ? router.push({ pathname: "/p2p/shop-chat/[id]", params: { id: seller.id } })
+              : router.push({ pathname: "/people/[id]", params: { id: "new", userId: seller.id, name: seller.name, role: seller.kind, catalog: "1" } })}>
+            <T weight="600" size={14} color={c.accentStrong}>Shop menu →</T>
+          </Pressable>}
+        </View>}
       {o.status !== "cancelled" && (
         <Composer draftId={outKey} modes={[{ id: "p2p", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}
           onSend={(_m, text, att) => {

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { minimumUnits, maximumUnits, subtotal } from "@/mobile/src/shared/p2pMoney";
+import { firstPlanId, offer, subtotal } from "@/mobile/src/shared/p2pMoney";
 import { ChevronLeft, Clock, Mail, ShieldCheck } from "lucide-react";
 import { inr, isEmail, SELL_BLOCKED, useP2P } from "@/lib/p2p/store";
 import type { PaymentMethod } from "@/lib/p2p/types";
@@ -13,13 +13,14 @@ import { DeliveryLine, InstantBadge, ListingImage, MerchantLine } from "../../_c
 export default function TradePage() {
   const { adId } = useParams<{ adId: string }>();
   const router = useRouter();
+  const query = useSearchParams();
+  const fromCart = query.get("cart") === "1";
   const { ad, merchant, placeOrder, s, canSell } = useP2P();
   const a = ad(adId);
   // a listing with plans (e.g. 1 month · 3 months): the order is for one plan, at that plan's price
-  const [planId, setPlanId] = useState(() => a?.plans?.find((x) => !x.soldOut)?.id);
-  const startPrice = a?.plans?.find((x) => x.id === planId)?.price ?? a?.price ?? 1;
-  // start at the smallest quantity this ad allows (e.g. 10 units for bulk-only ads)
-  const [qty, setQty] = useState(() => String(a ? Math.max(1, minimumUnits(a.minAmount, startPrice)) : 1));
+  const [planId, setPlanId] = useState(() => a ? firstPlanId(a, query.get("plan") ?? undefined) : "");
+  const saved = fromCart && s.cart?.find(row => row.adId === adId && row.planId === planId);
+  const [qty, setQty] = useState(() => String(saved ? saved.qty : a ? offer(a, planId).min : 1));
   const [method, setMethod] = useState<PaymentMethod | "">(a?.payments[0] ?? "");
   const [email, setEmail] = useState("");
   const [err, setErr] = useState("");
@@ -30,27 +31,25 @@ export default function TradePage() {
   }
   const m = merchant(a.merchantId)!;
   const iBuy = a.side === "sell";
-  const plan = a.plans?.find((x) => x.id === planId);
-  const price = plan?.price ?? a.price;
-  const needsPlan = !!a.plans?.length && !plan;
+  const { plan, price, available, min: minQty, max: maxQty } = offer(a, planId);
+  const cartChanged = fromCart && (!saved || saved.qty !== Number(qty));
   const n = Number(qty);
   const total = Number.isFinite(n) ? subtotal(price, n) : 0;
-  const minQty = minimumUnits(a.minAmount, price);
-  const maxQty = Math.min(a.availableQty, maximumUnits(a.maxAmount, price));
+
   const own = a.merchantId === s.meId;
   const blocked = !iBuy && !canSell;
   const askEmail = iBuy && !!a.askEmail;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (needsPlan) return setErr("Pick a plan");
+    if (!available || cartChanged || busy) return;
     if (!Number.isInteger(n) || n < minQty || n > maxQty) return setErr("Check the quantity and available stock");
     if (!method || !a.payments.includes(method)) return setErr("Pick a payment method");
     const mail = email.trim().toLowerCase();
     if (askEmail && !mail) return setErr("Enter the email for activation");
     if (askEmail && !isEmail(mail)) return setErr("Enter a valid email for activation");
     setBusy(true);
-    const r = await placeOrder(a.id, n, method, askEmail ? mail : undefined, plan?.id);
+    const r = await placeOrder(a.id, n, method, askEmail ? mail : undefined, plan?.id, fromCart);
     // on success the button stays disabled until the order page opens (no second order by a double tap)
     if (!r.ok) { setBusy(false); return setErr(r.error); }
     router.push(`/p2p/order/${r.id}`);
@@ -59,7 +58,7 @@ export default function TradePage() {
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3">
-        <Link href="/p2p" aria-label="Back to market" className="glass flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-[var(--hover)]"><ChevronLeft size={19} /></Link>
+        <Link href={fromCart ? `/p2p/merchant/${m.id}?tab=cart` : "/p2p"} aria-label={fromCart ? "Back to cart" : "Back to market"} className="glass flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-[var(--hover)]"><ChevronLeft size={19} /></Link>
         <div>
           <div className="text-[22px] font-extrabold leading-tight">Checkout</div>
           <div className="text-[13px] text-[var(--muted)]">Step 1 of 3</div>
@@ -92,12 +91,12 @@ export default function TradePage() {
           <h1 className="mb-4 text-[20px] font-bold">{iBuy ? "Buy" : "Sell"} {a.product}</h1>
           <form onSubmit={submit} className="space-y-4" noValidate>
             {!!a.plans?.length && (
-              <fieldset>
+              <fieldset disabled={fromCart}>
                 <legend className="mb-1.5 text-[13px] font-semibold">Plan</legend>
                 <div className="flex flex-wrap gap-2">
                   {a.plans.map((p) => (
                     <label key={p.id} className={`flex min-h-11 items-center gap-2 rounded-[14px] border-[1.5px] px-4 text-[14px] transition ${p.soldOut ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${planId === p.id ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold" : "border-[var(--border-strong)] bg-[var(--input)] hover:bg-[var(--hover)]"}`}>
-                      <input type="radio" name="plan" disabled={p.soldOut} checked={planId === p.id} onChange={() => { setPlanId(p.id); setErr(""); }} className="accent-[var(--accent)]" />
+                      <input type="radio" name="plan" disabled={p.soldOut} checked={planId === p.id} onChange={() => { setPlanId(p.id); setQty(String(offer(a, p.id).min)); setErr(""); }} className="accent-[var(--accent)]" />
                       {p.label} · {inr(p.price)}{p.soldOut ? " · sold out" : ""}
                     </label>
                   ))}
@@ -106,9 +105,9 @@ export default function TradePage() {
             )}
             <label className="block text-[13px] font-semibold">
               Quantity (units)
-              <input value={qty} onChange={(e) => { setQty(e.target.value.replace(/[^\d]/g, "")); setErr(""); }} inputMode="numeric"
+              <input readOnly={fromCart} value={qty} onChange={(e) => { setQty(e.target.value.replace(/[^\d]/g, "")); setErr(""); }} inputMode="numeric"
                 className={`${inputCls} mt-1.5 h-12 max-w-[220px] border-[var(--accent)] text-[17px] font-semibold`} aria-describedby="qty-hint" />
-              <span id="qty-hint" className="mt-1 block text-[12.5px] font-normal text-[var(--muted)]">Between {minQty} and {maxQty} units for this product</span>
+              <span id="qty-hint" className="mt-1 block text-[12.5px] font-normal text-[var(--muted)]">{available ? `Between ${minQty} and ${maxQty} units for this product` : "This option is unavailable."}</span>
             </label>
             <fieldset>
               <legend className="mb-1.5 text-[13px] font-semibold">{iBuy ? "You will pay with" : "Buyer will pay you with"}</legend>
@@ -143,7 +142,8 @@ export default function TradePage() {
                 {SELL_BLOCKED} <Link href="/p2p/verification" className="font-semibold underline">See your status</Link>
               </p>
             )}
-            <button type="submit" disabled={own || blocked || busy || needsPlan}
+            {fromCart && <Link className="block text-sm font-semibold text-[var(--accent-strong)] underline" href={`/p2p/merchant/${m.id}?tab=cart`}>{cartChanged ? "Your cart changed. Review your cart" : "Edit quantity in cart"}</Link>}
+            <button type="submit" disabled={own || blocked || busy || !available || cartChanged}
               className="flex min-h-14 w-full items-center justify-center rounded-[16px] bg-[var(--primary)] text-[17px] font-extrabold text-[var(--on-primary)] shadow-[var(--pill-glow)] transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-45">
               {iBuy ? `Buy ${n > 0 ? n : ""} for ${inr(total)}` : `Sell ${n > 0 ? n : ""} for ${inr(total)}`}
             </button>

@@ -61,9 +61,14 @@ export class SearchService {
     // people you could start a chat with
     if (personal && (type === "all" || type === "personal")) {
       const known = new Set(hits.filter((h) => h.type === "personal").map((h) => h.target.userId));
-      for (const p of (await this.people.search(user, q)).people) {
+      for (const p of (await this.people.search(user, q, true)).people) {
         if (known.has(p.id)) continue;
-        hits.push({ type: "person", id: p.id, title: p.name, subtitle: `${p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, score: Math.max(chatUsernameScore(username, p.username), fuzzyScore(q, p.name)), target: { kind: "person", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "" } });
+        if (p.shopOnly) {
+          hits.push({ type: "person", id: p.id, title: p.name, subtitle: "Seller · Shop menu",
+            score: Math.max(chatUsernameScore(username, p.username), fuzzyScore(q, p.name)), target: { kind: "shop", userId: p.id } });
+          continue;
+        }
+        hits.push({ type: "person", id: p.id, title: p.name, subtitle: `${p.role === "team" ? "Our team" : p.role === "reseller" ? "Reseller" : "Customer"}${p.hint ? ` · ${p.hint}` : ""}`, score: Math.max(chatUsernameScore(username, p.username), fuzzyScore(q, p.name)), target: { kind: "person", userId: p.id, name: p.name, role: p.role, hint: p.hint ?? "", ...(p.hasCatalog && { catalog: "1" }) } });
       }
     }
     // On an explicit @handle lookup, open the person's chat before related orders or inbox threads.

@@ -30,7 +30,7 @@ export const positiveText = (m: Merchant) => (m.ratingsTotal ? pct((m.ratingsPos
 
 /** Sell ads only: ask the buyer for an email, and automatic delivery (a link and/or a file: a new File to upload, or the id of the one already set). */
 export type AdOptions = { images?: string[]; askEmail: boolean; delivery: "manual" | "auto"; deliveryLink?: string; deliveryFile?: File | string };
-export type NewAd = Pick<P2PAd, "side" | "product" | "price" | "totalQty" | "minAmount" | "maxAmount" | "payments" | "payWindowMin" | "terms"> & Partial<AdOptions>;
+export type NewAd = Pick<P2PAd, "side" | "product" | "price" | "totalQty" | "minAmount" | "maxAmount" | "payments" | "payWindowMin" | "terms" | "category"> & Partial<AdOptions> & { plans?: { label: string; price: number; soldOut?: boolean }[] };
 
 /** A rough shape check — the server has the final say. */
 export const isEmail = (v: string) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
@@ -48,7 +48,8 @@ type Ctx = {
   isCustomer: boolean;
   isTeam: boolean;
   isAdmin: boolean;
-  placeOrder: (adId: string, qty: number, method: PaymentMethod, email?: string, planId?: string) => Promise<Result>;
+  placeOrder: (adId: string, qty: number, method: PaymentMethod, email?: string, planId?: string, fromCart?: boolean) => Promise<Result>;
+  setCartItem: (adId: string, planId: string, qty: number) => Promise<Result>;
   extendPayment: (orderId: string, hours: ExtensionHours) => Promise<Result>;
   markPaid: (orderId: string, proof?: File) => Promise<Result>;
   release: (orderId: string) => Promise<Result>;
@@ -60,6 +61,7 @@ type Ctx = {
   createAd: (a: NewAd) => Promise<Result>;
   simulateFace: (scenario: "live" | "photo" | "reset") => Promise<Result>;
   cameraCheck: (payload: Record<string, string>) => Promise<Result>;
+  toggleShop: (enabled: boolean) => Promise<Result>;
   toggleAd: (adId: string) => Promise<Result>;
   adOptions: (adId: string, o: AdOptions) => Promise<Result>; // replaces both options of your ad
   setPayTo: (p: PayTo) => Promise<Result>;
@@ -166,7 +168,8 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       isCustomer: me.kind === "customer",
       isTeam: me.kind === "team",
       isAdmin,
-      placeOrder: (adId, qty, method, email, planId) => run("p2p.order", { adId, qty, paymentMethod: method, email, planId }),
+      placeOrder: (adId, qty, method, email, planId, fromCart) => run("p2p.order", { adId, qty, paymentMethod: method, email, planId, fromCart }),
+      setCartItem: (adId, planId, qty) => run("p2p.cart.set", { adId, planId, qty }),
       markPaid: async (id, file) => {
         let proof: string | undefined;
         if (file) {
@@ -181,6 +184,7 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       rate: (id, positive) => run("p2p.rate", { id, positive }),
       send: sendMessage,
       createAd: async (a) => { const r = await withFile(a); return r.ok ? run("p2p.ad.create", r.v) : r; },
+      toggleShop: enabled => run("p2p.shop.toggle", { enabled }),
       toggleAd: (id) => run("p2p.ad.toggle", { id }),
       simulateFace: (scenario) => run("p2p.face.simulate", { scenario }),
       cameraCheck: (payload) => run("p2p.face.camera", payload),

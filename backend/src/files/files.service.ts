@@ -71,7 +71,7 @@ function looksLike(mime: string, b: Buffer) {
 }
 
 /** Tables whose rows list files in an `attachments` jsonb array. */
-export const FILE_USED_IN = ["personal_messages", "group_messages", "messages", "case_evidence", "p2p_messages", "scheduled_messages"];
+export const FILE_USED_IN = ["personal_messages", "group_messages", "messages", "case_evidence", "p2p_messages", "p2p_shop_messages", "scheduled_messages"];
 
 @Injectable()
 export class FilesService {
@@ -147,6 +147,7 @@ export class FilesService {
       const linked = await em.query(
         `SELECT 1 FROM p2p_orders WHERE proof @> $1::jsonb
          UNION ALL SELECT 1 FROM p2p_ads WHERE image @> $1::jsonb OR image->'additional' @> $2::jsonb
+         UNION ALL SELECT 1 FROM p2p_shop_messages WHERE attachments @> $2::jsonb
          UNION ALL SELECT 1 FROM p2p_messages WHERE attachments @> $2::jsonb LIMIT 1`,
         [ref, JSON.stringify([{ id: fileId }])],
       );
@@ -213,6 +214,7 @@ export class FilesService {
       // chat (checked below), never for every team member who knows its id
       const [w]: { private: boolean; business: boolean }[] = await em.query(
         `SELECT (EXISTS (SELECT 1 FROM p2p_ads WHERE image @> $2::jsonb OR image->'additional' @> $1::jsonb)
+                 OR EXISTS (SELECT 1 FROM p2p_shop_messages WHERE attachments @> $1::jsonb)
                  OR EXISTS (SELECT 1 FROM personal_messages WHERE attachments @> $1::jsonb)
                  OR EXISTS (SELECT 1 FROM group_messages WHERE attachments @> $1::jsonb)) AS private,
                 (EXISTS (SELECT 1 FROM messages WHERE attachments @> $1::jsonb)
@@ -254,6 +256,9 @@ export class FilesService {
     const att = JSON.stringify([{ id: fileId }]);
     const shared = await em.query(
       `SELECT 1 FROM p2p_orders WHERE proof @> $1::jsonb AND (buyer_id = $2 OR seller_id = $2)
+       UNION ALL
+       SELECT 1 FROM p2p_shop_messages m
+         WHERE m.attachments @> $3::jsonb AND (m.buyer_id = $2 OR m.seller_id = $2)
        UNION ALL
        SELECT 1 FROM p2p_messages m JOIN p2p_orders o ON o.id = m.order_id
          WHERE m.attachments @> $3::jsonb AND (o.buyer_id = $2 OR o.seller_id = $2)

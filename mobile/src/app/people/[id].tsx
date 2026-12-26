@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ShopMenu, ShopMessage } from "@/components/p2p/ShopMenu";
+import { useChatShop } from "@/shared/chatShop";
 import { ChatMenuAction, ChatOptionButtons, useClearUnreadMark } from "@/components/ChatFolders";
 import { Pressable, View } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -25,7 +27,7 @@ import { typingText, useTyping } from "@/lib/typing";
 
 /** One personal chat (`id` = chat id, or "new" with the person found by search). */
 export default function PersonalChatScreen() {
-  const params = useLocalSearchParams<{ id: string; userId?: string; name?: string; role?: string; hint?: string }>();
+  const params = useLocalSearchParams<{ id: string; userId?: string; name?: string; role?: string; hint?: string; catalog?: string }>();
   const { act, state } = useStore();
   const { c } = useTheme();
   const me = (state as { me?: { id: string; name: string } } | null)?.me;
@@ -39,7 +41,7 @@ export default function PersonalChatScreen() {
   const startCall = useStartCall();
   const [chatId, setChatId] = useState(params.id !== "new" ? params.id : undefined);
   const chat = chats?.find((c) => c.id === chatId || (!chatId && c.with.id === params.userId)) ?? null;
-  const person: Person | null = chat?.with ?? (params.userId ? { id: params.userId, name: params.name ?? "", role: params.role === "team" || params.role === "reseller" ? params.role : "customer", hint: params.hint || undefined } : null);
+  const person: Person | null = chat?.with ?? (params.userId ? { id: params.userId, name: params.name ?? "", role: params.role === "team" || params.role === "reseller" ? params.role : "customer", hint: params.hint || undefined, hasCatalog: params.catalog === "1" } : null);
 
   // you blocked this person: they can't message you, and you can't message them until you unblock
   const blocked = !!chat?.blocked || (!!person && blockedList.some((b) => b.id === person.id));
@@ -79,12 +81,14 @@ export default function PersonalChatScreen() {
       text: msgText(m, e2e.me), attachments: m.e2e ? filesOf(openMessage(m.id, m.e2e, e2e.me), m.attachments) : m.attachments, createdAt: m.createdAt,
       expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
       status: mine ? (m.undelivered ? "sent" : chat!.theirReadAt && chat!.theirReadAt >= m.createdAt ? "read" : "delivered") : undefined,
-      replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e, call: m.call, taskCard: m.taskCard,
+      replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e, call: m.call, taskCard: m.taskCard, shopCard: m.shopCard,
     } as Message;
   }), [chat, me?.id, me?.name, e2e.me]);
   // the server's messages plus mine still sending — keyed by the person, so a first message (no chat yet) shows too
   const outKey = person ? `pm:${person.id}` : null;
   const out = useOutbox(outKey);
+  const shopMenu = useChatShop(person?.hasCatalog && !blocked && !chat?.tasksOnly ? person.id : undefined, messages, act,
+    tab => { if (person) router.push({ pathname: "/p2p/merchant/[id]", params: { id: person.id, tab } }); });
   const shown = useMemo(() => withOutbox(outKey, out, messages, { direction: "out", authorId: me?.id, authorName: me?.name ?? "You", audience: "customer" }),
     [outKey, out, messages, me?.id, me?.name]);
 
@@ -125,7 +129,7 @@ export default function PersonalChatScreen() {
           onChange={(v) => act("pm.disappearing", { chatId: chat.id, seconds: v }, v ? `Disappearing messages: ${disappearLabel(v)}` : "Disappearing messages off").then(reload).catch(() => {})} />}
         {(!chat && chatId && chats === null && !out.length) || (e2e.loadingDevice && chat?.messages.some(m=>m.e2e))
           ? <ThreadSkeleton /> /* loading, not "no messages" */
-          : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open"
+          : <MessageList shopMenu={shopMenu} renderShop={message => <ShopMessage message={message} menu={shopMenu} />} messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open"
           onVote={blocked || !chat ? undefined : async (replyTo, text) => {
             const sealed = await e2e.sealFor(text, []);
             await act("pm.send", { chatId: chat.id, ...sealed, attachments: [], replyTo });
@@ -134,7 +138,7 @@ export default function PersonalChatScreen() {
               onCallPress={person && !blocked ? (m) => startCall({ type: "personal", userId: person.id }, m.call?.media ?? "audio", person.name, person.photo) : undefined} />}
         {person && !blocked && <ScheduledBar items={scheduled.items} textOf={sched.textOf} onSave={sched.onSave} />}
         {person && (
-          <Composer draftId={outKey}
+          <Composer shopMenu={!editing && !replyTo ? shopMenu : undefined} draftId={outKey}
             allowViewOnce
             replyTo={replyTo}
             onCancelReply={() => setReplyTo(null)}
@@ -176,6 +180,7 @@ export default function PersonalChatScreen() {
             }}
           />
         )}
+        {!editing && !replyTo && <ShopMenu menu={shopMenu} />}
       </ScreenKeyboardAvoidingView>
       <ForwardSheet msgs={forwarding} meId={me?.id} onClose={() => setForwarding(null)} />
       <Sheet open={menu} onClose={() => setMenu(false)} title={person?.name ?? ""}>

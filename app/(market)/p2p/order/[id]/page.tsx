@@ -11,6 +11,7 @@ import type { P2POrder } from "@/lib/p2p/types";
 import { AttachmentChip, Button, Card, PdfButton, Pill, inputCls } from "@/components/ui";
 import { isPdf } from "@/mobile/src/shared/pdf";
 import { Composer } from "@/components/Thread";
+import { shopChatMode } from "@/mobile/src/shared/sellerShop";
 import { MerchantLine } from "../../_components/bits";
 import { RichText, isBare } from "@/components/RichText";
 import { ask } from "@/components/Confirm";
@@ -364,6 +365,15 @@ export default function OrderPage() {
               </div>
             ))}
           </div>
+          {role === "buyer" && p2p.s.ads.some(a => a.merchantId === o.sellerId && a.side === "sell" && a.online) &&
+            <nav className="flex flex-wrap items-center gap-4 px-3 py-2 text-sm font-semibold text-[var(--accent-strong)]">
+              <Link href={"/p2p/merchant/" + seller.id}>Catalog</Link>
+              <Link href={"/p2p/merchant/" + seller.id + "?tab=cart"}>Cart</Link>
+              {seller.shopBot !== false && shopChatMode(p2p.me, seller) && <Link className="ml-auto" href={
+                shopChatMode(p2p.me, seller) === "shopping" ? "/p2p/shop-chat/" + encodeURIComponent(seller.id) :
+                (p2p.me.kind === "team" ? "/people" : p2p.me.kind === "customer" ? "/c/people" : "/portal/people") + "?" +
+                new URLSearchParams({ u: seller.id, name: seller.name, role: seller.kind, catalog: "1" })}>Shop menu →</Link>}
+            </nav>}
           {o.status === "cancelled"
             ? <p className="border-t border-[var(--border)] px-4 py-3 text-center text-[13px] text-[var(--muted)]">This order was cancelled.</p>
             : <Composer draftId={outKey} modes={[{ id: "p2p", kind: "customer", label: "Message", hint: "Text, photos, videos, documents or a voice note" }]}

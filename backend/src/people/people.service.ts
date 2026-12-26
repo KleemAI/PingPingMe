@@ -4,15 +4,17 @@ import { lockedPreview, readEnvelope } from "../common/e2e";
 import { chatUsernameQuery } from "../users/username";
 import { PushService, preview } from "../push/push.service";
 import { In, type EntityManager } from "typeorm";
-import type { Person, PersonalChat, StarredMessage, User } from "../common/contract";
+import type { Person, PersonalChat, ShopCard, StarredMessage, User } from "../common/contract";
 import { badRequest, conflict, forbidden, notFound } from "../common/errors";
 import { DISAPPEAR_CHOICES } from "../database/mappers";
 import { disappearLabel, expiryFor, viewOnceFlag } from "../conversations/disappearing";
 import { MAX_MESSAGE, newId, optStr, str, type Payload } from "../common/util";
-import { BlockEntity, ChatPrefEntity, GroupMemberEntity, GroupMessageEntity, HiddenMessageEntity, MessageEntity, PersonalChatEntity, PersonalMessageEntity, ResellerEntity, StarredMessageEntity, UserEntity } from "../database/entities";
+import { BlockEntity, ChatPrefEntity, GroupMemberEntity, GroupMessageEntity, HiddenMessageEntity, MessageEntity, P2POrderEntity, P2PShopMessageEntity, PersonalChatEntity, PersonalMessageEntity, ResellerEntity, StarredMessageEntity, UserEntity } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { FilesService } from "../files/files.service";
 import { RateLimiter } from "../security/rate-limiter.service";
+import { publicAd } from "../p2p/visibility";
+import { receiptFields, receiptUpdate, type WithPurchase } from "./shop-receipts";
 
 /** Roles with access to group chats and communities. */
 const ROLES = ["customer", "admin", "agent"];
@@ -35,7 +37,19 @@ export const canContact = (from: { role: string }, to: { role: string }) => pers
 export const isActiveContact = async (em: EntityManager, user: UserEntity) =>
   user.active && (user.role !== "reseller" || !!(user.resellerId && await em.existsBy(ResellerEntity, { id: user.resellerId, status: "active" })));
 
-const person = (u: { photo?: string | null; id: string; name: string; role: string; username?: string | null }): Person => ({
+// The same visibility check as checkout, without returning any listing or payment data in chat.
+const catalogColumn = (viewer: "$1" | "$2") => `(
+  NOT EXISTS (SELECT 1 FROM users v WHERE v.id = ${viewer} AND v.p2p_suspended)
+  AND NOT EXISTS (SELECT 1 FROM p2p_cancellation_limits lim WHERE lim.user_id = ${viewer} AND lim.blocked_until > now())
+  AND EXISTS (SELECT 1 FROM p2p_profiles shop WHERE shop.user_id = u.id AND shop.shop_bot)
+  AND EXISTS (
+    SELECT 1 FROM p2p_ads ad WHERE ad.merchant_id = u.id AND ad.side = 'sell' AND ${publicAd}
+  )
+) AS "hasCatalog"`;
+
+const person = (u: { photo?: string | null; id: string; name: string; role: string; username?: string | null; hasCatalog?: boolean; shopOnly?: boolean }): Person => ({
+  ...(u.hasCatalog && { hasCatalog: true }),
+  ...(u.shopOnly && { shopOnly: true }),
   photo: u.photo ?? undefined, id: u.id, name: u.name, role: u.role === "customer" || u.role === "reseller" ? u.role : "team",
   ...(u.username ? { username: u.username, hint: `@${u.username}` } : {}),
 });
@@ -75,7 +89,7 @@ export class PeopleService {
     await this.limiter.take(`people-directory:${user.id}`, { limit: 60, windowMs: 60_000 }, "Try again in a minute");
     const size = 200;
     const rows: Parameters<typeof person>[0][] = await this.em.query(
-      `SELECT u.id, u.name, u.role, u.username
+      `SELECT u.id, u.name, u.role, u.username, ${catalogColumn("$1")}
          FROM users u
         WHERE u.active AND u.id <> $1 AND u.role = ANY($2)
           AND (u.role <> 'reseller' OR EXISTS (SELECT 1 FROM resellers r WHERE r.id = u.reseller_id AND r.status = 'active'))
@@ -87,8 +101,40 @@ export class PeopleService {
     return { people: rows.slice(0, size).map(person), nextOffset: rows.length > size ? Number(offset) + size : null };
   }
 
-  /** GET /people/search?q= — find people you can chat with by username. */
-  async search(user: User, q: unknown) {
+  /** Only the two marketplace participants see a shop thread. Keep it out of
+   * the personal contacts list, calls, forwarding and group membership. */
+  async shopChats(user: User) {
+    if (!canUsePersonalChats(user)) return [];
+    const rows = await this.em.createQueryBuilder(P2PShopMessageEntity, "m")
+      .innerJoinAndMapOne("m.peer", UserEntity, "peer",
+        "peer.id = CASE WHEN m.seller_id = :me THEN m.buyer_id ELSE m.seller_id END AND peer.active")
+      .leftJoinAndMapOne("m.purchase", P2POrderEntity, "purchase",
+        "purchase.id = m.receipt->>'orderId' AND purchase.buyer_id = m.buyer_id AND purchase.seller_id = m.seller_id")
+      .select(["m", "peer.id", "peer.name", ...receiptFields])
+      .where("(m.buyer_id = :me OR m.seller_id = :me)", { me: user.id })
+      .andWhere(`NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = :me AND b.blocked_id = peer.id)
+                        OR (b.blocker_id = peer.id AND b.blocked_id = :me))`)
+      .orderBy("m.seq", "ASC").getMany() as (P2PShopMessageEntity & WithPurchase & { peer: UserEntity })[];
+    type Bubble = Pick<P2PShopMessageEntity, "id" | "text" | "createdAt" | "attachments"> &
+      { shopCard: ShopCard | null; direction: "in" | "out" };
+    const threads = new Map<string, { buyerId: string; sellerId: string; asSeller: boolean; name: string; messages: Bubble[] }>();
+    for (const row of rows) {
+      const { id, text, createdAt, attachments, receipt, buyerId, sellerId, peer } = row;
+      const key = buyerId + "/" + sellerId;
+      const asSeller = sellerId === user.id;
+      const thread = threads.get(key) ?? { buyerId, sellerId, asSeller, name: peer.name, messages: [] as Bubble[] };
+      const release = receiptUpdate(receipt, row.purchase, buyerId, sellerId);
+      thread.messages.push({ id, text, createdAt, attachments, shopCard: receipt, direction: row.authorId === user.id ? "out" : "in" });
+      if (release) thread.messages.push({ ...release, attachments: [], direction: asSeller ? "out" : "in" });
+      threads.set(key, thread);
+    }
+    for (const thread of threads.values()) thread.messages.sort((a, b) => a.createdAt - b.createdAt);
+    return [...threads.values()].sort((a, b) => b.messages.at(-1)!.createdAt - a.messages.at(-1)!.createdAt);
+  }
+
+  /** Chat search can also show a public shop without adding the seller to
+   * personal contacts, forwards, group pickers or calls. */
+  async search(user: User, q: unknown, includeShops = false) {
     if (!canUsePersonalChats(user)) throw forbidden("Personal chats are unavailable for your account");
     const query = chatUsernameQuery(q);
     const text = typeof q === "string" ? q.trim().toLowerCase() : "";
@@ -96,13 +142,20 @@ export class PeopleService {
     if (!query && !name) return { people: [] as Person[] };
     await this.limiter.take(`people-search:${user.id}`, { limit: 60, windowMs: 60_000 }, "Too many searches — try again in a minute");
     const rows: Parameters<typeof person>[0][] = await this.em.query(
-      `SELECT u.id, u.name, u.role, u.username
-         FROM users u
-        WHERE u.active AND u.id <> $1 AND u.role = ANY($2) AND (strpos(u.username_key, $3) > 0 OR strpos(lower(u.name), $4) > 0)
+      `SELECT u.id, u.name, u.role, u.username, u."hasCatalog", u."shopOnly"
+         FROM (
+           SELECT u.id, u.name, u.role, u.username, u.username_key, ${catalogColumn("$1")},
+                  NOT (u.role = ANY($2)) AS "shopOnly"
+           FROM users u
+           WHERE u.active AND u.id <> $1 AND (strpos(u.username_key, $3) > 0 OR strpos(lower(u.name), $4) > 0)
           AND (u.role <> 'reseller' OR EXISTS (SELECT 1 FROM resellers r WHERE r.id = u.reseller_id AND r.status = 'active'))
+         ) u
+        WHERE NOT u."shopOnly" OR ($5::boolean AND u."hasCatalog" AND NOT EXISTS (
+          SELECT 1 FROM blocks b WHERE (b.blocker_id = $1 AND b.blocked_id = u.id)
+                                 OR (b.blocker_id = u.id AND b.blocked_id = $1)))
         ORDER BY (u.username_key = $3) DESC NULLS LAST, (lower(u.name) = $4) DESC NULLS LAST, NULLIF(strpos(u.username_key, $3), 0), lower(u.name), u.id
         LIMIT 20`,
-      [user.id, personalPeerRoles(user), query, name],
+      [user.id, personalPeerRoles(user), query, name, includeShops],
     );
     const top = rows.map(person);
     const mine = top.length ? new Set((await this.em.find(BlockEntity, { where: { blockerId: user.id, blockedId: In(top.map((x) => x.id)) } })).map((b) => b.blockedId)) : new Set<string>();
@@ -137,8 +190,12 @@ export class PeopleService {
     const theyBlocked = new Map(blockedMe.map((b) => [b.blockerId, b]));
     const otherIds = chats.map((c) => (c.userA === user.id ? c.userB : c.userA));
     const [people, messages] = await Promise.all([
-      this.em.query(`SELECT u.id, u.name, u.role, u.username, u.photo FROM users u WHERE u.id = ANY($1)`, [otherIds]),
-      this.em.find(PersonalMessageEntity, { where: { chatId: In(chats.map((c) => c.id)) }, order: { createdAt: "ASC", seq: "ASC" } }),
+      this.em.query(`SELECT u.id, u.name, u.role, u.username, u.photo, ${catalogColumn("$2")} FROM users u WHERE u.id = ANY($1)`, [otherIds, user.id]),
+      this.em.createQueryBuilder(PersonalMessageEntity, "m")
+        .leftJoinAndMapOne("m.purchase", P2POrderEntity, "purchase", "purchase.id = m.shop_card->>'orderId' AND purchase.buyer_id = m.author_id")
+        .select(["m", ...receiptFields])
+        .where("m.chatId IN (:...ids)", { ids: chats.map(c => c.id) })
+        .orderBy("m.createdAt", "ASC").addOrderBy("m.seq", "ASC").getMany() as Promise<(PersonalMessageEntity & WithPurchase)[]>,
     ]);
     const byChat = new Map<string, typeof messages>();
     for (const message of messages) {
@@ -165,8 +222,21 @@ export class PeopleService {
       // disappeared messages leave the chat for both people (the rows stay on the server)
       const clearedAt = cleared.get(c.id) ?? 0;
       const msgs = visible.filter((m) => (!m.expiresAt || m.expiresAt > now) && m.createdAt > clearedAt);
+      // Only visible receipts can generate a release. Respect the same clearing,
+      // expiration and blocking rules as the underlying conversation.
+      const count = msgs.length;
+      for (let i = 0; i < count; i++) {
+        const m = msgs[i];
+        if (m.deletedAt || !m.purchase) continue;
+        const seller = m.authorId === user.id ? other : user.id;
+        const release = receiptUpdate(m.shopCard, m.purchase, m.authorId, seller);
+        if (release && !iBlocked.has(other) && !theyBlocked.has(other)) {
+          msgs.push({ ...m, ...release, authorId: seller });
+        }
+      }
+      if (msgs.length > count) msgs.sort((a, b) => a.createdAt - b.createdAt);
       // their hidden messages don't move the chat up my list
-      const last = visible.length ? visible[visible.length - 1].createdAt : c.lastMessageAt;
+      const last = Math.max(visible.at(-1)?.createdAt ?? c.lastMessageAt, msgs.at(-1)?.createdAt ?? 0);
       out.push({
         id: c.id, with: byId.get(other) ?? { id: other, name: "Deleted account", role: "customer" }, lastMessageAt: last,
         unread: msgs.filter((m) => m.authorId !== user.id && m.createdAt > myRead).length,
@@ -186,7 +256,7 @@ export class PeopleService {
           replyTo: m.replyTo ?? undefined, forwarded: m.forwarded || undefined,
           editedAt: m.editedAt ?? undefined, deleted: m.deletedAt ? true : undefined,
           undelivered: m.hiddenForRecipient || undefined, // only ever your own message here: a single tick
-          call: m.call ?? undefined, taskCard: m.taskCard ?? undefined,
+          call: m.call ?? undefined, taskCard: m.taskCard ?? undefined, shopCard: m.shopCard ?? undefined,
         })),
       });
     }
@@ -318,7 +388,7 @@ export class PeopleService {
     const { m } = found;
     if (m.authorId !== tx.user.id) throw forbidden("You can only edit your own messages");
     if (m.deletedAt) throw badRequest("This message was deleted");
-    if (("taskCard" in m && m.taskCard) || m.viewOnce || m.forwarded || ("system" in m && m.system)) throw badRequest("This message can't be edited");
+    if (("taskCard" in m && (m.taskCard || m.shopCard)) || m.viewOnce || m.forwarded || ("system" in m && m.system)) throw badRequest("This message can't be edited");
     if (windowOver(m.createdAt)) throw badRequest("Messages can be edited only within 50 minutes of sending");
     if (!m.e2e && !m.text.trim()) throw badRequest("Only messages with text can be edited");
     const e2e = readEnvelope(p.e2e);
@@ -382,6 +452,7 @@ export class PeopleService {
     }
     if (m.authorId !== tx.user.id) throw forbidden("You can only delete your own messages for everyone");
     if ("taskCard" in m && m.taskCard) throw badRequest("Manage this assignment in To-Do");
+    if ("shopCard" in m && m.shopCard) throw badRequest("This shop message can’t be deleted for everyone.");
     if ("system" in m && m.system) throw notFound("Message");
     if (m.deletedAt) return true;
     const fileIds = m.attachments.map((a) => a.id);

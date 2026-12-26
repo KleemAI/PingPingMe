@@ -8,7 +8,7 @@ import { ScrollPad } from "@/components/ScrollPad";
 /** Your own ads: switch them on/off the market, see what is held by open orders, post new ones. */
 export default function MyAds() {
   const { c } = useTheme();
-  const { s, run } = useP2P();
+  const { s, me, run } = useP2P();
   const mine = s.ads.filter((a) => a.merchantId === s.meId).sort((a, b) => b.createdAt - a.createdAt);
   const toRelease = s.orders.filter((o) => o.sellerId === s.meId && o.status === "paid");
   const held = (adId: string) => s.orders.filter((o) => o.adId === adId && ["pending_payment", "paid", "appeal"].includes(o.status)).reduce((n, o) => n + o.qty, 0);
@@ -18,6 +18,18 @@ export default function MyAds() {
       {toRelease.map((o) => (
         <Button key={o.id} variant="outline" icon="alert-circle-outline" title={`${o.ref} — verify payment`} onPress={() => router.push({ pathname: "/p2p/order/[id]", params: { id: o.id } })} />
       ))}
+      <Card>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 15 }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <T weight="700">Shop menu</T>
+            <T size={13} muted>{me.shopBot === undefined ? "Add payment details in Profile to enable shopping in chat." : "Show your catalog and shopping menu in chat."}</T>
+          </View>
+          <Switch accessibilityLabel="Shop menu" disabled={me.shopBot === undefined} value={!!me.shopBot}
+            onValueChange={enabled => { run("p2p.shop.toggle", { enabled }, enabled ? "Shop menu on" : "Shop menu off").catch(() => {}); }} />
+        </View>
+      </Card>
+      <Button variant="outline" icon="storefront-outline" title="Preview my shop"
+        onPress={() => router.push({ pathname: "/p2p/merchant/[id]", params: { id: s.meId } })} />
       <Button icon="add" title="Add a product" onPress={() => router.push("/p2p/new-ad")} />
       {mine.length === 0 && <Card><Empty icon="megaphone-outline" title="No products yet" text="Add your first product to sell it on the market." /></Card>}
       {mine.map((a) => (

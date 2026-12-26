@@ -53,8 +53,9 @@ export function useGlobalSearch(q: string, type: SearchType) {
 /** Where a result leads. `team` = the app's team side (conversations open in /chat). */
 export function openHit(h: SearchHit) {
   const t = h.target;
-  if (t.kind === "pm") router.push({ pathname: "/people/[id]", params: { id: t.chatId } });
-  else if (t.kind === "person") router.push({ pathname: "/people/[id]", params: { id: "new", userId: t.userId, name: t.name ?? h.title, role: t.role ?? "customer", hint: t.hint ?? "" } });
+  if (t.kind === "shop") router.push({ pathname: "/p2p/shop-chat/[id]", params: { id: t.userId } });
+  else if (t.kind === "pm") router.push({ pathname: "/people/[id]", params: { id: t.chatId } });
+  else if (t.kind === "person") router.push({ pathname: "/people/[id]", params: { id: "new", userId: t.userId, name: t.name ?? h.title, role: t.role ?? "customer", hint: t.hint ?? "", catalog: t.catalog ?? "" } });
   else if (t.kind === "group") router.push({ pathname: "/people/group/[id]", params: { id: t.groupId } });
   else if (t.kind === "community") router.push({ pathname: "/people/community/[id]", params: { id: t.communityId } });
   else if (t.kind === "support") router.push("/shop/support");

@@ -86,7 +86,21 @@ export type Attachment = {
 export type Audience = "customer" | "reseller" | "internal";
 export type DeliveryStatus = "queued" | "sent" | "delivered" | "read" | "failed";
 
+/** Only the server creates these shop messages. Private prompts belong to the buyer. */
+export type ShopChoice = {
+  action: "product" | "plan" | "line" | "pay" | "catalog" | "cart" | "seller" | "history" | "support";
+  label: string; detail?: string; disabled?: boolean; value?: string; planId?: string; price?: number; qty?: number;
+  imageId?: string;
+};
+export type ShopCard = {
+  kind: "menu" | "catalog" | "plans" | "quantity" | "cart" | "saved" | "payment" | "review" | "order" | "released" | "cancelled";
+  reply: string; details?: string; choices?: ShopChoice[]; orderId?: string; reviewId?: string;
+  item?: { adId: string; planId: string; price: number; qty: number; fromCart?: boolean; method?: string };
+  min?: number; max?: number; needsEmail?: boolean;
+};
+
 export type Message = {
+  shopCard?: ShopCard;
   taskCard?: TaskChatCard;
   id: string;
   audience: Audience;
@@ -473,6 +487,7 @@ export type P2PPayTo = { upi?: string; bank?: string; accountName: string };
 
 /** A user as seen on the market. Stats are computed from their orders. */
 export type P2PMerchant = {
+  shopBot?: boolean;
   id: string;
   name: string;
   kind: P2PKind;
@@ -571,6 +586,7 @@ export type SellerApplication = {
 
 /** GET /p2p — the market for the signed-in user. `appeals` is filled for the team only. */
 export type P2PState = {
+  cart: { adId: string; sellerId: string; planId: string; qty: number }[];
   cancellations: { today: number; limit: number; nextBlockHours: number };
   sellerReview?: SellerReview;
   sellerApplications?: SellerApplication[]; // only admins receive the review queue
@@ -591,7 +607,7 @@ export type AppState = TeamState | ResellerState | CustomerState;
 export type LinkedDevice = { id: string; name: string; kind: "web" | "mobile" | "api"; ip: string; createdAt: number; lastSeenAt: number; current: boolean };
 
 /** Someone available for personal chat. `hint` displays their @username. */
-export type Person = { photo?: string; id: string; name: string; role: "customer" | "team" | "reseller"; username?: string; hint?: string; blocked?: boolean /* search: you blocked them */ };
+export type Person = { photo?: string; id: string; name: string; role: "customer" | "team" | "reseller"; username?: string; hint?: string; hasCatalog?: boolean; shopOnly?: boolean; blocked?: boolean /* search: you blocked them */ };
 /** An end-to-end encrypted message (personal chats and groups) — see backend/src/common/e2e.ts. */
 export type E2EEnvelope = { v: 1; from: string; fromKey: string; nonce: string; ct: string; keys: Record<string, string> };
 /** Assignment snapshot. A response changes this same chat entry, even after a decline leaves the list. */
@@ -600,6 +616,7 @@ export type TaskChatCard = Pick<Task, "id" | "title" | "dueDate" | "dueTime" | "
   automatic?: boolean;
 };
 export type PersonalMessage = {
+  shopCard?: ShopCard;
   taskCard?: TaskChatCard;
   id: string; chatId: string; authorId: string; text: string; attachments: Attachment[]; createdAt: number;
   expiresAt?: number; viewOnce?: boolean; viewedAt?: number;

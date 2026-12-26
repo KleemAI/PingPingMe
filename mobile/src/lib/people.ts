@@ -4,10 +4,10 @@ import { useStore } from "./store";
 import type { GroupChat, GroupMember, GroupMembersPage, Person } from "./types";
 
 /** Debounced username lookup shared by the chat list, forward sheet and member picker. */
-export function usePeopleSearch(q: string, directory = false) {
+export function usePeopleSearch(q: string, directory = false, includeShops = false) {
   const { api, server, token } = useStore();
   const query = directory ? "" : q.trim();
-  const key = (directory || query) && token ? JSON.stringify([server, token, query, directory]) : "";
+  const key = (directory || query) && token ? JSON.stringify([server, token, query, directory, includeShops]) : "";
   const [result, setResult] = useState<{ key: string; people: Person[]; failed: boolean } | null>(null);
 
   useEffect(() => {
@@ -20,14 +20,14 @@ export function usePeopleSearch(q: string, directory = false) {
         if (directory) {
           people = await loadDirectory(offset => api(`/api/v1/people/directory?offset=${offset}`, { signal: controller.signal }), controller.signal);
         } else {
-          const response = await api(`/api/v1/people/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+          const response = await api(`/api/v1/people/search?q=${encodeURIComponent(query)}${includeShops ? "&shops=1" : ""}`, { signal: controller.signal });
           if (response.ok) people = (await response.json()).people ?? [];
         }
       } catch { failed = true; }
       if (!controller.signal.aborted) setResult({ key, people, failed });
     }, directory ? 0 : 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [api, key, query, directory]);
+  }, [api, key, query, directory, includeShops]);
 
   const found = key && result?.key === key ? result.people : null;
   return { found, searching: !!key && found === null, failed: !!result?.failed && found !== null };
@@ -58,7 +58,7 @@ export function usePersonalChats() {
   const chats = snapshot?.chats ?? (token ? null : []);
   const groups = snapshot?.groups ?? [];
   const unread = (chats ?? []).reduce((n, c) => n + c.unread, 0) + groups.reduce((n, g) => n + g.unread, 0);
-  return { chats, groups, communities: snapshot?.communities ?? [], blocked: snapshot?.blocked ?? [], starred: snapshot?.starred ?? EMPTY_STARRED, reload, unread, enabled };
+  return { chats, shopChats: snapshot?.shopChats ?? [], groups, communities: snapshot?.communities ?? [], blocked: snapshot?.blocked ?? [], starred: snapshot?.starred ?? EMPTY_STARRED, reload, unread, enabled };
 }
 
 /** Search / page a group's members on the server (large groups list only a page). q = name or phone; "" = everyone. */

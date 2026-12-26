@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { savedShops } from "@/shared/sellerShop";
+import { FlatList, Pressable, ScrollView, View } from "react-native";
 import { Text } from "@/components/Typography";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -50,6 +51,15 @@ export default function Market() {
         </View>
         <HeaderActions />
       </View>
+      {!!s.cart?.length && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingVertical: 4 }}>
+        {savedShops(s).map(shop => (
+          <Pressable key={shop.id} accessibilityRole="link" onPress={() => router.push({ pathname: "/p2p/merchant/[id]", params: { id: shop.id, tab: "cart" } })}
+            style={{ minHeight: 44, paddingHorizontal: 14, backgroundColor: g.accentSoft, borderRadius: 12, flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Ionicons name="cart-outline" size={18} color={g.accent} />
+            <Text style={{ color: g.accent, fontWeight: "600", fontSize: 14 }}>{shop.name} · Cart ({shop.count})</Text>
+          </Pressable>
+        ))}
+      </ScrollView>}
       <GlassSearch value={q} onChange={setQ} placeholder="Search products or sellers" onFilter={() => setPick(true)} filterOn={sort !== "featured"} />
       {cats.length > 1 && <GlassChips items={cats} value={cat} onChange={setCat} />}
       <FlatList

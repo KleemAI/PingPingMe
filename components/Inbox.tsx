@@ -15,6 +15,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { teamInbox, directSearch } from "@/mobile/src/shared/contactPicker";
 import { validPhone, indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
+import { ShopThreads } from "./ShopThreads";
 import { ForwardDialog, GroupView, NewGroup, PersonalChatView, callPreview, memberCountOf, msgText, useBlocking, useMessageTools, usePersonalChats } from "./People";
 import { ChatMenu, FolderTabs, DraftMark, RowMarks, RowMenuButton, menuFrom, useChatOptions, useChatPrefs, useClearUnreadMark, useFolderTab, type MenuAt, type MenuChat } from "./ChatFolders";
 import { arrange, hasUnread, isMarkedUnread, unreadChats, type ChatRef } from "@/lib/chatList";
@@ -133,7 +134,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
 
   const active = convs.find((c) => c.id === activeId) ?? null;
   // group chats live in the Customer inbox too (customers and the team together)
-  const { chats: personal, groups, communities, starred, blocked: blockedPeople, reload: reloadGroups } = usePersonalChats();
+  const { chats: personal, shopChats, groups, communities, starred, blocked: blockedPeople, reload: reloadGroups } = usePersonalChats();
   const typingByChat = useTypingAll();
   const { me: myDevice } = useE2E(me.id, []); // to show the last line of encrypted group messages
   const [newGroup, setNewGroup] = useState(false);
@@ -155,7 +156,8 @@ export default function Inbox({ kind }: { kind: ContactType }) {
     // a personal chat you already have opens here, beside this list; a new one starts on the Chats page
     const existing = (t.kind === "pm" || t.kind === "person") && kind === "customer" ? personal?.find((pc) => pc.with.id === t.userId) : undefined;
     if (existing) { setQ(""); selectPm(existing.with.id); }
-    else if (t.kind === "pm" || t.kind === "person") router.push(`/people?u=${t.userId}&name=${encodeURIComponent(t.name ?? h.title)}&role=${t.role ?? "customer"}`);
+    else if (t.kind === "shop") router.push("/p2p/shop-chat/" + encodeURIComponent(t.userId));
+    else if (t.kind === "pm" || t.kind === "person") router.push(`/people?u=${t.userId}&name=${encodeURIComponent(t.name ?? h.title)}&role=${t.role ?? "customer"}&catalog=${t.catalog ?? ""}`);
     else if (t.kind === "community") router.push(`/people?cm=${t.communityId}`);
     else if (t.kind === "group") { if (kind === "customer") { setQ(""); selectGroup(t.groupId); } else router.push(`/inbox/customer?g=${t.groupId}`); }
     else if (t.kind === "conv") { if (t.inbox === kind) { setQ(""); select(t.conversationId); } else router.push(`/inbox/${t.inbox}?c=${t.conversationId}`); }
@@ -185,6 +187,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
     ...shownChats.map((pc) => ({ kind: "pm" as const, pc, at: pc.lastMessageAt })),
   ];
   // a search lists every match newest first; otherwise the folder tab's chats, pinned on top
+  const showShops = !term.text && combined && filter === "all" && shopChats.length > 0;
   const rows = term.text ? rowsAll.sort((a, b) => b.at - a.at) : arrange(rowsAll, ix, tab, refOf, (r) => r.at);
   // folder badges: unread chats of this inbox (blocked contacts left out)
   const allChats: Row[] = [
@@ -288,8 +291,9 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           openContact={entry=>{
             setCreate(false);
             if ("person" in entry) {
-              if (entry.chatId && kind==="customer") selectPm(entry.person.id);
-              else router.push("/people?u="+encodeURIComponent(entry.person.id)+"&name="+encodeURIComponent(entry.name)+"&role="+entry.person.role);
+              if (entry.person.shopOnly) router.push("/p2p/shop-chat/" + encodeURIComponent(entry.person.id));
+              else if (entry.chatId && kind==="customer") selectPm(entry.person.id);
+              else router.push("/people?u="+encodeURIComponent(entry.person.id)+"&name="+encodeURIComponent(entry.name)+"&role="+entry.person.role+"&catalog="+(entry.person.hasCatalog?"1":""));
             } else if (entry.conversationId) {
               router.push("/inbox/"+(entry.business?"business":"customer")+"?c="+entry.conversationId);
             } else void startChat({key:entry.id,name:entry.name,sub:entry.subtitle,contactId:entry.contactId,app:false});
@@ -338,7 +342,8 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} error={searchError} onOpen={openHit} /></ul>
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
-          {rows.length === 0 && !fresh.length && !(term.text && extraHits.length) && (
+          {showShops && <ShopThreads threads={shopChats} />}
+          {!showShops && rows.length === 0 && !fresh.length && !(term.text && extraHits.length) && (
             kind === "business" && term.digits.length >= 8
               ? <li className="p-4 text-center text-[13.5px]">
                   <p className="mb-2 text-[var(--muted)]">Nobody with this number yet.</p>

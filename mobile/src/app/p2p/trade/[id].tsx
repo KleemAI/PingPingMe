@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { minimumUnits, maximumUnits, subtotal } from "@/shared/p2pMoney";
+import { firstPlanId, offer, subtotal } from "@/shared/p2pMoney";
 import { Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Typography";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,16 +14,17 @@ import { GlassCard, GlassScreen, useGlass } from "@/components/p2p/glass";
 
 /** Checkout for one listing (step 1 of 3: Review → Pay seller → Delivery): plan, quantity, payment, terms, total. */
 export default function Checkout() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, plan: preferred, cart } = useLocalSearchParams<{ id: string; plan?: string; cart?: string }>();
+  const fromCart = cart === "1";
   const { c } = useTheme();
   const g = useGlass();
   const insets = useSafeAreaInsets();
   const { ad, merchant, s, canSell, run } = useP2P();
   const a = ad(id);
-  const firstPlan = a?.plans?.find((x) => !x.soldOut);
-  const [planId, setPlanId] = useState(firstPlan?.id);
+  const [planId, setPlanId] = useState(() => a ? firstPlanId(a, preferred) : "");
+  const saved = fromCart && s.cart?.find(row => row.adId === id && row.planId === planId);
   const [planOpen, setPlanOpen] = useState(false);
-  const [qty, setQty] = useState(1);
+  const [qty, setQty] = useState(saved ? saved.qty : 1);
   const [method, setMethod] = useState<PaymentMethod>(a?.payments[0] ?? "UPI");
   const [pickPay, setPickPay] = useState(false);
   const [terms, setTerms] = useState(false);
@@ -32,16 +33,14 @@ export default function Checkout() {
   const [email, setEmail] = useState("");
   if (!a) return <Empty icon="alert-circle-outline" title="This listing is no longer available" />;
   const m = merchant(a.merchantId);
-  const plan = a.plans?.find((x) => x.id === planId);
-  const price = plan?.price ?? a.price;
-  const maxQty = Math.min(a.availableQty, maximumUnits(a.maxAmount, price));
-  const minQty = Math.max(1, minimumUnits(a.minAmount, price));
-  const n = Math.min(Math.max(qty, minQty), maxQty);
+  const { plan, price, available, min: minQty, max: maxQty } = offer(a, planId);
+  const n = fromCart ? qty : Math.min(Math.max(qty, minQty), maxQty);
+  const cartChanged = fromCart && (!saved || saved.qty !== n);
   const total = subtotal(price, n);
   const own = a.merchantId === s.meId;
   const iBuy = a.side === "sell";
   const blocked = !iBuy && !canSell;
-  const tooFew = n < minQty;
+  const tooFew = !available || n < minQty || n > maxQty || cartChanged;
   const methodMissing = !a.payments.includes(method);
   // the seller asked for an email (e.g. to activate the product on it)
   const askEmail = iBuy && !!a.askEmail;
@@ -51,9 +50,9 @@ export default function Checkout() {
   const place = async () => {
     setBusy(true);
     try {
-      const orderId = await run("p2p.order", { adId: a.id, qty: n, paymentMethod: method, planId: plan?.id, email: askEmail ? mail : undefined }, iBuy ? "Order created — now pay the seller" : "Order created — wait for payment");
+      const orderId = await run("p2p.order", { adId: a.id, qty: n, paymentMethod: method, fromCart, planId: plan?.id, email: askEmail ? mail : undefined }, iBuy ? "Order created — now pay the seller" : "Order created — wait for payment");
       if (typeof orderId === "string") router.replace({ pathname: "/p2p/order/[id]", params: { id: orderId } });
-    } finally { setBusy(false); }
+    } catch { /* run shows the server error */ } finally { setBusy(false); }
   };
 
   const box = { width: 48, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: g.field, borderWidth: 1, borderColor: g.border } as const;
@@ -107,10 +106,10 @@ export default function Checkout() {
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 14 }}>
             <Text style={{ color: g.text, fontSize: 17, fontWeight: "700", width: 84, marginTop: 13 }}>Plan</Text>
             <View style={{ flex: 1, gap: 8 }}>
-              <Pressable onPress={() => setPlanOpen((o) => !o)} accessibilityLabel="Choose plan"
+              <Pressable disabled={fromCart} onPress={() => setPlanOpen((o) => !o)} accessibilityLabel="Choose plan"
                 style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderWidth: 1.5, borderColor: planOpen ? g.accent : g.fieldBorder, backgroundColor: g.field, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, maxWidth: 220 }}>
                 <Text style={{ color: g.text, fontSize: 17 }}>{plan?.label ?? "Choose"}</Text>
-                <Ionicons name={planOpen ? "chevron-up" : "chevron-down"} size={18} color={g.text} />
+                {!fromCart && <Ionicons name={planOpen ? "chevron-up" : "chevron-down"} size={18} color={g.text} />}
               </Pressable>
               {planOpen && (
                 <GlassCard radius={16} style={{ padding: 8, gap: 2 }}>
@@ -133,14 +132,17 @@ export default function Checkout() {
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Text style={{ color: g.text, fontSize: 17, fontWeight: "700", width: 84 }}>Quantity</Text>
-          <Pressable onPress={() => setQty(Math.max(1, n - 1))} accessibilityLabel="Less" style={box}><Ionicons name="remove" size={22} color={g.text} /></Pressable>
-          <TextInput value={String(n)} onChangeText={(v) => setQty(Number(v.replace(/\D/g, "")) || 1)} keyboardType="number-pad" accessibilityLabel="Quantity"
+          <Pressable disabled={fromCart} onPress={() => setQty(Math.max(1, n - 1))} accessibilityLabel="Less" style={box}><Ionicons name="remove" size={22} color={g.text} /></Pressable>
+          <TextInput editable={!fromCart} value={String(n)} onChangeText={(v) => setQty(Number(v.replace(/\D/g, "")) || 1)} keyboardType="number-pad" accessibilityLabel="Quantity"
             style={{ width: 66, height: 48, borderRadius: 14, borderWidth: 1.5, borderColor: g.accent, color: g.text, fontSize: 19, textAlign: "center", backgroundColor: g.field }} />
-          <Pressable onPress={() => setQty(Math.min(maxQty, n + 1))} accessibilityLabel="More" style={box}><Ionicons name="add" size={22} color={g.text} /></Pressable>
+          <Pressable disabled={fromCart} onPress={() => setQty(Math.min(maxQty, n + 1))} accessibilityLabel="More" style={box}><Ionicons name="add" size={22} color={g.text} /></Pressable>
           <Text style={{ color: g.muted, fontSize: 14, flex: 1, textAlign: "right" }}>Max {maxQty}</Text>
         </View>
         {methodMissing && <Text style={{ color: c.danger }}>Choose an available payment method.</Text>}
-        {tooFew && <Text style={{ fontSize: 13.5, color: c.danger }}>Insufficient stock for the minimum order of {minQty}.</Text>}
+        {tooFew && <Text style={{ fontSize: 13.5, color: c.danger }}>{cartChanged ? "Your cart changed. Review it before ordering." : "This option or quantity is no longer available."}</Text>}
+        {fromCart && <Pressable accessibilityRole="link" onPress={() => router.back()} style={{ minHeight: 44, justifyContent: "center" }}>
+          <Text style={{ color: g.accent, fontWeight: "600" }}>Edit quantity in cart</Text>
+        </Pressable>}
 
         {askEmail && (
           <View style={{ gap: 6 }}>

@@ -35,7 +35,7 @@ export const duration = (ms: number) => {
   const m = Math.round(ms / 60000);
   return m < 60 ? `${m}m` : m < 1440 ? `${(m / 60).toFixed(1)}h` : `${(m / 1440).toFixed(1)}d`;
 };
-export const initials = (n: string) => n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
+export const initials = (n: string) => n.split(/[\s()]+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
 export const colorFor = (s: string) => {
   const c = ["#3b82f6", "#53bdeb", "#a78bfa", "#ff8a65", "#ffbc38", "#ec4899", "#14b8a6", "#6366f1"];
   let h = 0;

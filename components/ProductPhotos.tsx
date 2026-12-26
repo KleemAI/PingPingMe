@@ -273,11 +273,12 @@ export function useProductPhotos(initial?: PhotoSource) {
   return { picker, save, reset };
 }
 
-export function ProductGallery({ product, name }: { product: PhotoSource; name: string }) {
+export function ProductGallery({ product, name, previewOnly }: { product: PhotoSource; name: string; previewOnly?: boolean }) {
   const photos = productPhotos(product);
   const [index, setIndex] = useState<number | null>(null);
   const count = photos.length;
   if (!count) return null;
+  if (previewOnly) return <img src={url(photos[0].id)} alt="" loading="lazy" className="size-full object-cover" />;
   const current = Math.min(index ?? 0, count - 1);
   const step = (delta: number) => setIndex((current + delta + count) % count);
   return (

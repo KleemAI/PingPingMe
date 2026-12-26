@@ -1,6 +1,6 @@
 import { Column, Entity, Generated, Index, PrimaryColumn } from "typeorm";
 import { TS, TS_NULL, decimal } from "../transformers";
-import type { Attachment } from "../../common/contract";
+import type { Attachment, ShopCard } from "../../common/contract";
 import type { ProductPhoto } from "../../common/product-photos";
 
 /** A listing on the P2P market. `merchant_id` is a user id (team member, reseller user or customer). */
@@ -34,6 +34,41 @@ export class P2PAdEntity {
   /** Owner's intent to publish. Public visibility also requires seller eligibility. */
   @Index() @Column({ default: true }) online: boolean;
   @Column({ name: "created_at", ...TS }) createdAt: number;
+}
+
+/** The current prompt for buyers who can't open a personal chat with this seller.
+ * One row per pair, overwritten on each step. No free text or activation email. */
+@Entity("p2p_shop_sessions")
+export class P2PShopSessionEntity {
+  @PrimaryColumn({ name: "buyer_id", type: "varchar", length: 40 }) buyerId: string;
+  @PrimaryColumn({ name: "seller_id", type: "varchar", length: 40 }) sellerId: string;
+  @Column({ type: "jsonb" }) message: { id: string; text: string; shopCard: ShopCard; createdAt: number };
+}
+
+/** Real messages and confirmed orders only. Private shopping choices stay in the session. */
+@Entity("p2p_shop_messages")
+@Index("p2p_shop_messages_buyer", ["buyerId", "sellerId", "seq"])
+@Index("p2p_shop_messages_seller", ["sellerId", "buyerId", "seq"])
+export class P2PShopMessageEntity {
+  @PrimaryColumn({ type: "varchar", length: 40 }) id: string;
+  @Column({ type: "bigint" }) @Generated("increment") seq: string;
+  @Column({ name: "buyer_id", type: "varchar", length: 40 }) buyerId: string;
+  @Column({ name: "seller_id", type: "varchar", length: 40 }) sellerId: string;
+  @Column({ name: "author_id", type: "varchar", length: 40 }) authorId: string;
+  @Column({ type: "text" }) text: string;
+  @Column({ type: "jsonb", nullable: true }) receipt: ShopCard | null;
+  @Column({ type: "jsonb", default: () => "'[]'" }) attachments: Attachment[];
+  @Column({ name: "created_at", ...TS }) createdAt: number;
+}
+
+/** A saved selection only. Price, availability and delivery always come from the live listing. */
+@Entity("p2p_cart_items")
+export class P2PCartItemEntity {
+  @PrimaryColumn({ name: "buyer_id", type: "varchar", length: 40 }) buyerId: string;
+  @PrimaryColumn({ name: "ad_id", type: "varchar", length: 40 }) adId: string;
+  @PrimaryColumn({ name: "plan_id", type: "varchar", length: 40 }) planId: string;
+  @Column({ name: "seller_id", type: "varchar", length: 40 }) sellerId: string;
+  @Column({ type: "int" }) qty: number;
 }
 
 /** A trade between two users. The platform holds the stock; the money goes directly from buyer to seller. */
@@ -101,6 +136,7 @@ export class P2PCancellationLimitEntity {
 /** Where buyers pay a seller. Shown only to the buyer of an open order (and to the owner). */
 @Entity("p2p_profiles")
 export class P2PProfileEntity {
+  @Column({ name: "shop_bot", default: true }) shopBot: boolean;
   @PrimaryColumn({ name: "user_id", type: "varchar", length: 40 }) userId: string;
   @Column({ type: "varchar", length: 100, nullable: true }) upi: string | null;
   @Column({ type: "varchar", length: 100, nullable: true }) bank: string | null;

@@ -32,7 +32,7 @@ export class StateController {
   async act(@CurrentUser() u: User, @Body() body: { type?: string; payload?: Record<string, unknown> }) {
     const type = String(body?.type ?? "");
     const { result, version } = await this.actions.runWithVersion(u, type, body?.payload ?? {});
-    return { ok: true, result, ...((type.startsWith("task.") || type === "pm.read") && { version }) };
+    return { ok: true, result, ...((type.startsWith("task.") || type === "pm.read" || type === "p2p.shop.message" || type === "p2p.shop.turn" || type === "p2p.shop.toggle") && { version }) };
   }
 
   @Get("actions")

@@ -1,6 +1,9 @@
 "use client";
 
 import { attachmentLabel } from "@/mobile/src/shared/chatList";
+import { ShopThreads } from "./ShopThreads";
+import { ShopMenu, ShopMessage } from "./ShopMenu";
+import { useChatShop } from "@/mobile/src/shared/chatShop";
 import { useChatSelection } from "./useChatSelection";
 import ChatWelcome from "./layout/ChatWelcome";
 import { customerFilters, moreFilters } from "@/mobile/src/shared/customerFilters";
@@ -105,7 +108,7 @@ export function usePersonalChats() {
   const chats = snapshot?.chats ?? null;
   const groups = snapshot?.groups ?? [];
   const unread = (chats ?? []).reduce((n, c) => n + c.unread, 0) + groups.reduce((n, g) => n + g.unread, 0);
-  return { chats, groups, communities: snapshot?.communities ?? [], blocked: snapshot?.blocked ?? [], starred: snapshot?.starred ?? EMPTY_STARRED, reload, unread };
+  return { chats, shopChats: snapshot?.shopChats ?? [], groups, communities: snapshot?.communities ?? [], blocked: snapshot?.blocked ?? [], starred: snapshot?.starred ?? EMPTY_STARRED, reload, unread };
 }
 
 /** Where a message can be forwarded: a personal chat or a group. */
@@ -290,7 +293,7 @@ export default function People() {
   const { state } = useStore();
   const router = useRouter();
   const me = state?.me;
-  const { chats, groups, communities, blocked, starred, reload } = usePersonalChats();
+  const { chats, shopChats, groups, communities, blocked, starred, reload } = usePersonalChats();
   const { block, unblock } = useBlocking(reload);
   const [creating, setCreating] = useState(false);
   const customer = state?.scope === "customer" ? state : null;
@@ -318,7 +321,7 @@ export default function People() {
     setQ(next);
   }
   const { hits, searching: searchingAll, unavailable, error: searchError } = useGlobalSearch(q, type);
-  const { found, searching: searchingPeople } = usePeopleSearch(unavailable ? q : "");
+  const { found, searching: searchingPeople } = usePeopleSearch(unavailable ? q : "", false, true);
   const searching = unavailable ? searchingPeople : searchingAll;
   const [open, setOpen] = useState<Open | null>(null);
   const [newGroup, setNewGroup] = useState(false);
@@ -337,16 +340,17 @@ export default function People() {
     else if (cm) setCommunityId(cm);
     else if (u) {
       const c = chats.find((x) => x.with.id === u);
-      setOpen({ kind: "pm", chatId: c?.id, person: c?.with ?? { id: u, name: sp.get("name") ?? "Chat", role: (sp.get("role") as Person["role"]) ?? "customer" } as Person });
+      setOpen({ kind: "pm", chatId: c?.id, person: c?.with ?? { id: u, name: sp.get("name") ?? "Chat", role: (sp.get("role") as Person["role"]) ?? "customer", hasCatalog: sp.get("catalog") === "1" } as Person });
     }
     if (u || g || cm) window.history.replaceState(null, "", window.location.pathname);
   }, [chats === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openHit = (h: SearchHit) => {
     const t = h.target;
-    if (t.kind === "pm" || t.kind === "person") {
+    if (t.kind === "shop") router.push("/p2p/shop-chat/" + encodeURIComponent(t.userId));
+    else if (t.kind === "pm" || t.kind === "person") {
       const c = chats?.find((x) => x.with.id === t.userId);
-      setOpen({ kind: "pm", chatId: c?.id, person: c?.with ?? { id: t.userId, name: t.name ?? h.title, role: (t.role as Person["role"]) ?? "customer", hint: t.hint || undefined } as Person });
+      setOpen({ kind: "pm", chatId: c?.id, person: c?.with ?? { id: t.userId, name: t.name ?? h.title, role: (t.role as Person["role"]) ?? "customer", hint: t.hint || undefined, hasCatalog: t.catalog === "1" } as Person });
     } else if (t.kind === "group") setOpen({ kind: "group", id: t.groupId });
     else if (t.kind === "community") setCommunityId(t.communityId);
     else if (t.kind === "support") router.push("/c/chat");
@@ -376,7 +380,7 @@ export default function People() {
           const isOff = !!c.blocked || blocked.some((p) => p.id === c.with.id);
           return { blocked: isOff, run: () => (isOff ? unblock(c.with) : block(c.with)) };
         })() },
-        sub: callPreview(last, me?.id, false) ?? (last ? `${last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : attachmentLabel(last.attachments)}` : ""),
+        sub: callPreview(last, me?.id, false) ?? (last ? `${last.shopCard ? "Shop · " : last.authorId === me?.id ? "You: " : ""}${last.viewOnce ? "📷 View-once photo" : msgText(last, e2e.me) ? plain(msgText(last, e2e.me)) : attachmentLabel(last.attachments)}` : ""),
         onClick: () => setOpen({ kind: "pm", chatId: c.id, person: c.with }),
       };
     }),
@@ -475,11 +479,12 @@ export default function People() {
           <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} onOpen={openHit} error={searchError} empty="To find someone, enter the @username shown on their Chats screen." /></ul>
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
+          {!t && tab === ALL && category === "All chats" && <ShopThreads threads={shopChats} />}
           {!chats && <ChatRowsSkeleton />}
           {!selection && !t && (category==="All chats" || category==="Communities") && tab === ALL && communities.map((c) => row(`cm:${c.id}`, c.name,
             <span className="flex items-center gap-1"><Megaphone size={12} className="shrink-0" /> <span className="truncate">Community · {c.groups.length - 1} group{c.groups.length === 2 ? "" : "s"} · {c.memberCount} members</span></span>,
             <span className="shrink-0 text-[11.5px] text-[var(--muted)]">Community</span>, () => setCommunityId(c.id), communityId === c.id, true, "community"))}
-          {chats && !items.length && !newPeople.length && !(!t && tab===ALL && communities.length && (category==="All chats" || category==="Communities")) && (
+          {chats && !items.length && !newPeople.length && !(!t && tab === ALL && category === "All chats" && shopChats.length) && !(!t && tab===ALL && communities.length && (category==="All chats" || category==="Communities")) && (
             category!=="All chats" && !t ? <Empty icon={Users} title="No matching chats" text="Reset the filter to see all chats." /> :
             tab !== ALL && !t
               ? <Empty icon={Users} title="No chats in this folder" text="Right-click a chat in All (or use its ⋮) and pick Add to folder." />
@@ -505,7 +510,7 @@ export default function People() {
                 p.blocked || blocked.some((b) => b.id === p.id)
                   ? <span className="shrink-0 text-[12px] font-medium text-[var(--muted)]">Blocked</span>
                   : <span className="shrink-0 text-[12px] font-medium text-[var(--accent)]">Message</span>,
-                () => { setOpen({ kind: "pm", person: p }); setQ(""); }, open?.kind === "pm" && open.person.id === p.id && !chat))}
+                () => { if (p.shopOnly) router.push("/p2p/shop-chat/" + encodeURIComponent(p.id)); else setOpen({ kind: "pm", person: p }); setQ(""); }, open?.kind === "pm" && open.person.id === p.id && !chat))}
             </>
           )}
         </ul>
@@ -526,7 +531,7 @@ export default function People() {
       {creating && <ContactPicker customerDirectory={!!customer} chats={chats} close={()=>setCreating(false)}
         group={()=>{setCreating(false);setNewGroup(true)}} community={()=>{setCreating(false);setNewCommunity(true)}}
         support={customer?()=>{setCreating(false);router.push("/c/chat")}:undefined}
-        openContact={entry=>{if("person" in entry){setCreating(false);setQ("");setOpen({kind:"pm",person:entry.person,chatId:entry.chatId})}}}
+        openContact={entry=>{if("person" in entry){setCreating(false);setQ("");if(entry.person.shopOnly) router.push("/p2p/shop-chat/" + encodeURIComponent(entry.person.id)); else setOpen({kind:"pm",person:entry.person,chatId:entry.chatId})}}}
         more={<>{me?.username && <p>Your username · @{me.username}</p>}<ChatPhoto/></>}/>}
       {newCommunity && <NewCommunity groups={groups} onClose={() => setNewCommunity(false)} onCreated={async (id) => { setNewCommunity(false); await reload(); setCommunityId(id); }} />}
       {community && <CommunityInfo community={community} groups={groups} onClose={() => setCommunityId(null)} reload={reload} onOpenGroup={(id) => { setCommunityId(null); setOpen({ kind: "group", id }); }} />}
@@ -656,7 +661,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
         const body = m.e2e ? openMessage(m.id, m.e2e, e2e.me) : null;
         return {
           id: m.id, audience: "customer", direction: mine ? "out" : "in", authorId: m.authorId, authorName: mine ? me?.name ?? "You" : chat.with.name,
-          text: callPreview(m, me?.id, false) ?? msgText(m, e2e.me), call: m.deleted ? undefined : m.call, taskCard: m.taskCard,
+          text: callPreview(m, me?.id, false) ?? msgText(m, e2e.me), call: m.deleted ? undefined : m.call, taskCard: m.taskCard, shopCard: m.shopCard,
           attachments: m.e2e ? filesOf(body, m.attachments) : m.attachments, createdAt: m.createdAt, expiresAt: m.expiresAt, viewOnce: m.viewOnce, viewedAt: m.viewedAt,
           status: mine ? (m.undelivered ? "sent" : chat.theirReadAt && chat.theirReadAt >= m.createdAt ? "read" : "delivered") : undefined,
           replyTo: m.replyTo, forwarded: m.forwarded, editedAt: m.editedAt, deleted: m.deleted, encrypted: !!m.e2e,
@@ -720,6 +725,9 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
   const pmTypingChat = useMemo(() => (chat ? { kind: "pm" as const, id: chat.id } : null), [chat?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const pmTyping = typingText(useTyping(pmTypingChat), false);
   const isBlocked = !!pmPerson && (!!chat?.blocked || blocked.some((p) => p.id === pmPerson.id));
+  const router = useRouter();
+  const shopMenu = useChatShop((chat?.with ?? person).hasCatalog && !isBlocked && !chat?.tasksOnly ? person.id : undefined,
+    messages, act, tab => router.push("/p2p/merchant/" + encodeURIComponent(person.id) + "?tab=" + tab));
   useEffect(() => setMenu(false), [person.id]);
   // Pin chat / Add to folder… in the ⋮ menu (once the chat exists)
   const chatOptions = useChatOptions(chat ? { kind: "pm", id: chat.id, name: chat.with.name, unread: chat.unread } : null);
@@ -768,7 +776,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
               {chatOptions.picker}
             </header>
             {/* the chat list (and so this chat's messages) is still on the way; the header and message box already work */}
-            {(!chats && !shown.length) || (e2e.loadingDevice && chat?.messages.some(m=>m.e2e)) ? <BubblesSkeleton /> : <MessageList messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open"
+            {(!chats && !shown.length) || (e2e.loadingDevice && chat?.messages.some(m=>m.e2e)) ? <BubblesSkeleton /> : <MessageList shopMenu={shopMenu} renderShop={message => <ShopMessage message={message} menu={shopMenu} />} messages={pmEdits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} showAuthor={false} openAction="pm.open"
           onVote={isBlocked || !chat ? undefined : async (replyTo, text) => {
             const sealed = await sealFor(e2e, text, []);
             await act("pm.send", { chatId: chat.id, ...sealed, attachments: [], replyTo });
@@ -780,7 +788,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
                 void calls.startCall({ type: "personal", userId: pmPerson.id }, m.call.media, pmPerson.name, chat?.with.photo);
               } : undefined} />}
             {!isBlocked && <ScheduledBar items={pmScheduled.items} textOf={pmSchedTools.textOf} onSave={pmSchedTools.onSave} />}
-            <Composer draftId={pmKey}
+            <Composer shopMenu={!editing && !replyTo ? shopMenu : undefined} draftId={pmKey}
               allowViewOnce
               replyTo={replyTo}
               onCancelReply={() => setReplyTo(null)}
@@ -794,6 +802,7 @@ export function PersonalChatView({ person, chatId, chats, blocked, starred, relo
               onSend={(_m, text, attachments, opts) => sendPm(text, attachments, opts?.viewOnce)}
               onSchedule={(_m, text, attachments, sendAt, opts) => schedulePm(text, attachments, sendAt, opts?.viewOnce, opts?.repeat)}
             />
+            {!editing && !replyTo && <ShopMenu menu={shopMenu} />}
       {forwarding && me && <ForwardDialog msgs={forwarding} meId={me.id} onClose={() => setForwarding(null)} />}
     </>
   );

@@ -42,7 +42,8 @@ export function incomingMessages(state: AppState, chats: PersonalChat[], groups:
   for (const pc of chats) {
     if (pc.blocked) continue;
     const m = pc.messages[pc.messages.length - 1];
-    if (m) add("pm:"+pc.id, pc.with.name, "/people/"+pc.id, m, pc.with.photo, "/inbox/customer?p="+encodeURIComponent(pc.with.id));
+    // Releases already use the marketplace notice and should only alert once.
+    if (m && m.shopCard?.kind !== "released") add("pm:"+pc.id, pc.with.name, "/people/"+pc.id, m, pc.with.photo, "/inbox/customer?p="+encodeURIComponent(pc.with.id));
   }
   for (const g of groups) {
     const m = g.messages[g.messages.length - 1];

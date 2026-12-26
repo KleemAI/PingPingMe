@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { product, respondToShop, sendShopMessage } from "./shop-chat";
 import { SellerReviewService } from "./seller-review.service";
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { In } from "typeorm";
@@ -9,7 +11,7 @@ import { isTeam } from "../auth/decorators";
 import { FilesService } from "../files/files.service";
 import { PushService, preview } from "../push/push.service";
 import { AlertBus } from "../realtime/alerts.service";
-import { FileEntity, P2PAdEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity, UserEntity } from "../database/entities";
+import { FileEntity, P2PAdEntity, P2PCartItemEntity, P2PMessageEntity, P2POrderEntity, P2PProfileEntity, UserEntity } from "../database/entities";
 import { UnitOfWork, type Tx } from "../database/unit-of-work.service";
 import { publicAd } from "./visibility";
 import { cancellationState, recordCancellation, requireMarketAccess } from "./cancellation-limits";
@@ -30,6 +32,19 @@ const UPI_RE = /^[\w.-]{2,}@[a-zA-Z][\w]{1,}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const READY_NOTE = "Your product is ready — see 'Your product' above.";
 const units = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
+/** Both saving a cart line and reserving stock must use the seller's current plan and price. */
+function selection(a: P2PAdEntity, p: Payload) {
+  const qty = Number(p.qty);
+  if (!Number.isInteger(qty) || qty < 1) throw badRequest("Enter a whole number of units");
+  if (qty > a.availableQty) throw conflict(`Only ${a.availableQty} units available`);
+  const plan = a.plans?.find(x => x.id === p.planId);
+  if (!plan && (a.plans?.length || p.planId)) throw badRequest("Pick an available plan");
+  if (plan?.soldOut) throw conflict(`${plan.label} is sold out`);
+  const price = plan?.price ?? a.price;
+  const amount = qty * Math.round(price * 100) / 100;
+  if (amount < a.minAmount || amount > a.maxAmount) throw badRequest(`Order amount must be between ₹${a.minAmount.toLocaleString("en-IN")} and ₹${a.maxAmount.toLocaleString("en-IN")}`);
+  return { qty, price, amount, product: plan ? `${a.product} · ${plan.label}`.slice(0, 80) : a.product };
+}
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const clip = (t: string) => (t.length > 120 ? `${t.slice(0, 117)}…` : t);
 
@@ -94,7 +109,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const em = this.uow.manager;
     const me = user.id;
     const team = isTeam(user);
-    const [ads, orders, appeals, version, limits] = await Promise.all([
+    const [ads, orders, appeals, version, limits, cart] = await Promise.all([
       em.createQueryBuilder(P2PAdEntity, "ad")
         .where(`ad.merchant_id = :me OR (${publicAd})`, { me })
         .orderBy("ad.createdAt", "DESC").getMany(),
@@ -102,6 +117,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       team ? em.find(P2POrderEntity, { where: { status: "appeal" }, order: { createdAt: "ASC" } }) : Promise.resolve([] as P2POrderEntity[]),
       this.uow.version(),
       requireMarketAccess(em, me),
+      em.find(P2PCartItemEntity, { where: { buyerId: me }, order: { adId: "ASC", planId: "ASC" } }),
     ]);
     const allOrders = [...orders, ...appeals.filter((a) => !orders.some((o) => o.id === a.id))];
     const ids = [...new Set([me, ...ads.map((a) => a.merchantId), ...allOrders.flatMap((o) => [o.buyerId, o.sellerId])])];
@@ -115,8 +131,8 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       orderIds.length ? em.find(P2PMessageEntity, { where: { orderId: In(orderIds) }, order: { at: "ASC", seq: "ASC" } }) : Promise.resolve([] as P2PMessageEntity[]),
       em.find(P2PProfileEntity, { where: { userId: In(payToIds) } }),
       // Public listings need availability flags only. Never load unrelated payment addresses.
-      em.query("SELECT user_id, coalesce(upi,'') <> '' AS upi, coalesce(bank,'') <> '' AS bank FROM p2p_profiles WHERE user_id = ANY($1)",
-        [[...new Set(ads.filter(a => a.side === "sell").map(a => a.merchantId))]]) as Promise<{user_id: string; upi: boolean; bank: boolean}[]>,
+      em.query("SELECT user_id, shop_bot, coalesce(upi,'') <> '' AS upi, coalesce(bank,'') <> '' AS bank FROM p2p_profiles WHERE user_id = ANY($1)",
+        [[...new Set(ads.filter(a => a.side === "sell").map(a => a.merchantId))]]) as Promise<{user_id: string; shop_bot: boolean; upi: boolean; bank: boolean}[]>,
       ads.length ? em.query(
         `SELECT ad_id, count(*) FILTER (WHERE rating = 'positive') AS pos, count(*) AS total FROM p2p_orders
          WHERE ad_id = ANY($1) AND rating IS NOT NULL GROUP BY ad_id`, [ads.map(a => a.id)]) as Promise<{ad_id: string; pos: string; total: string}[]> : [],
@@ -138,6 +154,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
         o.sellerId === u.id && (o.paymentMethod === "UPI" ? "upi" : "bank") === method);
       const verified = canSell(u);
       return clean({
+        shopBot: prof?.shopBot ?? available.get(u.id)?.shop_bot,
         id: u.id, name: u.name, kind: kindOf(u.role), verification: verified ? "verified" : "none", verified,
         trades: st?.trades ?? 0, cancelled: st?.cancelled ?? 0, ratingsPos: st?.pos ?? 0, ratingsTotal: st?.total ?? 0,
         avgReleaseMin: Math.round(st?.rel ?? 0), avgReleaseSec: st?.sales ? Math.round((st.rel ?? 0) * 60) : undefined, sales: st?.sales ?? 0, joinedAt: new Date(u.createdAt).getTime(),
@@ -169,6 +186,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     return {
       version,
       meId: me,
+      cart: cart.map(({ adId, sellerId, planId, qty }) => ({ adId, sellerId, planId, qty })),
       cancellations: cancellationState(limits),
       ...await this.reviews.state(user),
       ...(faceSimulation && { faceSimulation }),
@@ -290,8 +308,74 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
 
   // ------------------------------------------------------------------ orders
 
+  async toggleShop(tx: Tx, p: Payload) {
+    if (typeof p.enabled !== "boolean") throw badRequest("Choose on or off");
+    const result = await tx.em.update(P2PProfileEntity, { userId: tx.user.id }, { shopBot: p.enabled });
+    if (!result.affected) throw badRequest("Add your payment details in Profile first.");
+  }
+
+  shopMessage(tx: Tx, p: Payload) {
+    return sendShopMessage(tx, p, this.files);
+  }
+
+  // Read-only preview on entering a seller chat. Opening a chat must not
+  // post a message, modify a cart or restart an existing checkout.
+  async chatCatalog(user: User, sellerId: string) {
+    if (user.id === sellerId) return [];
+    const em = this.uow.manager;
+    await requireMarketAccess(em, user.id);
+    const ads = await em.createQueryBuilder(P2PAdEntity, "ad")
+      .select(["ad.id", "ad.product", "ad.price", "ad.availableQty", "ad.minAmount", "ad.maxAmount", "ad.plans"])
+      .innerJoin(P2PProfileEntity, "profile", "profile.userId = ad.merchantId AND profile.shopBot")
+      .where("ad.merchantId = :sellerId AND ad.side = 'sell'", { sellerId })
+      .andWhere(publicAd)
+      .andWhere("NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = :me AND b.blocked_id = :sellerId) OR (b.blocker_id = :sellerId AND b.blocked_id = :me))", { me: user.id })
+      .orderBy("ad.createdAt", "DESC").getMany();
+    return ads.map(product);
+  }
+
+  shopTurn(tx: Tx, p: Payload) {
+    return respondToShop(tx, p, this);
+  }
+
+  /** Set an absolute quantity, or remove a line even if the seller has stopped publishing it. */
+  async setCartItem(tx: Tx, p: Payload) {
+    const key = { buyerId: tx.user.id, adId: str(p.adId, "Product", 40), planId: optStr(p.planId, 40) ?? "" };
+    tx.onlyUsers(tx.user.id);
+    if (p.qty === 0) {
+      await tx.em.delete(P2PCartItemEntity, key);
+      return;
+    }
+    const a = await tx.em.createQueryBuilder(P2PAdEntity, "ad")
+      .where("ad.id = :id AND ad.side = 'sell'", { id: key.adId }).andWhere(publicAd).getOne();
+    if (!a || a.merchantId === tx.user.id) throw conflict("This product is not available to buy");
+    const { qty } = selection(a, { planId: key.planId, qty: p.qty });
+    const items = await tx.em.find(P2PCartItemEntity, { where: { buyerId: key.buyerId, adId: key.adId } });
+    const other = items.filter(item => item.planId !== key.planId).reduce((total, item) => total + item.qty, 0);
+    if (qty + other > a.availableQty) throw conflict(`Only ${a.availableQty} units available across all plans`);
+    await tx.em.upsert(P2PCartItemEntity, { ...key, sellerId: a.merchantId, qty }, ["buyerId", "adId", "planId"]);
+  }
+
+  /** A chat confirmation can be retried after a lost response. The unit of work
+   * serializes writes, so a repeated request returns the first receipt even if
+   * its cart line has gone or the last unit was sold. */
+  async chatOrder(tx: Tx, p: Payload) {
+    const request = str(p.requestId, "Confirmation", 64);
+    const key = JSON.stringify([tx.user.id, request]);
+    const id = "po_" + createHash("sha256").update(key).digest("hex").slice(0, 32);
+    const previous = await tx.em.findOneBy(P2POrderEntity, { id, buyerId: tx.user.id });
+    if (previous && (previous.adId !== p.adId || previous.sellerId !== p.sellerId || previous.qty !== p.qty ||
+      previous.price !== p.price || previous.paymentMethod !== p.paymentMethod)) {
+      throw conflict("This confirmation was already used. Check My orders.");
+    }
+    if (!previous) await this.placeOrder(tx, p, id);
+    const order = previous ?? await this.order(tx, id);
+    const { ref, amount, product, qty, status, expiresAt } = order;
+    return { id, ref, amount, product, qty, status, expiresAt };
+  }
+
   /** p2p.order { adId, qty, paymentMethod } — places an order and holds the stock for the payment window. */
-  async placeOrder(tx: Tx, p: Payload) {
+  async placeOrder(tx: Tx, p: Payload, chatOrderId?: string) {
     await this.expireDue(tx);
     // publicAd already checks the owner's activation and seller approval. Read
     // only availability flags for the actual payee, including reverse (buy) ads.
@@ -305,21 +389,9 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const a = entities[0];
     if (!a) throw conflict("This product is no longer available");
     if (a.merchantId === tx.user.id) throw badRequest("You can’t place an order for your own product");
-    const qty = Number(p.qty);
-    if (!Number.isInteger(qty) || qty < 1) throw badRequest("Enter a whole number of units");
-    if (qty > a.availableQty) throw conflict(`Only ${a.availableQty} units available`);
-    // a listing with plans: the order is for one plan, at that plan's price
-    let price = a.price;
-    let product = a.product;
-    if (a.plans?.length) {
-      const plan = a.plans.find((x) => x.id === String(p.planId ?? ""));
-      if (!plan) throw badRequest("Pick a plan");
-      if (plan.soldOut) throw conflict(`${plan.label} is sold out`);
-      price = plan.price;
-      product = `${a.product} · ${plan.label}`.slice(0, 80);
-    }
-    const amount = qty * Math.round(price * 100) / 100;
-    if (amount < a.minAmount || amount > a.maxAmount) throw badRequest(`Order amount must be between ₹${a.minAmount.toLocaleString("en-IN")} and ₹${a.maxAmount.toLocaleString("en-IN")}`);
+    const { qty, price, product, amount } = selection(a, p);
+    if (chatOrderId && (a.side !== "sell" || a.merchantId !== p.sellerId || price !== p.price))
+      throw conflict("This offer changed. Reopen the catalog to review it.");
     const method = oneOf(p.paymentMethod, METHODS, "payment method");
     if (!a.payments.includes(method)) throw badRequest("Pick a payment method available for this product");
 
@@ -342,6 +414,13 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       if (buyerEmail.length > 254 || !EMAIL_RE.test(buyerEmail)) throw badRequest("Enter a valid email for activation");
     }
 
+    if (p.fromCart === true) {
+      // The transaction restores the line on any failure, including losing the last unit.
+      const removed = await tx.em.delete(P2PCartItemEntity, {
+        buyerId, sellerId, adId: a.id, planId: String(p.planId ?? ""), qty,
+      });
+      if (!iBuy || !removed.affected) throw conflict("Your cart changed. Review it before ordering.");
+    }
     const now = Date.now();
     // Hold stock and allocate the reference together. A failed insert or note
     // rolls both back, and a failed hold must never consume a reference.
@@ -356,7 +435,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     );
     if (!hold) throw conflict("Insufficient stock. Refresh the listing.");
     const o = tx.em.create(P2POrderEntity, {
-      id: newId("po"), ref: `P2P-${1000 + Number(hold.value)}`, adId: a.id, buyerId, sellerId, product, qty, price, amount,
+      id: chatOrderId ?? newId("po"), ref: `P2P-${1000 + Number(hold.value)}`, adId: a.id, buyerId, sellerId, product, qty, price, amount,
       paymentMethod: method, status: "pending_payment", createdAt: now, expiresAt: now + a.payWindowMin * MIN, buyerEmail,
       // automatic delivery is copied now, so later edits of the ad don't change what this buyer gets
       deliveryLink: iBuy ? a.deliveryLink : null, deliveryFile: iBuy ? a.deliveryFile : null,
@@ -427,7 +506,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     await tx.em.save(o);
     await this.sys(tx, o.id, "Seller confirmed the payment and released the goods. Order completed.");
     if (o.deliveryLink || o.deliveryFile) await this.sys(tx, o.id, READY_NOTE);
-    this.tell(tx, [o.buyerId], o, "Order completed", `${tx.user.name} confirmed your payment and released ${units(o.qty)} of ${o.product}.`);
+    this.tell(tx, [o.buyerId], o, "Order completed", `${tx.user.name} confirmed your payment and released ${units(o.qty)} of ${o.product}.`, { kind: "released" });
   }
 
   /** A confirmed cancellation closes the order immediately. Payments are external. */

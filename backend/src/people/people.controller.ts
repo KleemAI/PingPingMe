@@ -16,8 +16,8 @@ export class PeopleController {
   async list(@CurrentUser() u: User, @CurrentSession() sid?: string) {
     // Sample before reading so a concurrent write still triggers another sync.
     const version = await this.state.version();
-    const [{ chats, blocked }, groups, communities, starred] = await Promise.all([this.people.list(u), this.groups.list(u, sid), this.communities.list(u), this.people.starred(u)]);
-    return { chats, groups, communities, blocked, starred, version };
+    const [{ chats, blocked }, groups, communities, starred, shopChats] = await Promise.all([this.people.list(u), this.groups.list(u, sid), this.communities.list(u), this.people.starred(u), this.people.shopChats(u)]);
+    return { chats, shopChats, groups, communities, blocked, starred, version };
   }
 
   // Reuse the same visibility rules as /people. Never return another device's key box.
@@ -41,7 +41,7 @@ export class PeopleController {
     return this.people.directory(u, offset);
   }
 
-  @Get("search") search(@CurrentUser() u: User, @Query("q") q?: string) { return this.people.search(u, q); }
+  @Get("search") search(@CurrentUser() u: User, @Query("q") q?: string, @Query("shops") shops?: string) { return this.people.search(u, q, shops === "1"); }
 
   /** GET /people/groups/:id/members?q=&offset= — find members of a big group (50 at a time, admins first). */
   @Get("groups/:id/members") members(@CurrentUser() u: User, @Param("id") id: string, @Query("q") q?: string, @Query("offset") offset?: string) {

@@ -185,7 +185,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
         return data.result;
       }
       if (okText) toast(okText);
-      if ((type.startsWith("task.") || type === "pm.read") && Number.isSafeInteger(data.version)) {
+      if ((type.startsWith("task.") || type === "pm.read" || type === "p2p.shop.message" || type === "p2p.shop.turn" || type === "p2p.shop.toggle") && Number.isSafeInteger(data.version)) {
         // These writes are complete at commit. No delayed delivery check is needed.
         await Promise.all([syncState(data.version), peopleFeed.load(data.version)]);
         return data.result;

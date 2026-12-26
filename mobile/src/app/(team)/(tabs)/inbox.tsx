@@ -11,6 +11,7 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { router, Tabs, useLocalSearchParams } from "expo-router";
 import { teamInbox, directSearch } from "@/shared/contactPicker";
 import { validPhone, indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
+import { ShopThreads } from "@/components/ShopThreads";
 import { membersLabel, usePersonalChats } from "@/lib/people";
 import { Ionicons } from "@expo/vector-icons";
 import { useTeam } from "@/lib/store";
@@ -98,7 +99,7 @@ export default function Inbox() {
     ? [...newChatCandidates(db, kind, term), ...(combined ? newChatCandidates(db, "business", term) : [])]
     : [], [work, db, kind, term, combined]);
   // group chats live in the Customer inbox too (customers and the team together)
-  const { chats: personal, groups, reload } = usePersonalChats();
+  const { chats: personal, shopChats, groups, reload } = usePersonalChats();
   useEffect(() => { if (personal) mark("rows"); }, [personal]);
   const typingByChat = useTypingAll();
   // offline / a failed request: stop waiting for them after a while and show what we have
@@ -136,6 +137,7 @@ export default function Inbox() {
     ...shownChats.map((pc) => ({ id: pc.id, at: pc.lastMessageAt, pc })),
   ];
   // a search lists every match newest first; otherwise the folder tab's chats, pinned on top
+  const showShops = !term.text && combined && filter === "all" && shopChats.length > 0;
   const rows = term.text ? rowsAll.sort((a, b) => b.at - a.at) : arrange(rowsAll, ix, tab, refOf, (x) => x.at);
   // folder badges: unread chats of this inbox (blocked contacts left out)
   const allChats: Item[] = [
@@ -255,7 +257,8 @@ export default function Inbox() {
           setCreate(false);
           if ("person" in entry) {
             const p=entry.person;
-            router.push({pathname:"/people/[id]",params:entry.chatId?{id:entry.chatId}:{id:"new",userId:p.id,name:p.name,role:p.role}});
+            if (p.shopOnly) router.push({ pathname: "/p2p/shop-chat/[id]", params: { id: p.id } });
+            else router.push({pathname:"/people/[id]",params:entry.chatId?{id:entry.chatId}:{id:"new",userId:p.id,name:p.name,role:p.role,catalog:p.hasCatalog?"1":""}});
           } else if(entry.conversationId) router.push({pathname:"/chat/[id]",params:{id:entry.conversationId}});
           else void startChat({key:entry.id,name:entry.name,sub:entry.subtitle,contactId:entry.contactId,app:false});
         }}
@@ -282,7 +285,8 @@ export default function Inbox() {
         extraData={typingByChat}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.listContent}
-        ListEmptyComponent={fresh.length || extra.length ? undefined : kind === "business" && term.digits.length >= 8
+        ListHeaderComponent={showShops ? <ShopThreads threads={shopChats} /> : undefined}
+        ListEmptyComponent={showShops || fresh.length || extra.length ? undefined : kind === "business" && term.digits.length >= 8
           ? <View style={{ padding: 24, gap: 10, alignItems: "center" }}>
               <T muted>Nobody with this number yet.</T>
               <Button icon="person-add-outline" title={`Add ${q.trim()} as a new ${kind === "business" ? "contact" : "customer"}`} onPress={() => setAdding(true)} />

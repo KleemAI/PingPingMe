@@ -10,6 +10,11 @@ import type { Merchant, P2PAd } from "@/lib/p2p-types";
 import { Avatar, Pill, T } from "./ui";
 import { GlassCard, GlassPill, useGlass } from "./p2p/glass";
 
+export const shopIcons = {
+  catalog: "storefront-outline", cart: "cart-outline",
+  support: "headset-outline", history: "time-outline",
+} as const;
+
 /** Name, verified tick and trust numbers — shown wherever a trader appears. */
 export function MerchantLine({ m, size = 40, link = true }: { m: Merchant; size?: number; link?: boolean }) {
   const { c } = useTheme();
@@ -18,10 +23,10 @@ export function MerchantLine({ m, size = 40, link = true }: { m: Merchant; size?
       <Avatar name={m.name} size={size} />
       <View style={{ flexShrink: 1, gap: 1 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <T weight="600" numberOfLines={1}>{m.name}</T>
+          <T weight="600" numberOfLines={1} style={{ flexShrink: 1 }}>{m.name}</T>
           {m.verified && <Ionicons name="checkmark-circle" size={15} color={c.accentStrong} accessibilityLabel="Verified" />}
         </View>
-        <T muted size={12}>{m.trades + m.cancelled === 0 ? "New member" : `${m.trades} trades · ${completionText(m)} completion · 👍 ${positiveText(m)}`}</T>
+        <T muted size={12}>{m.trades + m.cancelled === 0 ? "New member" : `${m.trades} ${m.trades === 1 ? "trade" : "trades"} · ${completionText(m)} completion · 👍 ${positiveText(m)}`}</T>
       </View>
     </View>
   );
@@ -81,14 +86,19 @@ export function categoryIcon(category?: string): IconName {
   return "pricetag-outline";
 }
 
-/** The listing's picture (or a dark tile with its category icon). */
+/** A compact cover for a product or its category. */
 export function ListingImage({ ad, size, radius = 16, previewOnly = false }: { ad: P2PAd; size: number; radius?: number; previewOnly?: boolean }) {
-  const g = useGlass();
+  const { tone } = useTheme();
+  const icon = categoryIcon(ad.category);
+  const accent = tone(icon === "book-outline" ? "teal" : icon === "cube-outline" || icon === "game-controller-outline" ? "violet" : "blue");
   return (
-    <View style={{ width: size, height: size, borderRadius: radius, overflow: "hidden", backgroundImage: g.tile, borderWidth: 1, borderColor: g.border, alignItems: "center", justifyContent: "center" }}>
+    <View style={{ width: size, height: size, borderRadius: radius, overflow: "hidden", backgroundColor: accent.bg, alignItems: "center", justifyContent: "center" }}>
       {ad.image
         ? <ProductGallery product={ad} name={ad.product} previewOnly={previewOnly} />
-        : <Ionicons name={categoryIcon(ad.category)} size={size * 0.42} color={g.muted} />}
+        : <>
+          <View style={{ position: "absolute", width: size, height: size, borderRadius: size, top: -size * 0.54, right: -size * 0.36, backgroundColor: accent.bg }} />
+          <Ionicons name={icon} size={size * 0.46} color={accent.fg} />
+        </>}
     </View>
   );
 }
@@ -126,7 +136,8 @@ function SellerLine({ m, category }: { m?: Merchant; category?: string }) {
         {m.verified && <View style={{ position: "absolute", right: -3, bottom: -3, backgroundColor: g.screen, borderRadius: 9 }}><Ionicons name="checkmark-circle" size={16} color={c.accentStrong} accessibilityLabel="Verified" /></View>}
       </View>
       <Text numberOfLines={2} style={{ flex: 1, minWidth: 0, color: g.text, fontSize: 14.5 }}>{handle(m)}</Text>
-      <Ionicons name="chevron-forward" size={18} color={g.muted} />
+      <Text style={{ color: g.accent, fontSize: 13, fontWeight: "600" }}>Catalog</Text>
+      <Ionicons name="chevron-forward" size={16} color={g.accent} />
     </Pressable>
   );
 }

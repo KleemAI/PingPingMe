@@ -27,7 +27,7 @@ export function createPeopleFeed() {
         // The built-in demo backend has no personal chat endpoint.
         const data: Partial<PeoplePayload> & { version?: number } = response.ok ? await response.json() : {};
         snapshot = {
-          chats: data.chats ?? [], groups: data.groups ?? [], communities: data.communities ?? [], blocked: data.blocked ?? [],
+          shopChats: data.shopChats ?? [], chats: data.chats ?? [], groups: data.groups ?? [], communities: data.communities ?? [], blocked: data.blocked ?? [],
           starred: new Set((data.starred ?? []).map((item) => item.messageId)),
         };
         // GET /people samples its version before reading. A newer response can already cover a queued event.

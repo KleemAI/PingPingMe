@@ -298,7 +298,7 @@ function PlainAttachment({ a, onLongPress, onPressInstead }: { a: Attachment } &
 export type PickedFile = { uri: string; name: string; mimeType?: string; file?: Blob };
 
 /** Mic button: tap to record, tap again to review (m4a, up to 5 minutes). Hidden in the web preview. */
-export function VoiceRecordButton({ onRecorded, disabled, hideIdle }: { hideIdle?: boolean; onRecorded: (f: PickedFile) => Promise<boolean>; disabled?: boolean }) {
+export function VoiceRecordButton({ onRecorded, disabled, hideIdle, shop }: { shop?: boolean; hideIdle?: boolean; onRecorded: (f: PickedFile) => Promise<boolean>; disabled?: boolean }) {
   const { c } = useTheme();
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const st = useAudioRecorderState(recorder, 250);
@@ -393,8 +393,8 @@ export function VoiceRecordButton({ onRecorded, disabled, hideIdle }: { hideIdle
   }
   if (hideIdle) return null;
   return (
-    <Pressable accessibilityRole="button" onPress={start} disabled={disabled || starting} hitSlop={6} style={{ width: 46, height: 46, alignItems: "center", justifyContent: "center", borderRadius: 23, backgroundColor: c.primary, opacity: disabled ? 0.4 : 1 }} accessibilityLabel="Record a voice note">
-      <Ionicons name="mic-outline" size={22} color={c.onPrimary} />
+    <Pressable accessibilityRole="button" onPress={start} disabled={disabled || starting} hitSlop={6} style={{ width: 46, height: 46, alignItems: "center", justifyContent: "center", borderRadius: 23, backgroundColor: shop ? "#1671dc" : c.primary, opacity: disabled ? 0.4 : 1 }} accessibilityLabel="Record a voice note">
+      <Ionicons name="mic-outline" size={22} color={shop ? "#fff" : c.onPrimary} />
     </Pressable>
   );
 }

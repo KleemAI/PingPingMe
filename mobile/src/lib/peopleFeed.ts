@@ -1,6 +1,7 @@
 import type { Community, GroupChat, Person, PersonalChat } from "./types";
 
 export type PeopleSnapshot = {
+  shopChats?: import("../shared/chatShop").ShopThread[];
   chats: PersonalChat[];
   groups: GroupChat[];
   communities: Community[];
@@ -80,7 +81,7 @@ export function createPeopleFeed(server: string, token: string | null) {
         if (!response.ok) continue;
         const data = await response.json();
         snapshot = {
-          chats: data.chats ?? [], groups: data.groups ?? [], communities: data.communities ?? [], blocked: data.blocked ?? [],
+          shopChats: data.shopChats ?? [], chats: data.chats ?? [], groups: data.groups ?? [], communities: data.communities ?? [], blocked: data.blocked ?? [],
           starred: new Set((data.starred ?? []).map((item: { messageId: string }) => item.messageId)),
         };
         revision = Number.isSafeInteger(data.version) ? data.version : -1;

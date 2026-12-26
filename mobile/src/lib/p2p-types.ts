@@ -11,6 +11,7 @@ export type PayTo = { upi?: string; bank?: string; accountName: string };
 
 /** A user who trades on P2P. Every user can be a buyer; sellers are team, resellers and verified customers. */
 export type Merchant = {
+  shopBot?: boolean;
   id: string;
   name: string;
   kind: UserKind;
@@ -117,6 +118,7 @@ export type SellerApplication = {
 };
 
 export type P2PState = {
+  cart: { adId: string; sellerId: string; planId: string; qty: number }[];
   cancellations: { today: number; limit: number; nextBlockHours: number };
   sellerReview?: SellerReview;
   sellerApplications?: SellerApplication[]; // only admins receive the review queue
