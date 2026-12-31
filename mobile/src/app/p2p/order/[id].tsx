@@ -1,5 +1,6 @@
+import { openExternalLink } from "@/lib/openExternalLink";
 import { useEffect, useRef, useState } from "react";
-import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
+import { Platform, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
@@ -90,7 +91,7 @@ export default function OrderScreen() {
       else await Share.share({ message: text });
     } catch { /* closed */ }
   };
-  const openLink = (url: string) => { Linking.openURL(url).catch(() => toast("Couldn't open the link", "error")); };
+  const openLink = (url: string) => { openExternalLink(url).catch(() => toast("Couldn't open the link", "error")); };
   const markPaid = async () => {
     const att = proof ? await upload(proof) : undefined;
     await run("p2p.paid", { id: o.id, proof: att?.id }, "Seller notified");

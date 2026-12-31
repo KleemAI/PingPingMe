@@ -1,5 +1,7 @@
+import { openExternalLink } from "@/lib/openExternalLink";
+import { notice } from "@/components/Confirm";
 import { useState } from "react";
-import { Linking, View } from "react-native";
+import { View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useTeam } from "@/lib/store";
 import type { Availability } from "@/lib/types";
@@ -36,8 +38,8 @@ export default function ResellerDetail() {
           </View>
           <T muted size={13.5}>{r.contactPerson}</T>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
-            <Button small variant="outline" icon="call-outline" title="Call" onPress={() => Linking.openURL(`tel:${r.phone}`)} />
-            <Button small variant="outline" icon="mail-outline" title="Email" onPress={() => Linking.openURL(`mailto:${r.email}`)} />
+            <Button small variant="outline" icon="call-outline" title="Call" onPress={() => openExternalLink(`tel:${r.phone}`, r.name).catch(() => notice("Could not open the phone dialer"))} />
+            <Button small variant="outline" icon="mail-outline" title="Email" onPress={() => openExternalLink(`mailto:${r.email}`)} />
           </View>
         </View>
         <View style={{ paddingHorizontal: 14, paddingBottom: 14, gap: 6 }}>

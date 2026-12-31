@@ -1,5 +1,6 @@
+import { openExternalLink } from "@/lib/openExternalLink";
 import { useMemo, useState } from "react";
-import { FlatList, Image, Linking, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { FlatList, Image, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
@@ -116,7 +117,7 @@ export default function GroupSharedScreen() {
             renderItem={({ item }) => {
               if ("url" in item) return (
                 <SharedRow icon="link-outline" title={item.host} detail={item.url} meta={item.author + " · " + dayDivider(item.createdAt)}
-                  onPress={() => Linking.openURL(item.url).catch(() => toast("Couldn't open the link", "error"))} />
+                  onPress={() => openExternalLink(item.url).catch(() => toast("Couldn't open the link", "error"))} />
               );
               const file = item.file;
               const image = file.mime.startsWith("image/");

@@ -1,5 +1,6 @@
+import { openExternalLink } from "@/lib/openExternalLink";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Platform, Pressable, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, View } from "react-native";
 import { ScreenKeyboardAvoidingView } from "@/components/ScreenKeyboardAvoidingView";
 import { router, Stack } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -167,7 +168,7 @@ export default function NoteEditor() {
             // links open in the browser; the editor itself never navigates
             onShouldStartLoadWithRequest={(r) => {
               if (r.url.startsWith("about:") || r.url.startsWith("data:") || r.url === server || r.url === `${server}/`) return true;
-              if (/^(https?:|mailto:|tel:)/.test(r.url)) Linking.openURL(r.url).catch(() => {});
+              if (/^(https?:|mailto:|tel:)/i.test(r.url)) openExternalLink(r.url).catch(() => {});
               return false;
             }}
           />

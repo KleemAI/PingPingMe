@@ -1,6 +1,7 @@
+import { openExternalLink } from "@/lib/openExternalLink";
 import { AdReady } from "@/shared/adChoice";
 import { useEffect,useContext,useCallback, useRef, useState } from "react";
-import { AppState, ActivityIndicator, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { AppState, ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { ModalSafeArea } from "./ModalSafeArea";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -80,7 +81,7 @@ function Creative({ad,slot,onPromotion,close,context}:SponsoredProps & {ad:Serve
     if(ad.product){
       close();
       router.push({pathname:"/p2p/trade/[id]",params:{id:ad.product.id}});
-    }else void Linking.openURL(ad.url).catch(()=>{});
+    }else void openExternalLink(ad.url).catch(()=>{});
   };
   const media=video
     ? <AdVideo url={ad.assetUrl} compact={!full} ready={ready} close={close}/>

@@ -55,7 +55,7 @@ export function ConfirmHost() {
   const call = open?.call;
   const callIcon = call?.media === "video" ? "videocam" : "call";
   const mainAction = (
-    <Pressable onPress={() => done(true)} accessibilityRole="button" style={state => [mainActionStyle(state), call && { flexDirection: "row", gap: 8 }]}>
+    <Pressable onPress={() => done(true)} accessibilityRole="button" style={state => [mainActionStyle(state), call && { borderRadius: 26, minHeight: 52, flexDirection: "row", gap: 8 }]}>
       {call && <Ionicons accessible={false} name={callIcon} size={19} color={mainActionText} />}
       <T size={15.5} weight="700" color={mainActionText} style={{ textAlign: "center", flexShrink: 1 }}>{open?.ok ?? "OK"}</T>
     </Pressable>
@@ -64,32 +64,39 @@ export function ConfirmHost() {
   return (
     <Modal visible={!!open} transparent animationType="fade" onRequestClose={() => done(false)} statusBarTranslucent>
       <ModalSafeArea style={{ backgroundColor: "rgba(0,0,0,0.6)" }}>
-      <Pressable accessible={false} onPress={() => done(false)} style={{ flex: 1, alignItems: "center", justifyContent: call ? "flex-end" : "center", padding: call ? 12 : 18 }}>
+      <Pressable accessible={false} onPress={() => done(false)} style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 18 }}>
         {open && (
           <Pressable accessible={false} onPress={() => {}} accessibilityViewIsModal
             style={{ width: "100%", maxWidth: 380, backgroundColor: c.card, maxHeight: "95%", borderRadius: 24, borderWidth: 1, borderColor: c.border,
               paddingTop: 26, paddingHorizontal: 22, paddingBottom: 18, alignItems: "center", gap: 10, elevation: 12 }}>
             <ScrollView style={{flexShrink:1,alignSelf:"stretch"}} contentContainerStyle={{alignItems:"center",gap:8}}>
             {call ? (
-              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-                style={{ padding: 4, borderRadius: 44, backgroundColor: c.accentSoft, marginBottom: 6 }}>
-                <Avatar name={open.title} photo={call.photo} size={80} icon={call.group ? "people" : undefined} />
-                <View style={{ position: "absolute", bottom: 0, right: 0, width: 34, height: 34, borderRadius: 17,
-                  backgroundColor: c.primary, borderWidth: 3, borderColor: c.card, alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name={callIcon} size={16} color={c.onPrimary} />
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 16, width: "100%" }}>
+                <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <Avatar name={open.title} photo={call.photo} size={60} icon={call.group ? "people" : undefined} />
+                  <View style={{ position: "absolute", bottom: -2, right: -3, width: 26, height: 26, borderRadius: 13,
+                    backgroundColor: c.primary, borderWidth: 2, borderColor: c.card, alignItems: "center", justifyContent: "center" }}>
+                    <Ionicons name={callIcon} size={14} color={c.onPrimary} />
+                  </View>
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <T size={20} weight="700">{open.title}</T>
+                  <T size={15} muted>{open.message}</T>
                 </View>
               </View>
-            ) : <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: c.card2, alignItems: "center", justifyContent: "center", marginBottom: 4 }}>
-              <Ionicons name={icon} size={30} color={color} />
-            </View>}
-            <T size={call ? 22 : 19} weight="700" style={{ textAlign: "center" }}>{open.title}</T>
-            {!!open.message && <T size={14.5} muted style={{ textAlign: "center", lineHeight: 21 }}>{open.message}</T>}
+            ) : <>
+              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: c.card2, alignItems: "center", justifyContent: "center", marginBottom: 4 }}>
+                <Ionicons name={icon} size={30} color={color} />
+              </View>
+              <T size={19} weight="700" style={{ textAlign: "center" }}>{open.title}</T>
+              {!!open.message && <T size={14.5} muted style={{ textAlign: "center", lineHeight: 21 }}>{open.message}</T>}
+            </>}
             </ScrollView>
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 12, alignSelf: "stretch" }}>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: call ? 16 : 12, alignSelf: "stretch" }}>
               {open.confirmFirst && mainAction}
               {open.cancel !== null && (
                 <Pressable onPress={() => done(false)} accessibilityRole="button"
-                  style={open.matchActionStyle ? mainActionStyle : ({ pressed }) => ({ flex: 1, minHeight: 48, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.accentSoft : c.card2, borderWidth: 1, borderColor: c.border })}>
+                  style={open.matchActionStyle ? mainActionStyle : ({ pressed }) => ({ flex: 1, minHeight: call ? 52 : 48, borderRadius: call ? 26 : 16, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.accentSoft : c.card2, borderWidth: 1, borderColor: c.border })}>
                   <T size={15.5} weight={open.matchActionStyle ? "700" : "600"} color={open.matchActionStyle ? mainActionText : undefined}>{open.cancel ?? "Cancel"}</T>
                 </Pressable>
               )}
