@@ -27,11 +27,10 @@ export function IncomingCall() {
   const [pulse] = useState(() => new Animated.Value(0));
   // rings only on screen: in the background the phone-style call notification rings instead (modules/call-notify)
   const [active, setActive] = useState(AppState.currentState === "active");
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [hiddenPreviewId, setHiddenPreviewId] = useState<string | null>(null);
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => {
       setActive(s === "active");
-      if (s !== "active") setPreviewId(null);
     });
     return () => sub.remove();
   }, []);
@@ -93,7 +92,6 @@ export function IncomingCall() {
 
   const [failedId, setFailedId] = useState<string | null>(null);
   const previewFailed = useCallback(() => {
-    setPreviewId(null);
     if (id) { setFailedId(id); setCameraOffFor(id); }
   }, [id, setCameraOffFor]);
 
@@ -107,57 +105,61 @@ export function IncomingCall() {
 
 
   if (video) {
-    const preview = previewId === incoming.id && active && !answering && !cameraOff;
+    const canPreview = callsAvailable && active && !answering && !cameraOff;
+    const preview = canPreview && hiddenPreviewId !== incoming.id;
     const name = group ? incoming.groupName ?? "Group call" : who;
     const unavailable = failedId === incoming.id;
     return (
-      <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => setPreviewId(null)}>
+      <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => setHiddenPreviewId(incoming.id)}>
         <View style={{ flex: 1, backgroundColor: "#10232d" }}>
-          {preview && <RingingPreview onFailure={previewFailed} />}
+          {preview && <RingingPreview key={incoming.id} onFailure={previewFailed} />}
           <View pointerEvents="none" style={{ position: "absolute", inset: 0, backgroundImage: preview
             ? "linear-gradient(180deg, rgba(0,0,0,0.75), rgba(0,0,0,0.04) 42%, rgba(0,0,0,0.85))"
             : "linear-gradient(155deg, #133c43, #142634 48%, #081219)" }} />
           <ModalSafeArea>
             <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingTop: 40, paddingBottom: 32, gap: 24 }}>
-              <View style={{ alignItems: "center", gap: 10 }}>
-                <Text accessibilityRole="header" numberOfLines={2} style={{ fontSize: 32, color: "white", textAlign: "center", fontWeight: "600" }}>{name}</Text>
-                <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-                  <Ionicons name="videocam" size={20} color="#fff" />
-                  <Text style={{ color: "white", fontSize: 17 }}>Incoming video call</Text>
+              <View style={{ alignItems: "center", gap: 12 }}>
+                <View style={{ flexDirection: "row", gap: 9, alignItems: "center", backgroundColor: "#063e36", paddingHorizontal: 16, paddingVertical: 9, borderRadius: 24 }}>
+                  <Ionicons name="videocam" size={24} color="#69f4be" />
+                  <Text style={{ color: "#a0ffda", fontSize: 18, fontWeight: "700", flexShrink: 1 }}>Incoming video call</Text>
                 </View>
+                <Avatar name={name} size={64} icon={group ? "people" : undefined} />
+                <Text accessibilityRole="header" numberOfLines={2} style={{ fontSize: 30, color: "white", textAlign: "center", fontWeight: "600" }}>{name}</Text>
                 {group && <Text style={{ color: "#fff" }}>{who} is calling</Text>}
               </View>
-              {!preview && <View style={{ alignItems: "center", gap: 24 }}>
-                <View style={{ padding: 10 }}>
-                  <Animated.View style={{ position: "absolute", inset: 0, borderRadius: 88, backgroundColor: "#49968d", opacity: ring, transform: [{ scale }] }} />
-                  <Avatar name={name} size={144} icon={group ? "people" : undefined} />
-                </View>
-                {callsAvailable && !cameraOff && <Pressable accessibilityRole="button" disabled={answering} onPress={() => setPreviewId(incoming.id)}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 14 }}>
-                  <Ionicons name="camera-outline" size={20} color="white" />
-                  <Text style={{ fontSize: 16, color: "white" }}>Preview</Text>
-                </Pressable>}
-              </View>}
+              {canPreview && !preview && (
+                <Pressable accessibilityRole="button"
+                  accessibilityLabel="Preview camera" onPress={() => setHiddenPreviewId(null)}
+                  style={({ pressed }) => ({ width: "90%", maxWidth: 340, minHeight: 164, paddingVertical: 20, borderRadius: 24, overflow: "hidden",
+                    backgroundColor: "#081b24", borderWidth: 1, borderColor: "#ffffff30", opacity: pressed ? 0.8 : 1,
+                    alignItems: "center", justifyContent: "center", gap: 14 })}>
+                  <View style={{ width: 86, height: 86, justifyContent: "center", alignItems: "center" }}>
+                    <Animated.View style={{ position: "absolute", inset: 0, borderRadius: 43, backgroundColor: "#137b66", opacity: ring, transform: [{ scale }] }} />
+                    <Ionicons name="videocam" size={46} color="#73f5c7" />
+                  </View>
+                  <Text style={{ color: "white", fontSize: 16, fontWeight: "600" }}>Preview camera</Text>
+                </Pressable>
+              )}
               <View style={{ width: "100%", maxWidth: 440, gap: 24 }}>
                 {callsAvailable ? <View style={{ alignItems: "center", gap: 12 }}>
                   <Text accessibilityLiveRegion="polite" style={{ color: "#f1f5f9", textAlign: "center", fontSize: 14 }}>
                     {cameraOff ? (unavailable ? "Camera unavailable. You’ll answer with video off." : "You’ll answer with your camera off") : preview ? "Only you can see this preview" : "Video starts when you answer"}
                   </Text>
                   <Pressable disabled={answering} accessibilityRole="button" onPress={() => {
-                    setPreviewId(null);
+                    setHiddenPreviewId(null);
                     setFailedId(null);
                     setCameraOffFor(cameraOff ? null : incoming.id);
                   }} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 22, paddingVertical: 14, borderRadius: 28,
-                    backgroundColor: cameraOff ? "white" : "#24343deb", borderWidth: 1, borderColor: "#ffffff40", opacity: pressed ? 0.7 : 1 })}>
-                    <Ionicons name={cameraOff ? "videocam" : "videocam-off"} size={22} color={cameraOff ? "#101d24" : "white"} />
-                    <Text style={{ flexShrink: 1, color: cameraOff ? "#101d24" : "white", fontSize: 16, fontWeight: "600" }}>{cameraOff ? "Turn on your video" : "Turn off your video"}</Text>
+                    backgroundColor: cameraOff ? "#24343deb" : "white", borderWidth: 1, borderColor: "#ffffff40", opacity: pressed ? 0.7 : 1 })}>
+                    <Ionicons name={cameraOff ? "videocam" : "videocam-off"} size={22} color={cameraOff ? "white" : "#101d24"} />
+                    <Text style={{ flexShrink: 1, color: cameraOff ? "white" : "#101d24", fontSize: 16, fontWeight: "600" }}>{cameraOff ? "Turn on your video" : "Turn off your video"}</Text>
                   </Pressable>
                 </View> : <Text style={{ color: "white", textAlign: "center" }}>Update the app to answer calls</Text>}
               </View>
             </ScrollView>
             <View style={{ alignSelf: "center", width: "100%", maxWidth: 480, paddingHorizontal: 20, paddingBottom: 24, flexDirection: "row", justifyContent: "space-around", alignItems: "flex-end" }}>
-              {callsAvailable ? <SwipeAction key={incoming.id + "-decline"} decline pulse={pulse} light icon="call" onSwipe={() => { setPreviewId(null); decline(); }} answering={answering} /> : <RoundButton light bg="#e93648" icon="call" label="Decline" onPress={() => { setPreviewId(null); decline(); }} rotate answering={answering} />}
-              {callsAvailable && <SwipeAction key={incoming.id} pulse={pulse} light icon={cameraOff ? "call" : "videocam"} onSwipe={() => { setPreviewId(null); void answer(incoming.id, cameraOff); }} answering={answering} />}
+              {callsAvailable ? <SwipeAction key={incoming.id + "-decline"} decline pulse={pulse} light icon="call" onSwipe={() => { decline(); }} answering={answering} /> : <RoundButton light bg="#e93648" icon="call" label="Decline" onPress={() => { decline(); }} rotate answering={answering} />}
+              {callsAvailable && <SwipeAction key={incoming.id} pulse={pulse} light icon={cameraOff ? "call" : "videocam"} onSwipe={() => { void answer(incoming.id, cameraOff); }} answering={answering} />}
             </View>
           </ModalSafeArea>
         </View>

@@ -4,7 +4,7 @@ import type { MediaStream } from "@livekit/react-native-webrtc";
 
 // A local camera surface only. No microphone, room, or published track.
 export function RingingPreview({ onFailure }: { onFailure: () => void }) {
-  // Load only after the user requests Preview on a build with WebRTC.
+  // Load WebRTC only while the foreground video call is previewing.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { RTCView, mediaDevices } = require("@livekit/react-native-webrtc") as typeof import("@livekit/react-native-webrtc");
   const [url, setUrl] = useState<string>();
