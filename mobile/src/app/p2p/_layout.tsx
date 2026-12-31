@@ -21,6 +21,7 @@ export default function P2PLayout() {
         <Stack.Screen name="shop-chat/[id]" options={{ title: "Shop menu" }} />
         <Stack.Screen name="merchant/[id]" options={{ title: "Seller shop" }} />
         <Stack.Screen name="new-ad" options={{ title: "Sell a product", presentation: "modal" }} />
+        <Stack.Screen name="ad-privacy" options={{ title: "Ad privacy & interests" }} />
         <Stack.Screen name="appeals" options={{ title: "P2P appeals" }} />
       </Stack>
     </P2PProvider>

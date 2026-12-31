@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { subtotal } from "@/mobile/src/shared/p2pMoney";
+import { promotionFor } from "@/mobile/src/shared/advertising";
 import { Clock, Mail, Megaphone, Paperclip, Settings2, X } from "lucide-react";
 import { completionText, inr, positiveText, useP2P, type AdOptions } from "@/lib/p2p/store";
 import type { P2PAd, P2PAttachment, PaymentMethod } from "@/lib/p2p/types";
@@ -175,8 +176,11 @@ export default function MyAds() {
           </div>
           {toggleErr && <p role="alert" className="rounded-[14px] border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm font-medium text-[var(--danger)]">{toggleErr}</p>}
           {mine.length === 0 && <Card><Empty icon={Megaphone} title="No products yet" text="Use the form to add your first product." /></Card>}
-          {mine.map((a) => (
+          {mine.map((a) => {
+            const promotion = promotionFor(a,s.meId);
+            return (
             <Card key={a.id} className="flex flex-wrap items-center gap-4 p-4">
+              {a.image && <img alt="" className="size-16 rounded-xl object-cover" src={`/api/files/${encodeURIComponent(a.image.id)}`} />}
               <div className="min-w-[200px] flex-1">
                 <div className="flex items-center gap-2">
                   <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${a.side === "sell" ? "chip-on" : "border border-[var(--border-strong)] text-[var(--text)]"}`}>{a.side === "sell" ? "Sell" : "Buy"}</span>
@@ -190,12 +194,20 @@ export default function MyAds() {
                 <div className="text-lg font-semibold">{inr(a.price)} <span className="text-[12.5px] font-normal text-[var(--muted)]">/ unit</span></div>
                 <div className="text-[12.5px] text-[var(--muted)]">{a.availableQty} available · {held(a.id)} held</div>
               </div>
-              {a.side === "sell" && (
+              {a.side === "sell" && <div className="ml-auto flex flex-wrap items-center gap-2">
+                {promotion.product && <Link href={`/p2p/advertising?product=${encodeURIComponent(a.id)}`}
+                  className="flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--on-primary)] transition hover:brightness-95">
+                  <Megaphone size={16} /> Promote
+                </Link>}
+                {!promotion.product && <button type="button" disabled title={promotion.reason}
+                  className="flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--hover)] px-4 text-sm font-semibold text-[var(--muted)]">
+                  <Megaphone size={16} /> Promote
+                </button>}
                 <button type="button" disabled={saving} onClick={() => { if (editing === a.id) return setEditing(null); setEditing(a.id); editPhotos.reset(a); setEo(optOf(a)); setEditErr(""); }} aria-expanded={editing === a.id}
-                  className="ml-auto flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-4 text-sm font-semibold transition hover:bg-[var(--hover)]">
+                  className="flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-4 text-sm font-semibold transition hover:bg-[var(--hover)]">
                   <Settings2 size={15} /> Edit listing
                 </button>
-              )}
+              </div>}
               {a.pendingReason ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[13px] font-semibold text-amber-900 dark:text-amber-200">
                   <Clock size={15} aria-hidden />
@@ -205,6 +217,7 @@ export default function MyAds() {
                 className={`${a.side === "sell" ? "" : "ml-auto "}min-h-10 min-w-24 rounded-full px-4 text-sm font-semibold transition ${a.online ? "bg-[var(--accent)] text-white shadow-[var(--pill-glow)]" : "border border-[var(--border-strong)] text-[var(--muted)] hover:bg-[var(--hover)]"}`}>
                 {a.online ? "Online" : "Offline"}
               </button>}
+              {a.side==="sell" && promotion.reason && <p className="basis-full text-sm text-[var(--muted)]">{promotion.reason}</p>}
               {editing === a.id && (
                 <div className="basis-full space-y-3 border-t border-[var(--border)] pt-4">
                   {editPhotos.picker(saving)}
@@ -218,7 +231,7 @@ export default function MyAds() {
                 </div>
               )}
             </Card>
-          ))}
+          );})}
         </section>
 
         <Card className="min-w-0 flex-[1_1_380px] p-5">

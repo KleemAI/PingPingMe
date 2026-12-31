@@ -1,5 +1,6 @@
 "use client";
 
+import { AdChoice } from "@/components/AdChoice";
 import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createVersionSync } from "@/mobile/src/shared/versionSync";
 import { meetingCode } from "@/mobile/src/shared/meetings";
@@ -218,7 +219,7 @@ export function StoreProvider({ children, expect }: { children: React.ReactNode;
 
   return (
     <StoreCtx.Provider value={{ state, peopleFeed, act, refresh, toast, upload, now }}>
-      <CallProvider>{children}<NewOrderAlert /></CallProvider>
+      <CallProvider><AdChoice user={state?.me.id}>{children}</AdChoice><NewOrderAlert /></CallProvider>
       <LiveNotices />
       <ConfirmHost />
       <div className="pointer-events-none fixed bottom-4 left-1/2 z-[220] flex -translate-x-1/2 flex-col items-center gap-2">

@@ -135,9 +135,13 @@ function SellerLine({ m, category }: { m?: Merchant; category?: string }) {
         <Ionicons name={categoryIcon(category)} size={18} color={g.text} />
         {m.verified && <View style={{ position: "absolute", right: -3, bottom: -3, backgroundColor: g.screen, borderRadius: 9 }}><Ionicons name="checkmark-circle" size={16} color={c.accentStrong} accessibilityLabel="Verified" /></View>}
       </View>
-      <Text numberOfLines={2} style={{ flex: 1, minWidth: 0, color: g.text, fontSize: 14.5 }}>{handle(m)}</Text>
-      <Text style={{ color: g.accent, fontSize: 13, fontWeight: "600" }}>Catalog</Text>
-      <Ionicons name="chevron-forward" size={16} color={g.accent} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text numberOfLines={1} style={{ color: g.text, fontSize: 14.5 }}>{handle(m)}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          <Text style={{ color: g.accent, fontSize: 13, fontWeight: "600" }}>Catalog</Text>
+          <Ionicons name="chevron-forward" size={14} color={g.accent} />
+        </View>
+      </View>
     </Pressable>
   );
 }
@@ -154,19 +158,27 @@ export function InstantBadge() {
   );
 }
 
-export function ListingCard({ ad, m }: { ad: P2PAd; m?: Merchant }) {
+export function ListingCard({ ad, m, onSponsoredOpen }: { ad: P2PAd; m?: Merchant; onSponsoredOpen?: () => void }) {
   const g = useGlass();
   const { now } = useStore();
   const isNew = now - ad.createdAt < 7 * 86_400_000;
-  const open = () => router.push({ pathname: "/p2p/trade/[id]", params: { id: ad.id } });
+  const open = () => {
+    onSponsoredOpen?.();
+    router.push({ pathname: "/p2p/trade/[id]", params: { id: ad.id } });
+  };
   const label = ad.featured ? "FEATURED:" : (ad.category ?? "Product").toUpperCase();
   return (
-    <GlassCard onPress={open} radius={16} style={{ padding: 16, gap: 12 }}>
+    <GlassCard onPress={open} radius={16} style={{ padding: 16, gap: 12, ...(onSponsoredOpen && {borderColor:g.accent}) }}>
       <View style={{ flexDirection: "row", gap: 14 }}>
         <ListingImage ad={ad} size={108} previewOnly />
         <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
           <View style={{ gap: 1 }}>
-            <Text style={{ color: g.muted, fontSize: 12, fontWeight: "600", letterSpacing: 0.4 }}>{label}</Text>
+            {onSponsoredOpen ? (
+              <View style={{alignSelf:"flex-start",flexDirection:"row",alignItems:"center",gap:5,backgroundColor:g.accentSoft,borderRadius:7,paddingVertical:4,paddingHorizontal:8,marginBottom:4}}>
+                <Ionicons name="megaphone-outline" size={13} color={g.accent}/>
+                <Text style={{fontSize:12,fontWeight:"600",color:g.accent}}>Sponsored</Text>
+              </View>
+            ) : <Text style={{ color: g.muted, fontSize: 12, fontWeight: "600", letterSpacing: 0.4 }}>{label}</Text>}
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <Text numberOfLines={2} style={{ color: g.text, fontSize: 18, fontWeight: "600", flexShrink: 1 }}>{ad.product}</Text>
               {isNew && <View style={{ backgroundColor: g.field, borderWidth: 1, borderColor: g.border, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 }}><Text style={{ color: g.text, fontSize: 11.5, fontWeight: "600" }}>New</Text></View>}

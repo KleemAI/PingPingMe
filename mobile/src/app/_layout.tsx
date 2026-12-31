@@ -1,5 +1,6 @@
 import "@/lib/warmSession";
 import { TypographyProvider, useAppFont } from "@/components/Typography";
+import { AdChoice } from "@/components/AdChoice";
 import { MessageAlerts } from "@/components/MessageAlerts";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -47,7 +48,7 @@ function Root() {
     <CallProvider>
     <View style={{ flex: 1, backgroundColor: c.screen }}>
       <StatusBar style={dark ? "light" : "dark"} />
-      <NavigationViewport>
+      <AdChoice><NavigationViewport>
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: c.header },
@@ -84,7 +85,7 @@ function Root() {
         <Stack.Screen name="office/[id]" options={{ title: "Spreadsheet" }} />
         <Stack.Screen name="scanner" options={{ title: "Scanner" }} />
       </Stack>
-      </NavigationViewport>
+      </NavigationViewport></AdChoice>
       <Toasts />
       {state && token && <MessageAlerts key={state.me.id} />}
       <NewOrderAlert />

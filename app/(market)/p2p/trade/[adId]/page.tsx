@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState,useEffect } from "react";
+import Sponsored from "@/components/Sponsored";
+import { dwell } from "@/mobile/src/shared/useFeed";
+import { marketTopics } from "@/mobile/src/shared/advertising";
 import { firstPlanId, offer, subtotal } from "@/mobile/src/shared/p2pMoney";
 import { ChevronLeft, Clock, Mail, ShieldCheck } from "lucide-react";
 import { inr, isEmail, SELL_BLOCKED, useP2P } from "@/lib/p2p/store";
@@ -17,6 +20,11 @@ export default function TradePage() {
   const fromCart = query.get("cart") === "1";
   const { ad, merchant, placeOrder, s, canSell } = useP2P();
   const a = ad(adId);
+  useEffect(()=>{if(!a?.product||a.merchantId===s.meId)return; const track=dwell(fetch,s.meId,(a.category??"")+" "+a.product,a.id);
+    const update=()=>track(!document.hidden);
+    update();document.addEventListener("visibilitychange",update);
+    return ()=>{track(false);document.removeEventListener("visibilitychange",update);};
+  },[s.meId,a]);
   // a listing with plans (e.g. 1 month · 3 months): the order is for one plan, at that plan's price
   const [planId, setPlanId] = useState(() => a ? firstPlanId(a, query.get("plan") ?? undefined) : "");
   const saved = fromCart && s.cart?.find(row => row.adId === adId && row.planId === planId);
@@ -37,6 +45,7 @@ export default function TradePage() {
   const total = Number.isFinite(n) ? subtotal(price, n) : 0;
 
   const own = a.merchantId === s.meId;
+  const context=marketTopics((a.category??"")+" "+a.product)[0];
   const blocked = !iBuy && !canSell;
   const askEmail = iBuy && !!a.askEmail;
 
@@ -64,6 +73,7 @@ export default function TradePage() {
           <div className="text-[13px] text-[var(--muted)]">Step 1 of 3</div>
         </div>
       </div>
+      {!own&&!fromCart&&context&&<Sponsored slot="market" context={context} currentProduct={a.id}/>}
       <ol aria-label="Checkout steps" className="flex items-center gap-2 text-[13px]">
         {["Review", "Pay seller", "Delivery"].map((label, i) => (
           <li key={label} className="flex flex-1 items-center gap-2 last:flex-none">

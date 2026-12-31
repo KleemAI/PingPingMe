@@ -1,14 +1,20 @@
-import { useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { AppState } from "react-native";
+import { useCallback,useRef,useMemo, useState } from "react";
 import { savedShops } from "@/shared/sellerShop";
 import { FlatList, Pressable, ScrollView, View } from "react-native";
 import { Text } from "@/components/Typography";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useStore } from "@/lib/store";
 import { fromPrice, useP2P } from "@/lib/p2p";
 import { Empty, HeaderActions, Sheet, T } from "@/components/ui";
 import { ListingCard } from "@/components/P2P";
 import { GlassChips, GlassScreen, GlassSearch, useGlass } from "@/components/p2p/glass";
+import Sponsored from "@/components/Sponsored";
+import { dwell,useFeed } from "@/shared/useFeed";
+import { arrange, marketContext, marketInterest, marketResults, type MarketPromotion } from "@/shared/advertising";
 
 type Sort = "featured" | "price" | "fast" | "new";
 const SORTS: { id: Sort; label: string }[] = [
@@ -22,10 +28,14 @@ const SORTS: { id: Sort; label: string }[] = [
 export default function Market() {
   const g = useGlass();
   const insets = useSafeAreaInsets();
+  const {api}=useStore();
   const { s, merchant, reload } = useP2P();
   const [cat, setCat] = useState("All");
-  const [q, setQ] = useState("");
+  const {search,similar}=useLocalSearchParams<{similar?:string;search?:string}>();
+  const [q, setQ] = useState(typeof search==="string"?search.slice(0,80):"");
+  const context=marketContext(q,cat);
   const [sort, setSort] = useState<Sort>("featured");
+  const [promotion, setPromotion] = useState<MarketPromotion|null>(null);
   const [pick, setPick] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -41,6 +51,28 @@ export default function Market() {
       : sort === "fast" ? speed(a.merchantId) - speed(b.merchantId)
       : sort === "new" ? b.createdAt - a.createdAt
       : Number(b.featured) - Number(a.featured) || b.createdAt - a.createdAt);
+  const feed=useFeed(api,s.meId,similar);
+  const visible=useRef(new Map<string,(on:boolean)=>void>());
+  const active=useRef(false);
+  const config=useRef({itemVisiblePercentThreshold:65}).current;
+  useFocusEffect(useCallback(()=>{
+    feed.reload();
+    const update=(on:boolean)=>{active.current=on;visible.current.forEach(fn=>fn(on));};
+    update(AppState.currentState==="active");
+    const sub=AppState.addEventListener("change",v=>update(v==="active"));
+    return ()=>{update(false);sub.remove();};
+  },[feed.reload]));
+  const observe=useCallback(({changed}:{changed:{item:typeof list[number];isViewable:boolean}[]})=>{
+    for(const {item:a,isViewable} of changed){
+      visible.current.get(a.id)?.(false);
+      visible.current.delete(a.id);
+      if(isViewable){
+        const track=dwell(api,s.meId,(a.category??"")+" "+a.product,a.id,false);
+        visible.current.set(a.id,track);track(active.current);
+      }
+    }
+  },[api,s.meId]);
+  const { items, sponsoredId } = marketResults(arrange(list,feed.feed,feed.mode,similar,sort==="featured"), promotion, sort === "featured");
 
   return (
     <GlassScreen>
@@ -60,17 +92,20 @@ export default function Market() {
           </Pressable>
         ))}
       </ScrollView>}
-      <GlassSearch value={q} onChange={setQ} placeholder="Search products or sellers" onFilter={() => setPick(true)} filterOn={sort !== "featured"} />
-      {cats.length > 1 && <GlassChips items={cats} value={cat} onChange={setCat} />}
-      <FlatList
-        data={list}
+      <GlassSearch value={q} onChange={value=>{setQ(value);marketInterest(s.meId,value,api);}} placeholder="Search products or sellers" onFilter={() => setPick(true)} filterOn={sort !== "featured"} />
+      <Sponsored context={context} slot="market" onPromotion={setPromotion} />
+      {cats.length > 1 && <GlassChips items={cats} value={cat} onChange={v=>{setCat(v);marketInterest(s.meId,v,api,"category");}} />}
+      <GlassChips items={feed.tabs} value={feed.mode} onChange={v=>{feed.select(v as typeof feed.mode);feed.reload();}} />
+      <FlatList viewabilityConfig={config} onViewableItemsChanged={observe}
+        data={items}
         keyExtractor={(a) => a.id}
         refreshing={busy}
-        onRefresh={async () => { setBusy(true); await reload(); setBusy(false); }}
+        onRefresh={async () => { setBusy(true); feed.reload(); await reload(); setBusy(false); }}
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: cats.length > 1 ? 0 : 12, gap: 12, paddingBottom: 56 }}
-        ListEmptyComponent={<Empty icon="storefront-outline" title={term || cat !== "All" ? "Nothing matches" : "Nothing for sale yet"} text="Sell something of your own — it shows up here for everyone." />}
+        ListEmptyComponent={<Empty icon="storefront-outline" title={feed.mode!=="All"?"No products in this view":term || cat !== "All" ? "Nothing matches" : "Nothing for sale yet"} text="Try All or change your filters." />}
         ListFooterComponent={<Pressable onPress={() => router.push("/p2p/new-ad")} style={{ alignSelf: "center", paddingVertical: 14 }}><Text style={{ color: g.accent, fontWeight: "600", fontSize: 15 }}>+ Sell a product</Text></Pressable>}
-        renderItem={({ item }) => <ListingCard ad={item} m={merchant(item.merchantId)} />}
+        renderItem={({ item }) => <ListingCard ad={item} m={merchant(item.merchantId)}
+          onSponsoredOpen={item.id === sponsoredId ? promotion?.click : undefined} />}
       />
 
       <Sheet open={pick} onClose={() => setPick(false)} title="Sort listings">

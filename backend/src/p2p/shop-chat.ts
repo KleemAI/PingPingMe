@@ -35,6 +35,7 @@ export function product(ad: P2PAdEntity): ShopChoice {
 // A shop conversation is a separate marketplace channel, never a personal
 // chat. The buyer can start one only at a live shop. A seller can reply only
 // to someone who has actually written to them or confirmed an order.
+import {convert} from "../advertising/conversions";
 export async function sendShopMessage(tx: Tx, p: Payload, files: Pick<FilesService, "attachments">) {
   const sellerId = str(p.sellerId, "Seller", 40);
   const buyerId = str(p.buyerId, "Buyer", 40);
@@ -61,6 +62,7 @@ export async function sendShopMessage(tx: Tx, p: Payload, files: Pick<FilesServi
   if (!text && !attachments.length) throw badRequest("Type a message or attach a file.");
   const message = { id: newId("sc"), buyerId, sellerId, authorId, text, attachments, createdAt: Date.now() };
   await tx.em.insert(P2PShopMessageEntity, message);
+  if(authorId===buyerId)tx.afterCommit(()=>convert(tx.em.connection,{buyer:buyerId,seller:sellerId,kind:"lead"}));
   tx.onlyUsers(buyerId, sellerId);
   return { id: message.id };
 }

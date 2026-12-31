@@ -20,6 +20,8 @@ export default function P2PProfile() {
 
   return (
     <ScrollPad>
+      <Button title="Ad privacy & interests" variant="outline" onPress={()=>router.push("/p2p/ad-privacy")} />
+      <Button title="Ads Manager" icon="megaphone-outline" variant="outline" onPress={()=>router.navigate("/p2p/advertising")} />
       <Card>
         <View style={{ alignItems: "center", padding: 18, gap: 6 }}>
           <Avatar name={me.name} size={66} />

@@ -118,6 +118,7 @@ export default function GroupChatScreen() {
           </View>
         )}
         <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open"
+          announcement={group.announcement}
           onVote={group.canSend === false ? undefined : async (replyTo, text) => {
             const sealed = await e2e.sealFor(text, []);
             await act("group.send", { groupId: group.id, plain: "text" in sealed || undefined, ...sealed, attachments: [], replyTo });

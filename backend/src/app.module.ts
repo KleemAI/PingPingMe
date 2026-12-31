@@ -1,3 +1,6 @@
+import { AdvertisingController } from "./advertising/advertising.controller";
+import { AdvertisingService } from "./advertising/advertising.service";
+import { BillingService } from "./advertising/billing.service";
 import { SellerReviewController } from "./p2p/seller-review.controller";
 import { SellerReviewService } from "./p2p/seller-review.service";
 import { Module } from "@nestjs/common";
@@ -82,11 +85,13 @@ import { OpsController } from "./ops/ops.controller";
     ChannelModule,
   ],
   controllers: [
+    AdvertisingController,
     StateController, ConversationsController, MessagesController, ContactsController, RequestsController, ResellersController,
     QuotesController, OrdersController, ExportController, CasesController, WorkspaceController, SettingsController,
     UsersController, CustomersController, PortalController, OpsController, P2PController, SellerReviewController, PeopleController, PushController, SearchController, E2EController, TtsController, CallsController, ScheduledController, OfficeController,
   ],
   providers: [
+    AdvertisingService, BillingService,
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     RealtimeGateway, AlertBus,
     ConversationsService, ContactsService, RequestsService, ResellersService, QuotesService, OrdersService, ExportService,

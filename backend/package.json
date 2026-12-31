@@ -4,6 +4,8 @@
   "private": true,
   "description": "Business Messaging API — NestJS + TypeScript + PostgreSQL (Neon) + Socket.IO",
   "scripts": {
+    "ads:backup": "node scripts/ads-backup.mjs",
+    "ads:ready": "node scripts/ads-ready.mjs",
     "prepare:camera": "node scripts/prepare-camera.mjs",
     "build": "nest build",
     "prestart": "nest build",
@@ -27,8 +29,10 @@
     "cfb": "^1.2.2",
     "dotenv": "^18.0.10",
     "exceljs": "^4.4.0",
+    "geoip-lite": "^1.4.10",
     "html-to-docx": "^2.0.0",
     "ioredis": "^5.11.1",
+    "iso-3166-2": "^1.0.0",
     "jszip": "^3.10.2",
     "livekit-server-sdk": "^2.20.1",
     "mammoth": "^1.13.0",
@@ -39,10 +43,12 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "socket.io": "^4.8.1",
+    "stripe": "^18.5.0",
     "toqr": "^0.1.1",
     "typeorm": "^0.3.27",
     "word-extractor": "^1.0.4",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@mediapipe/tasks-vision": "0.10.32",

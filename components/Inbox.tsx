@@ -1,4 +1,5 @@
 "use client";
+import Sponsored from "./Sponsored";
 
 import { attachmentLabel, countInboxes } from "@/mobile/src/shared/chatList";
 import { createdContact, reportInvitation } from "../mobile/src/shared/invitations";
@@ -342,6 +343,7 @@ export default function Inbox({ kind }: { kind: ContactType }) {
           <ul className="scroll-thin flex-1 overflow-y-auto"><SearchResults hits={hits} searching={searching} error={searchError} onOpen={openHit} /></ul>
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
+          {!active && !activePm && !activeGroup && !selection && !term.text && combined && filter === "all" && <li><Sponsored slot="all-chats" /></li>}
           {showShops && <ShopThreads threads={shopChats} />}
           {!showShops && rows.length === 0 && !fresh.length && !(term.text && extraHits.length) && (
             kind === "business" && term.digits.length >= 8

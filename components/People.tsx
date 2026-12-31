@@ -1,4 +1,5 @@
 "use client";
+import Sponsored from "./Sponsored";
 
 import { attachmentLabel } from "@/mobile/src/shared/chatList";
 import { ShopThreads } from "./ShopThreads";
@@ -480,6 +481,7 @@ export default function People() {
         ) : (
         <ul className="scroll-thin flex-1 overflow-y-auto">
           {!t && tab === ALL && category === "All chats" && <ShopThreads threads={shopChats} />}
+          {!open && !selection && !t && tab === ALL && category === "All chats" && <li><Sponsored slot="all-chats" /></li>}
           {!chats && <ChatRowsSkeleton />}
           {!selection && !t && (category==="All chats" || category==="Communities") && tab === ALL && communities.map((c) => row(`cm:${c.id}`, c.name,
             <span className="flex items-center gap-1"><Megaphone size={12} className="shrink-0" /> <span className="truncate">Community · {c.groups.length - 1} group{c.groups.length === 2 ? "" : "s"} · {c.memberCount} members</span></span>,
@@ -898,6 +900,7 @@ export function GroupView({ group, meId, onBack, reload, communities = [], group
       {!group.announcement && <GroupCallBanner groupId={group.id} />}
         {(group.announcement || group.adminsOnly) && group.canSend && <div className="p-2 text-center text-xs text-[var(--muted)]">Only {group.announcement ? "community admins" : "admins"} can send messages</div>}
       {e2e.loadingDevice && group.messages.some(m=>m.e2e) ? <BubblesSkeleton /> : <MessageList messages={edits.apply(shown)} side={(m) => (m.direction === "out" ? "right" : "left")} openAction="group.open"
+          announcement={group.announcement}
           onVote={group.canSend === false ? undefined : async (replyTo, text) => {
             const sealed = await sealFor(e2e, text, []);
             await act("group.send", { groupId: group.id, plain: "text" in sealed || undefined, ...sealed, attachments: [], replyTo });

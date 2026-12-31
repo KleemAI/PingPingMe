@@ -21,6 +21,7 @@ logToFile();
 import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import {observeAds} from "./advertising/operations";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { json, type NextFunction, type Request, type Response } from "express";
 import { AppModule } from "./app.module";
@@ -58,12 +59,13 @@ async function bootstrap() {
   const key = process.env.API_TLS_KEY;
   if (!!cert !== !!key) throw new Error("Provide both API_TLS_CERT and API_TLS_KEY");
   const httpsOptions = cert && key ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined;
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: false, httpsOptions });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: false, httpsOptions, rawBody: true });
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    if (/^\/api\/(?:v1\/)?(?:auth|p2p)(?:\/|$)/i.test(req.path)) _res.setHeader("Cache-Control", "no-store");
+    if (/^\/api\/(?:v1\/)?(?:auth|p2p|advertising)(?:\/|$)/i.test(req.path)) _res.setHeader("Cache-Control", "no-store");
     for (const [re, to] of LEGACY) if (re.test(req.url)) { req.url = req.url.replace(re, to); break; }
     next();
   });
+  app.use("/api/v1/advertising",observeAds);
   // every call counts against its IP address (stops one machine flooding the API)
   const limiter = app.get(RateLimiter);
   app.use((req: Request, res: Response, next: NextFunction) => {

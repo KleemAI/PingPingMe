@@ -39,6 +39,7 @@
       "output": "single"
     },
     "plugins": [
+      ["expo-location", {"locationWhenInUsePermission":"Use your approximate position once to set your optional advertising location."}],
       "./plugins/call-picture-in-picture",
       "expo-router",
       "./plugins/plain-launch",

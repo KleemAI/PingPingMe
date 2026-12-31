@@ -1,6 +1,7 @@
 "use client";
 
 import { MenuButton, ShopPreview } from "./ShopMenu";
+import Sponsored from "./Sponsored";
 import type { ChatShop } from "@/mobile/src/shared/chatShop";
 import { saveDraft, readDraft } from "@/mobile/src/shared/chatList";
 import { collectPolls, isPollText, type Vote } from "@/mobile/src/shared/polls";
@@ -281,8 +282,9 @@ function BubbleMenu({ m, tools, mine, up, onSelect, onClose, onDelete }: { m: Me
   );
 }
 
-export function MessageList({ shopMenu, renderShop, messages: all, onVote, side, onRetry, wallpaper = true, viewer = "team", showAuthor = true, openAction = "message.open", tools, onCallClick }: {
+export function MessageList({ shopMenu, renderShop, messages: all, onVote, side, onRetry, wallpaper = true, viewer = "team", showAuthor = true, openAction = "message.open", tools, onCallClick, announcement }: {
   messages: Message[];
+  announcement?: boolean;
   shopMenu?: ChatShop;
   renderShop?: (message: Message) => React.ReactNode;
   side: (m: Message) => "left" | "right";
@@ -348,6 +350,19 @@ export function MessageList({ shopMenu, renderShop, messages: all, onVote, side,
   useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
   }, [last]);
+  useEffect(() => {
+    const list = ref.current;
+    if (!list) return;
+    // Keep the latest message visible when a banner loads above the scroller.
+    let height = list.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (height > list.clientHeight && list.scrollHeight - height - list.scrollTop < 32)
+        list.scrollTop = list.scrollHeight;
+      height = list.clientHeight;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
   const polls = useMemo(() => collectPolls(openAction === "pm.open" || openAction === "group.open" ? messages : []), [messages, openAction]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   // Keep old call rows stable while the overlay connects and live chat events arrive.
@@ -393,6 +408,7 @@ export function MessageList({ shopMenu, renderShop, messages: all, onVote, side,
           </span>
         </button>
       )}
+    <Sponsored slot={announcement ? "announcements" : "all-chats"} />
     <div ref={ref} className={`scroll-thin min-h-0 flex-1 overflow-y-auto py-3 ${shopMenu?.sellerId ? "flex flex-col bg-linear-to-br from-[#e1edfc] via-[#eff4fc] to-[#e6eafa] before:mt-auto [&>*]:shrink-0 dark:from-[#101924] dark:via-[#152434] dark:to-[#101e2b]" : wallpaper ? "chat-wallpaper" : "bg-transparent"}`}>
       {viewing && <ViewOnceViewer items={viewing} onClose={() => setViewing(null)} />}
       {deleting && tools && <DeleteDialog ms={deleting} tools={tools} onRun={(fe) => runDelete(deleting, fe)} onClose={() => { setDeleting(null); setSel([]); }} />}

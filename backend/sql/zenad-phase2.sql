@@ -1,0 +1,1 @@
+ALTER TABLE ad_preferences ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS saved jsonb NOT NULL DEFAULT '[]';

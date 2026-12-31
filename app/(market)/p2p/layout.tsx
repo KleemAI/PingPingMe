@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeftRight, ListOrdered, Megaphone, MessageSquare, Scale, ShieldCheck, User } from "lucide-react";
+import { ArrowLeftRight, ListOrdered, Megaphone, MessageSquare, Scale, ShieldCheck, ShoppingBag, User } from "lucide-react";
 import { P2PProvider, useP2P } from "@/lib/p2p/store";
 
 function P2PNav() {
@@ -13,7 +13,8 @@ function P2PNav() {
   const tabs = [
     { href: "/p2p", label: "Market", icon: ArrowLeftRight, exact: true },
     { href: "/p2p/orders", label: "Orders", icon: ListOrdered, badge: actionNeeded },
-    { href: "/p2p/ads", label: "My Products", icon: Megaphone },
+    { href: "/p2p/ads", label: "My Products", icon: ShoppingBag },
+    { href: "/p2p/advertising", label: "Ads Manager", icon: Megaphone },
     ...(!isTeam || isAdmin ? [{ href: "/p2p/verification", label: "Verification", icon: ShieldCheck, badge: s.sellerApplications?.length }] : []),
     { href: "/p2p/chats", label: "Chats", icon: MessageSquare },
     { href: "/p2p/profile", label: "Profile", icon: User },

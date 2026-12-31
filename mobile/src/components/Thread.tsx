@@ -1,4 +1,5 @@
 import { MenuButton, ShopPreview } from "./p2p/ShopMenu";
+import Sponsored from "./Sponsored";
 import type { ChatShop } from "@/shared/chatShop";
 import { saveDraft, readDraft } from "@/shared/chatList";
 import { collectPolls, isPollText, type Vote } from "@/shared/polls";
@@ -277,8 +278,9 @@ function SwipeReply({ children, onReply, onPosition }: {
   );
 }
 
-export function MessageList({ shopMenu, renderShop, messages: all, onVote, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress, onSwipeReply }: {
+export function MessageList({ shopMenu, renderShop, messages: all, onVote, side, onRetry, viewer = "team", wallpaper = true, showAuthor = true, openAction = "message.open", tools, onCallPress, onSwipeReply, announcement }: {
   messages: Message[];
+  announcement?: boolean;
   shopMenu?: ChatShop;
   renderShop?: (message: Message) => React.ReactNode;
   side: (m: Message) => "left" | "right";
@@ -454,6 +456,7 @@ export function MessageList({ shopMenu, renderShop, messages: all, onVote, side,
         </View>
       </Pressable>
     )}
+    <Sponsored slot={announcement ? "announcements" : "all-chats"} />
     <ScrollView ref={ref} style={{ flex: 1, backgroundColor: shopMenu?.sellerId ? (dark ? "#101c29" : "#edf3fc") : wallpaper ? c.bg : c.screen, backgroundImage: shopMenu?.sellerId
       ? dark ? "linear-gradient(155deg, #101924, #152434 58%, #101e2b)" : "linear-gradient(145deg, #e1edfc, #eff4fc 56%, #e6eafa)"
       : glows }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 10, paddingHorizontal: 10, ...(shopMenu?.sellerId ? { flexGrow: 1, justifyContent: "flex-end" as const } : {}) }}

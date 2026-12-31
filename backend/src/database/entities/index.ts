@@ -1,3 +1,4 @@
+import { AdTraffic, AdConversion, AdRates, AdCampaign, AdImpression, AdPayment, AdPreferences, Advertiser } from "./advertising.entity";
 import { EmailCodeEntity, UserEntity } from "./user.entity";
 import { CompanyEntity, ContactEntity } from "./contact.entity";
 import { ConversationEntity, MessageEntity } from "./conversation.entity";
@@ -39,6 +40,7 @@ export * from "./chat-prefs.entity";
 export * from "./office-doc.entity";
 
 export const ENTITIES = [
+  AdTraffic, AdConversion, AdRates, AdCampaign, AdImpression, AdPayment, AdPreferences, Advertiser,
   UserEntity, EmailCodeEntity, CompanyEntity, ContactEntity, ConversationEntity, MessageEntity, ResellerEntity, RequestEntity, AssignmentEntity,
   QuoteEntity, QuoteRevisionEntity, OrderEntity, OrderHistoryEntity, CaseEntity, CaseEvidenceEntity, CaseHistoryEntity,
   ActivityEntity, SavedReplyEntity, ReminderEntity, SettingsEntity, FileEntity, ProcessedEventEntity, CounterEntity, ProductEntity,

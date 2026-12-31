@@ -1,4 +1,9 @@
-import { useState } from "react";
+import { useState,useEffect } from "react";
+import Sponsored from "@/components/Sponsored";
+import { dwell } from "@/shared/useFeed";
+import {useCallback} from "react"; import {useFocusEffect} from "expo-router"; import {AppState} from "react-native";
+import { marketTopics } from "@/shared/advertising";
+import { useStore } from "@/lib/store";
 import { firstPlanId, offer, subtotal } from "@/shared/p2pMoney";
 import { Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Typography";
@@ -21,6 +26,12 @@ export default function Checkout() {
   const insets = useSafeAreaInsets();
   const { ad, merchant, s, canSell, run } = useP2P();
   const a = ad(id);
+  const {api}=useStore();
+  useFocusEffect(useCallback(()=>{if(!a?.product||a.merchantId===s.meId)return; const track=dwell(api,s.meId,(a.category??"")+" "+a.product,a.id);
+    track(AppState.currentState==="active");
+    const sub=AppState.addEventListener("change",v=>track(v==="active"));
+    return ()=>{track(false);sub.remove();};
+  },[s.meId,a,api]));
   const [planId, setPlanId] = useState(() => a ? firstPlanId(a, preferred) : "");
   const saved = fromCart && s.cart?.find(row => row.adId === id && row.planId === planId);
   const [planOpen, setPlanOpen] = useState(false);
@@ -38,6 +49,7 @@ export default function Checkout() {
   const cartChanged = fromCart && (!saved || saved.qty !== n);
   const total = subtotal(price, n);
   const own = a.merchantId === s.meId;
+  const context=marketTopics((a.category??"")+" "+a.product)[0];
   const iBuy = a.side === "sell";
   const blocked = !iBuy && !canSell;
   const tooFew = !available || n < minQty || n > maxQty || cartChanged;
@@ -80,6 +92,7 @@ export default function Checkout() {
         ),
       }} />
       <ScrollView contentContainerStyle={{ padding: 18, gap: 22, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
+      {!own&&!fromCart&&context&&<Sponsored slot="market" context={context} currentProduct={a.id}/>}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Step n={1} label="Review" on /><Line />
           <Step n={2} label="Pay seller" /><Line />

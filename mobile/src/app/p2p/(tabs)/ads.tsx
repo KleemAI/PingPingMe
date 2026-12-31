@@ -4,6 +4,8 @@ import { useTheme } from "@/lib/theme";
 import { inr, useP2P } from "@/lib/p2p";
 import { Button, Card, Empty, Pill, T } from "@/components/ui";
 import { ScrollPad } from "@/components/ScrollPad";
+import { ProductImage } from "@/components/ProductGallery";
+import { promotionFor } from "@/shared/advertising";
 
 /** Your own ads: switch them on/off the market, see what is held by open orders, post new ones. */
 export default function MyAds() {
@@ -32,10 +34,13 @@ export default function MyAds() {
         onPress={() => router.push({ pathname: "/p2p/merchant/[id]", params: { id: s.meId } })} />
       <Button icon="add" title="Add a product" onPress={() => router.push("/p2p/new-ad")} />
       {mine.length === 0 && <Card><Empty icon="megaphone-outline" title="No products yet" text="Add your first product to sell it on the market." /></Card>}
-      {mine.map((a) => (
+      {mine.map((a) => {
+        const promotion = promotionFor(a,s.meId);
+        return (
         <Card key={a.id}>
           <View style={{ padding: 14, gap: 6 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              {a.image && <View style={{width:42,height:42,borderRadius:10,overflow:"hidden"}}><ProductImage id={a.image.id} name={a.product}/></View>}
               <Pill tone={a.side === "sell" ? "green" : "blue"} label={a.side === "sell" ? "Sell" : "Buy"} />
               <T weight="600" style={{ flex: 1 }} numberOfLines={1}>{a.product}</T>
               {!a.pendingReason && (
@@ -64,12 +69,17 @@ export default function MyAds() {
             {a.side === "sell" && (
               <>
                 <T muted size={12.5}>{a.delivery ? "Automatic delivery" : "You deliver yourself"}{a.askEmail ? " · asks the buyer for an email" : ""}</T>
-                <Button variant="outline" icon="create-outline" title="Edit listing" onPress={() => router.push({ pathname: "/p2p/new-ad", params: { edit: a.id } })} />
+                {promotion.reason && <T muted size={13}>{promotion.reason}</T>}
+                <View style={{flexDirection:"row",gap:8,flexWrap:"wrap",marginTop:6}}>
+                  <Button style={{flexGrow:1}} disabled={!promotion.product} icon="megaphone-outline" title="Promote"
+                    onPress={() => router.navigate({pathname:"/p2p/advertising",params:{product:a.id}})}/>
+                  <Button style={{flexGrow:1}} variant="outline" icon="create-outline" title="Edit listing" onPress={() => router.push({ pathname: "/p2p/new-ad", params: { edit: a.id } })} />
+                </View>
               </>
             )}
           </View>
         </Card>
-      ))}
+      );})}
     </ScrollPad>
   );
 }

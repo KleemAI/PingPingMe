@@ -8,6 +8,7 @@ import { ChatPhoto } from "@/components/ChatPhoto";
 import { indexMessages } from "@/shared/inbox";
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import Sponsored from "@/components/Sponsored";
 import { router, Tabs, useLocalSearchParams } from "expo-router";
 import { teamInbox, directSearch } from "@/shared/contactPicker";
 import { validPhone, indexCustomerAccounts, matches, newChatCandidates, searchTerm, type NewChat } from "@/lib/inboxSearch";
@@ -285,7 +286,7 @@ export default function Inbox() {
         extraData={typingByChat}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.listContent}
-        ListHeaderComponent={showShops ? <ShopThreads threads={shopChats} /> : undefined}
+        ListHeaderComponent={!term.text && combined && filter === "all" ? <>{!selection && <Sponsored slot="all-chats" />}{showShops && <ShopThreads threads={shopChats} />}</> : undefined}
         ListEmptyComponent={showShops || fresh.length || extra.length ? undefined : kind === "business" && term.digits.length >= 8
           ? <View style={{ padding: 24, gap: 10, alignItems: "center" }}>
               <T muted>Nobody with this number yet.</T>

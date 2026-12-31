@@ -11,6 +11,7 @@ import type { P2POrder } from "@/lib/p2p/types";
 import { AttachmentChip, Button, Card, PdfButton, Pill, inputCls } from "@/components/ui";
 import { isPdf } from "@/mobile/src/shared/pdf";
 import { Composer } from "@/components/Thread";
+import Sponsored from "@/components/Sponsored";
 import { shopChatMode } from "@/mobile/src/shared/sellerShop";
 import { MerchantLine } from "../../_components/bits";
 import { RichText, isBare } from "@/components/RichText";
@@ -334,6 +335,7 @@ export default function OrderPage() {
         {/* ---------- chat ---------- */}
         <aside aria-label="Order chat" className="glass flex min-w-0 flex-[1_1_340px] flex-col overflow-hidden rounded-2xl">
           <div className="border-b border-[var(--border)] px-4 py-3 text-[15px] font-semibold">Chat with {other.name}</div>
+          <Sponsored slot="all-chats" />
           <div ref={chatRef} className="chat-wallpaper scroll-thin flex max-h-[520px] min-h-[360px] flex-col gap-2 overflow-y-auto p-4">
             {o.messages.map((m) => {
               if (m.from === "system") return <p key={m.id} className="self-center rounded-full border border-[var(--border)] bg-[var(--panel-solid)] px-3 py-1 text-center text-[12px] text-[var(--muted)]">{m.text}</p>;

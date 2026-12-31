@@ -15,6 +15,7 @@ import { screenSurface, useTheme } from "@/lib/theme";
 import { listTime } from "@/lib/format";
 import { plain } from "@/lib/chatFormat";
 import { ShopThreads } from "./ShopThreads";
+import Sponsored from "./Sponsored";
 import { membersLabel, usePersonalChats } from "@/lib/people";
 import { fuzzyScore } from "@/lib/fuzzy";
 import { matchesChatUsername } from "@/lib/username";
@@ -201,7 +202,7 @@ export function PeopleList({ pinned, autoFocus }: { pinned?: Pinned; autoFocus?:
           style={{ marginTop: 6 }}
           keyExtractor={(r) => r.key}
           keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={!t && tab === ALL && filter === "All chats" ? <ShopThreads threads={shopChats} /> : undefined}
+          ListHeaderComponent={!t && tab === ALL && filter === "All chats" ? <>{!selection && <Sponsored slot="all-chats" />}<ShopThreads threads={shopChats} /></> : undefined}
           ListEmptyComponent={!t && tab === ALL && filter === "All chats" && shopChats.length ? undefined : filter !== "All chats" && !t ? <Empty icon="filter-outline" title="No matching chats" text="Reset the filter to see all chats." /> : tab !== ALL && !t
             ? <Empty icon="folder-open-outline" title="No chats in this folder" text="Long-press a chat in All and pick Add to folder." />
             : <Empty icon="people-outline" title={t ? "Nobody found" : "No chats yet"}

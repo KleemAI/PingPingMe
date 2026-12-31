@@ -1,0 +1,4 @@
+ALTER TABLE ad_preferences
+  ADD COLUMN IF NOT EXISTS automatic boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS signals jsonb NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS scores jsonb NOT NULL DEFAULT '{}';

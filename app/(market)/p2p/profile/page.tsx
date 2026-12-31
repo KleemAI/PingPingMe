@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { BadgeCheck, Wallet } from "lucide-react";
 import { completionText, positiveText, useP2P } from "@/lib/p2p/store";
@@ -59,6 +60,7 @@ export default function P2PProfile() {
         <Stat label="Positive feedback" value={positiveText(me)} />
         <Stat label="Completed / all orders" value={`${done} / ${mine.length}`} />
       </div>
+      <Link className="block p-3 font-semibold" href="/p2p/advertising?privacy=1">Ad privacy & interests →</Link>
       <PayToCard />
     </div>
   );

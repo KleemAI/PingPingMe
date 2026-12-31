@@ -18,6 +18,7 @@ import { MerchantLine } from "@/components/P2P";
 import { CancelOrder } from "@/components/p2p/CancelOrder";
 import { MediaAttachment } from "@/components/Media";
 import { Composer } from "@/components/Thread";
+import Sponsored from "@/components/Sponsored";
 import { RichText, isBare } from "@/components/RichText";
 import { confirm } from "@/components/Confirm";
 
@@ -256,6 +257,7 @@ export default function OrderScreen() {
         )}
 
         <Card title={`Chat with ${other?.name ?? "the other person"}`} icon="chatbubbles-outline">
+          <Sponsored slot="all-chats" />
           <View style={{ padding: 12, gap: 6, backgroundColor: c.bg }}>
             {o.messages.map((m) => m.from === "system"
               ? <T key={m.id} muted size={12} style={{ alignSelf: "center", textAlign: "center", backgroundColor: c.card, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>{m.text}</T>

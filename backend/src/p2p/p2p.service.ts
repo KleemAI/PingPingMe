@@ -1,4 +1,6 @@
+import { purchase as scorePurchase } from "../advertising/signals";
 import { createHash } from "node:crypto";
+import {convert} from "../advertising/conversions";
 import { product, respondToShop, sendShopMessage } from "./shop-chat";
 import { SellerReviewService } from "./seller-review.service";
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
@@ -343,7 +345,10 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const key = { buyerId: tx.user.id, adId: str(p.adId, "Product", 40), planId: optStr(p.planId, 40) ?? "" };
     tx.onlyUsers(tx.user.id);
     if (p.qty === 0) {
+      const removed=await tx.em.findOneBy(P2PCartItemEntity,key);
       await tx.em.delete(P2PCartItemEntity, key);
+      if(removed&&!await tx.em.existsBy(P2PCartItemEntity,{buyerId:key.buyerId,adId:key.adId}))
+        tx.afterCommit(()=>convert(tx.em.connection,{buyer:key.buyerId,seller:removed.sellerId,listing:key.adId,kind:"remove"}));
       return;
     }
     const a = await tx.em.createQueryBuilder(P2PAdEntity, "ad")
@@ -354,6 +359,8 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const other = items.filter(item => item.planId !== key.planId).reduce((total, item) => total + item.qty, 0);
     if (qty + other > a.availableQty) throw conflict(`Only ${a.availableQty} units available across all plans`);
     await tx.em.upsert(P2PCartItemEntity, { ...key, sellerId: a.merchantId, qty }, ["buyerId", "adId", "planId"]);
+    if(!items.length)tx.afterCommit(()=>convert(tx.em.connection,{buyer:key.buyerId,seller:a.merchantId,listing:a.id,kind:"cart",product:a.product}));
+    if(!items.some(i=>i.planId===key.planId))tx.afterCommit(()=>scorePurchase(tx.em.connection,key.buyerId,a.product,"cart"));
   }
 
   /** A chat confirmation can be retried after a lost response. The unit of work
@@ -441,6 +448,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       deliveryLink: iBuy ? a.deliveryLink : null, deliveryFile: iBuy ? a.deliveryFile : null,
     });
     await tx.em.insert(P2POrderEntity, o);
+    if(iBuy)tx.afterCommit(()=>convert(tx.em.connection,{buyer:buyerId,seller:sellerId,listing:a.id,kind:"checkout",source:o.id,ordered:o.createdAt}));
     await this.sys(tx, o.id, `Order total is ${rupees(amount)} via ${method}. ${qty} unit${qty > 1 ? "s" : ""} held for the buyer for ${a.payWindowMin} minutes.`);
 
     // ring the ad owner (Zomato-style): a full-screen alert in their open apps, a loud push when the phone app is closed.
@@ -504,6 +512,8 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     o.releasedAt = Date.now();
     if (wasAppeal) o.appealResolution = "The seller released the goods";
     await tx.em.save(o);
+    tx.afterCommit(()=>convert(tx.em.connection,{buyer:o.buyerId,seller:o.sellerId,listing:o.adId,kind:"purchase",amount:o.amount,source:o.id,ordered:o.createdAt,product:o.product}));
+    tx.afterCommit(()=>scorePurchase(tx.em.connection,o.buyerId,o.product));
     await this.sys(tx, o.id, "Seller confirmed the payment and released the goods. Order completed.");
     if (o.deliveryLink || o.deliveryFile) await this.sys(tx, o.id, READY_NOTE);
     this.tell(tx, [o.buyerId], o, "Order completed", `${tx.user.name} confirmed your payment and released ${units(o.qty)} of ${o.product}.`, { kind: "released" });
@@ -563,6 +573,7 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
     const text = optStr(p.text, MAX_MESSAGE) ?? "";
     if (!text && !attachments.length) throw badRequest("Type a message or attach a file");
     await tx.em.insert(P2PMessageEntity, { id: newId("pm"), orderId: o.id, from: role, authorId: tx.user.id, text, attachments, at: Date.now() });
+    if(role==="buyer")tx.afterCommit(()=>convert(tx.em.connection,{buyer:o.buyerId,seller:o.sellerId,listing:o.adId,kind:"lead"}));
     this.push.notify(tx, [role === "buyer" ? o.sellerId : o.buyerId], { title: `${tx.user.name} · ${o.ref}`, body: preview(text, attachments), data: { type: "p2p-order", id: o.id, kind: "message" } });
   }
 
@@ -579,6 +590,8 @@ export class P2PService implements OnModuleInit, OnModuleDestroy {
       o.status = "completed";
       o.releasedAt = Date.now();
       await tx.em.save(o);
+      tx.afterCommit(()=>convert(tx.em.connection,{buyer:o.buyerId,seller:o.sellerId,listing:o.adId,kind:"purchase",amount:o.amount,source:o.id,ordered:o.createdAt,product:o.product}));
+    tx.afterCommit(()=>scorePurchase(tx.em.connection,o.buyerId,o.product));
       await this.sys(tx, o.id, `Our team resolved the appeal: the goods are released to the buyer. ${note}`);
       if (o.deliveryLink || o.deliveryFile) await this.sys(tx, o.id, READY_NOTE);
     } else {
