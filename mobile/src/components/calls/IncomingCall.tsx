@@ -67,16 +67,20 @@ export function IncomingCall() {
       stopTone = startCallTone(require("../../../assets/sounds/new_order.wav"));
     }
     if (Platform.OS !== "web") Vibration.vibrate([0, 1000, 800], true);
+    return () => {
+      stopTone?.();
+      if (Platform.OS !== "web") Vibration.cancel();
+    };
+  }, [showing, answering]);
+
+  useEffect(() => {
+    if (!showing || answering) return;
     const anim = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== "web" }),
       Animated.timing(pulse, { toValue: 0, duration: 700, easing: Easing.in(Easing.quad), useNativeDriver: Platform.OS !== "web" }),
     ]));
     anim.start();
-    return () => {
-      anim.stop();
-      stopTone?.();
-      if (Platform.OS !== "web") Vibration.cancel();
-    };
+    return () => anim.stop();
   }, [showing, answering, pulse]);
 
   useEffect(() => {
@@ -114,7 +118,7 @@ export function IncomingCall() {
             ? "linear-gradient(180deg, rgba(0,0,0,0.75), rgba(0,0,0,0.04) 42%, rgba(0,0,0,0.85))"
             : "linear-gradient(155deg, #133c43, #142634 48%, #081219)" }} />
           <ModalSafeArea>
-            <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingTop: 40, paddingBottom: 32, gap: 24 }}>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingTop: 40, paddingBottom: 32, gap: 24 }}>
               <View style={{ alignItems: "center", gap: 10 }}>
                 <Text accessibilityRole="header" numberOfLines={2} style={{ fontSize: 32, color: "white", textAlign: "center", fontWeight: "600" }}>{name}</Text>
                 <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
@@ -149,12 +153,12 @@ export function IncomingCall() {
                     <Text style={{ flexShrink: 1, color: cameraOff ? "#101d24" : "white", fontSize: 16, fontWeight: "600" }}>{cameraOff ? "Turn on your video" : "Turn off your video"}</Text>
                   </Pressable>
                 </View> : <Text style={{ color: "white", textAlign: "center" }}>Update the app to answer calls</Text>}
-                <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
-                  <RoundButton light bg="#e93648" icon="call" label="Decline" onPress={() => { setPreviewId(null); decline(); }} rotate answering={answering} />
-                  {callsAvailable && <RoundButton light bg="#0cab65" icon={cameraOff ? "videocam-off" : "videocam"} label="Accept" onPress={() => { setPreviewId(null); void answer(incoming.id, cameraOff); }} answering={answering} />}
-                </View>
               </View>
             </ScrollView>
+            <View style={{ alignSelf: "center", width: "100%", maxWidth: 480, paddingHorizontal: 20, paddingBottom: 24, flexDirection: "row", justifyContent: "space-around", alignItems: "flex-end" }}>
+              {callsAvailable ? <SwipeAction key={incoming.id + "-decline"} decline pulse={pulse} light icon="call" onSwipe={() => { setPreviewId(null); decline(); }} answering={answering} /> : <RoundButton light bg="#e93648" icon="call" label="Decline" onPress={() => { setPreviewId(null); decline(); }} rotate answering={answering} />}
+              {callsAvailable && <SwipeAction key={incoming.id} pulse={pulse} light icon={cameraOff ? "call" : "videocam"} onSwipe={() => { setPreviewId(null); void answer(incoming.id, cameraOff); }} answering={answering} />}
+            </View>
           </ModalSafeArea>
         </View>
       </Modal>
@@ -165,7 +169,7 @@ export function IncomingCall() {
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
       <ModalSafeArea style={{ backgroundColor: g.screen }}>
         <Glows />
-        <ScrollView contentContainerStyle={{ flexGrow: 1, alignItems: "center", justifyContent: "space-between", gap: 24, paddingHorizontal: 24, paddingTop: 42, paddingBottom: 24 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: "center", justifyContent: "space-between", gap: 24, paddingHorizontal: 24, paddingTop: 42, paddingBottom: 24 }}>
         <View style={{ alignItems: "center", gap: 8 }}>
           <Text style={{ color: g.muted, fontSize: 15, fontWeight: "600" }}>Incoming voice call</Text>
           <View style={{ width: 140, height: 140, alignItems: "center", justifyContent: "center", marginVertical: 18 }}>
@@ -176,11 +180,13 @@ export function IncomingCall() {
           {group && <Text style={{ color: g.muted, fontSize: 15, textAlign: "center" }} numberOfLines={1}>{who} is calling</Text>}
         </View>
 
+        </ScrollView>
+        <View style={{ paddingHorizontal: 24, paddingBottom: 24 }}>
         {callsAvailable ? (
           <View style={{ alignSelf: "stretch", gap: 22 }}>
-            <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
-              <RoundButton bg={c.danger} icon="call" label="Decline" onPress={decline} rotate answering={answering} />
-              <RoundButton bg="#16a34a" icon="call" label="Accept" onPress={() => { void answer(incoming.id, cameraOff); }} answering={answering} />
+            <View style={{ flexDirection: "row", justifyContent: "space-around", alignItems: "flex-end" }}>
+              <SwipeAction key={incoming.id + "-decline"} decline pulse={pulse} icon="call" onSwipe={decline} answering={answering} />
+              <SwipeAction key={incoming.id} pulse={pulse} icon="call" onSwipe={() => { void answer(incoming.id, cameraOff); }} answering={answering} />
             </View>
           </View>
         ) : (
@@ -189,9 +195,67 @@ export function IncomingCall() {
             <RoundButton bg={c.danger} icon="call" label="Decline" onPress={decline} rotate answering={answering} />
           </View>
         )}
-        </ScrollView>
+        </View>
       </ModalSafeArea>
     </Modal>
+  );
+}
+
+function SwipeAction({ decline, icon, onSwipe, answering, light, pulse }: {
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+  decline?: boolean;
+  onSwipe: () => void;
+  answering: boolean;
+  light?: boolean;
+  pulse: Animated.Value;
+}) {
+  const g = useGlass();
+  const [offset] = useState(() => new Animated.Value(0));
+  const start = useRef<{ x: number; y: number } | null>(null);
+
+  const reset = () => {
+    start.current = null;
+    Animated.spring(offset, { toValue: 0, overshootClamping: true, useNativeDriver: false }).start();
+  };
+
+  return (
+    <View style={{ alignItems: "center", gap: 8, paddingVertical: 4, width: "50%", flexShrink: 1 }}>
+      <View
+        accessible accessibilityRole="button" accessibilityLabel={decline ? "Decline call" : icon === "videocam" ? "Answer with video" : "Answer with audio"}
+        accessibilityState={{ disabled: answering, busy: answering }}
+        accessibilityActions={[{ name: "activate" }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (!answering && nativeEvent.actionName === "activate") onSwipe();
+        }}
+        style={{ width: "100%", minWidth: 112, height: 144, alignItems: "center", justifyContent: "flex-end" }}
+        onStartShouldSetResponder={() => !answering}
+        onResponderGrant={({ nativeEvent: e }) => {
+          start.current = { x: e.pageX, y: e.pageY };
+          offset.setValue(0);
+        }}
+        onResponderMove={({ nativeEvent: e }) => {
+          if (start.current) offset.setValue(Math.max(-72, Math.min(0, e.pageY - start.current.y)));
+        }}
+        onResponderTerminationRequest={() => false}
+        onResponderTerminate={reset}
+        onResponderRelease={({ nativeEvent: e }) => {
+          const origin = start.current;
+          reset();
+          if (!origin || answering) return;
+          const up = origin.y - e.pageY;
+          if (up >= 40 && up > Math.abs(e.pageX - origin.x)) onSwipe();
+        }}
+      >
+        {!answering && <Animated.View style={{ position: "absolute", top: 22, opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }), transform: [{ translateY: Animated.multiply(pulse, -10) }] }}>
+          <Ionicons name="chevron-up" size={24} color={light ? "white" : g.text} />
+          <Ionicons name="chevron-up" size={24} color={light ? "white" : g.text} style={{ marginTop: -13 }} />
+        </Animated.View>}
+        <Animated.View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: decline ? "#e93648" : "#0cab65", alignItems: "center", justifyContent: "center", transform: [{ translateY: offset }] }}>
+          {answering && !decline ? <ActivityIndicator color="white" /> : <Ionicons name={icon} size={32} color="white" style={decline ? { transform: [{ rotate: "135deg" }] } : undefined} />}
+        </Animated.View>
+      </View>
+      <Text style={{ color: light ? "white" : g.text, textAlign: "center", fontSize: 14, fontWeight: "600" }}>{decline ? "Swipe up to decline" : answering ? "Answering…" : "Swipe up to answer"}</Text>
+    </View>
   );
 }
 
@@ -201,16 +265,14 @@ function RoundButton({ bg, icon, label, onPress, rotate, answering, light }: {
   onPress: () => void; rotate?: boolean; answering: boolean;
 }) {
   const g = useGlass();
-  const pending = answering && label === "Accept";
   return (
     <Pressable onPress={onPress} disabled={answering} accessibilityRole="button" accessibilityLabel={label}
-      accessibilityState={{ disabled: answering, busy: pending }} hitSlop={8}
+      accessibilityState={{ disabled: answering }} hitSlop={8}
       style={({ pressed }) => ({ alignItems: "center", gap: 8, minWidth: 94, paddingVertical: 4, opacity: pressed ? 0.8 : 1 })}>
       <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
-        {pending ? <ActivityIndicator color="#fff" /> :
-          <Ionicons name={icon} size={32} color="#fff" style={rotate ? { transform: [{ rotate: "135deg" }] } : undefined} />}
+        <Ionicons name={icon} size={32} color="#fff" style={rotate ? { transform: [{ rotate: "135deg" }] } : undefined} />
       </View>
-      <Text style={{ color: light ? "white" : g.text, fontSize: 14, fontWeight: "600" }}>{pending ? "Answering…" : label}</Text>
+      <Text style={{ color: light ? "white" : g.text, fontSize: 14, fontWeight: "600" }}>{label}</Text>
     </Pressable>
   );
 }
