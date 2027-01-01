@@ -3,6 +3,8 @@ import { requireOptionalNativeModule } from "expo";
 export type CallAction = { action: "open" | "answer"; callId: string; media: "audio" | "video" };
 
 type CallNotifyNative = {
+  setAutoFloatingVideo?(enabled: boolean): Promise<void>;
+  addListener(event: "onFloatingVideo", fn: (event: {active: boolean}) => void): { remove(): void };
   enterFloatingVideo?(): Promise<boolean>;
   isFloatingVideo?(): boolean;
   startPlaybackMix?(id: string): Promise<boolean>;

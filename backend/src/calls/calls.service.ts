@@ -319,11 +319,11 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
 
   async keyExchange(user: User, sid: string, id: string, body: Payload) {
     const em = this.uow.manager;
-    const call = await this.visible(em, user, id);
-    const members = (await this.parts(em, id)).filter(p => p.state === "accepted" && p.sessionId);
+    const { call, parts } = await this.visibleWithParts(em, user, id, true);
+    const members = parts.filter(p => p.state === "accepted" && p.sessionId);
     if (call.state === "ended" || !members.some(p => p.userId === user.id && p.sessionId === sid)) throw forbidden();
     const group = call.groupId ? await this.memberSet(em, call.groupId, members.map(p => p.userId)) : null;
-    const sessions = await em.find(SessionEntity, { where: { id: In(members.map(p => p.sessionId!)) } });
+    const sessions = members.flatMap(p => p.device ? [p.device] : []);
     const devices = sessions.filter(d => d.e2eKey && !d.revokedAt && d.expiresAt > Date.now() &&
       (!group || group.has(d.userId)) && members.some(p => p.sessionId === d.id && p.userId === d.userId))
       .map(d => ({ id: d.id, key: d.e2eKey! }));
@@ -410,12 +410,18 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
 
   /** POST /calls/:id/accept — answer on this device (only this device gets a room token). */
   accept(user: User, sid: string, id: string, host: string) {
-    return this.uow.write(user, async (tx) => this.enter(tx, await this.visible(tx.em, user, id), sid, host));
+    return this.uow.write(user, async (tx) => {
+      const { call, parts } = await this.visibleWithParts(tx.em, user, id);
+      return this.enter(tx, call, sid, host, false, parts);
+    });
   }
 
   /** POST /calls/:id/join — join a group call that is going on (or ringing), or get back into a call after a drop. */
   join(user: User, sid: string, id: string, host: string) {
-    return this.uow.write(user, async (tx) => this.enter(tx, await this.visible(tx.em, user, id), sid, host));
+    return this.uow.write(user, async (tx) => {
+      const { call, parts } = await this.visibleWithParts(tx.em, user, id);
+      return this.enter(tx, call, sid, host, false, parts);
+    });
   }
 
   /** POST /calls/:id/decline — personal: the call ends for both; group: only you stop ringing. */
@@ -590,18 +596,20 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
   // ------------------------------------------------------------------ state changes
 
   /** Accept / join / rejoin on this device: you become "accepted", the call becomes active, and you get a token. */
-  private async enter(tx: Tx, call: CallEntity, sid: string, host: string, viaLink = false) {
+  private async enter(tx: Tx, call: CallEntity, sid: string, host: string, viaLink = false, loadedParts?: Part[]) {
     const me = tx.user;
     if (call.state === "ended") throw conflict("This call has ended");
     // keys removed while calls were open: a clear 503, not a 500 from signing the token
     if (!env.callsEnabled) throw callsUnavailable();
-    let row = await tx.em.findOne(CallParticipantEntity, { where: { callId: call.id, userId: me.id } });
+    // The write lock keeps this snapshot valid until commit.
+    const parts = loadedParts ?? await this.parts(tx.em, call.id);
+    let row = parts.find(p => p.userId === me.id);
     if (call.kind === "personal" && !row?.rung) throw notFound("Call");
     if (row?.state === "removed") throw forbidden();
     if (!viaLink && expanded(call) && !(call.kind==="meeting" && !row && me.id===call.createdBy) && row?.state !== "accepted" && row?.state !== "ringing") throw conflict("Ask for a new invitation");
     if (row?.state === "ringing" && row.enteredAt && Date.now() >= row.enteredAt + env.callRingSeconds * 1000) throw conflict("Invitation expired");
     if (row?.state !== "accepted") {
-      const inCall = await tx.em.count(CallParticipantEntity, { where: { callId: call.id, state: "accepted" } });
+      const inCall = parts.filter(p => p.state === "accepted").length;
       if (inCall >= call.maxParticipants) throw conflict("Call is full");
     }
     const now = Date.now();
@@ -610,24 +618,35 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     if (row) {
       row.state = "accepted"; row.sessionId = sid; row.joinedAt ??= now; row.enteredAt = now; row.leftAt = null;
       row.rung = true; // joining a group call you weren't rung for: from now on you hear about it
-      await tx.em.save(row);
+      await tx.em.update(CallParticipantEntity, row.id, {
+        state: row.state, sessionId: sid, joinedAt: row.joinedAt, enteredAt: now, leftAt: null, rung: true,
+      });
     } else {
       row = tx.em.create(CallParticipantEntity, { id: newId("cp"), callId: call.id, userId: me.id, state: "accepted", rung: true, sessionId: sid, joinedAt: now, enteredAt: now, leftAt: null });
       await tx.em.insert(CallParticipantEntity, row);
+      parts.push(row);
     }
     // a rejoin starts the reconcile count afresh (misses counted before the drop don't carry over)
     tx.afterCommit(async () => this.absent.delete(`${call.id}:${me.id}`));
     if (call.state === "ringing" && me.id !== call.createdBy) {
       call.state = "active";
       call.answeredAt = now;
-      await tx.em.save(call);
+      await tx.em.update(CallEntity, call.id, { state: call.state, answeredAt: now });
       // an answered call wasn't ringing someone for nothing: it doesn't count towards the 3-calls-per-10-minutes limit
       // (after the commit: an answer that rolls back gives nothing back)
       const key = `call-target:${call.createdBy}:${call.kind === "personal" ? me.id : call.groupId}`;
       tx.afterCommit(() => this.limiter.refund(key));
     }
-    await this.changed(tx, call, "call:update");
-    return { call: await this.viewFor(tx.em, call, me.id), join: await this.joinFor(me, sid, call.id, host) };
+    // Reuse the response projection for the post-commit notification. Each
+    // device still receives its own filtered view, never the answerer's view.
+    const view = await this.views(tx.em, call, parts);
+    const ids = parts.filter(p => p.rung).map(p => p.userId);
+    if (call.kind === "group") tx.onlyGroup(call.groupId!);
+    tx.onlyUsers(...ids);
+    tx.afterCommit(async () => {
+      for (const id of ids) this.alerts.emit(id, "call:update", { call: view(id) });
+    });
+    return { call: view(me.id), join: await this.joinFor(me, sid, call.id, host) };
   }
 
   /** Leaving (or ending a personal call): who hung up and when decides how the call ends. */
@@ -889,14 +908,38 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
    * A call you may see: personal — you were rung for it / are in it; group — you are a member of its group now (a row
    * from before you were taken out of the group gives no way back in). Else 404.
    */
+  // Read a consistent snapshot in one trip, including only the device fields
+  // needed for key delivery when requested. Never cache session eligibility.
+  private async visibleWithParts(em: EntityManager, user: User, id: string, devices = false) {
+    const query = em.createQueryBuilder(CallEntity, "c")
+      .leftJoinAndMapMany("c.parts", CallParticipantEntity, "p", "p.callId = c.id")
+      .where("c.id = :id", { id: str(id, "id", 40) })
+      .orderBy("p.joinedAt", "ASC");
+    if (devices) {
+      query.leftJoinAndMapOne("p.device", SessionEntity, "d", "d.id = p.sessionId AND d.userId = p.userId")
+        .select(["c", "p", "d.id", "d.userId", "d.e2eKey", "d.revokedAt", "d.expiresAt"]);
+    }
+    const snapshot = await query.getOne() as (CallEntity & { parts: (Part & { device?: SessionEntity })[] }) | null;
+    if (!snapshot) throw notFound("Call");
+    const { parts, ...call } = snapshot;
+    await this.checkVisibility(em, user, call, parts);
+    return { call, parts };
+  }
+
   private async visible(em: EntityManager, user: User, id: string) {
     const call = await em.findOne(CallEntity, { where: { id: str(id, "id", 40) } });
-    if (!call || !(call.kind !== "group" ? canUsePersonalChats(user) : canChat(user))) throw notFound("Call");
+    if (!call) throw notFound("Call");
+    await this.checkVisibility(em, user, call);
+    return call;
+  }
+
+  private async checkVisibility(em: EntityManager, user: User, call: CallEntity, parts?: Part[]) {
+    if (!(call.kind !== "group" ? canUsePersonalChats(user) : canChat(user))) throw notFound("Call");
     const ok = call.kind !== "group"
-      ? !!(await em.findOne(CallParticipantEntity, { where: { callId: call.id, userId: user.id } }))?.rung
+      ? parts ? parts.some(p => p.userId === user.id && p.rung)
+        : !!(await em.findOne(CallParticipantEntity, { where: { callId: call.id, userId: user.id } }))?.rung
       : await this.isMember(em, call.groupId!, user.id);
     if (!ok) throw notFound("Call");
-    return call;
   }
 
   private isMember = async (em: EntityManager, groupId: string, userId: string) =>
@@ -987,8 +1030,8 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** CallView builder: names are read once, `peer` depends on who is looking. */
-  private async views(em: EntityManager, call: CallEntity) {
-    const parts = await this.parts(em, call.id);
+  private async views(em: EntityManager, call: CallEntity, loadedParts?: Part[]) {
+    const parts = loadedParts ?? await this.parts(em, call.id);
     const ids = [...new Set([call.createdBy, ...parts.map((p) => p.userId)])];
     const users = await em.find(UserEntity, { where: { id: In(ids) }, select: { id: true, name: true } });
     const name = (id: string) => users.find((u) => u.id === id)?.name ?? "Deleted account";

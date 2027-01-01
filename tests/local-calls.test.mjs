@@ -44,7 +44,34 @@ test("the audio picker lists only currently available routes, once each", () => 
   assert.deepEqual(options(["speaker", "earpiece"]), ["speaker", "earpiece"]);
   assert.deepEqual(options([]), []);
 });
-import { remainingRingMs, shouldRingBack } from "../mobile/src/shared/callTones.ts";
+import { localCallStart, remainingRingMs, shouldRingBack, syncRingClock } from "../mobile/src/shared/callTones.ts";
+
+test("live call timer ignores a 2:42:00 clock difference on either device", t => {
+  const answer = Date.UTC(2027, 0, 1);
+  t.after(() => syncRingClock(new Date(answer).toUTCString(), answer));
+  for (const skew of [9720000, -9720000, 0]) {
+    const local = answer + skew;
+    syncRingClock(new Date(answer).toUTCString(), local);
+    assert.equal(local - localCallStart(answer, null), 0);
+    assert.equal(local + 15000 - localCallStart(answer, local), 15000);
+    assert.equal(localCallStart(undefined, local), local);
+  }
+});
+
+test("mobile ringing follows server time even when the phone clock is hours off", t => {
+  const start = Date.UTC(2026, 11, 31);
+  const phone = start + 9727000;
+  t.mock.timers.enable({ apis: ["Date"], now: phone });
+  t.after(() => syncRingClock(new Date(start).toUTCString(), start));
+  syncRingClock(new Date(start).toUTCString());
+  syncRingClock(null);
+  syncRingClock("invalid");
+  const call = { createdAt: start, ringSeconds: 40 };
+  assert.equal(remainingRingMs(call), 40000);
+  t.mock.timers.tick(41000);
+  assert.equal(remainingRingMs(call), 0);
+  assert.equal(remainingRingMs({ ...call, ringStartedAt: start + 40000 }), 39000);
+});
 
 test("ringback stops on answer or remote join and stays silent after a dropped track", () => {
   assert.equal(shouldRingBack(true, true, "ringing", null, null), true);

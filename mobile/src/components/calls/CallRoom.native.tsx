@@ -11,9 +11,10 @@ import { secureCall, reactions, reactionTopic } from "@/shared/secureCall";
 import { useCalls } from "./CallProvider";
 import { callAudioPublishing, usbConnectOptions } from "@/shared/localCalls";
 import { startCallTone } from "@/lib/callTone";
-import { shouldRingBack } from "@/shared/callTones";
+import { localCallStart, shouldRingBack } from "@/shared/callTones";
 import { memo, useLayoutEffect, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, useWindowDimensions, View } from "react-native";
+import { useCallWindow } from "./useCallWindow";
+import { Animated, AccessibilityInfo, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, useWindowDimensions, View } from "react-native";
 import { Text } from "@/components/Typography";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -104,8 +105,6 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
 
   // this call's room is up: opening the call again (a group's "Join") goes back to this screen, not a second room
   const callId = current.call.id;
-  const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
   useEffect(() => {
     setCallScreenOpen(callId, true);
     return () => setCallScreenOpen(callId, false);
@@ -165,20 +164,8 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
   }, [meId, callId, current.join.token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!audioReady || !secured || secured.token !== current.join.token) {
-    const call = current.call;
-    const title = call.kind === "group" ? call.groupName ?? "Group call" : call.peer?.name ?? call.participants.find(p => p.userId !== meId)?.name ?? "Call";
-    return <View style={{flex:1,backgroundColor:"#0c141e",alignItems:"center",paddingTop:insets.top+16,paddingBottom:insets.bottom+24}}>
-      <CallPattern/>
-      <Text numberOfLines={1} style={{fontSize:20,fontWeight:"600",color:"white",maxWidth:"80%"}}>{title}</Text>
-      <Text style={{fontSize:14,color:"#c9d4df",marginTop:3}}>Connecting…</Text>
-      <View style={{flex:1,justifyContent:"center"}}>
-        <Avatar name={title} icon="person" size={Math.max(76,Math.min(228,width*0.5,height*0.29))}/>
-      </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="End call" onPress={onHangUp}
-        style={{backgroundColor:"#e80043",borderRadius:32,padding:18}}>
-        <Ionicons name="call" size={26} color="white" style={{transform:[{rotate:"135deg"}]}}/>
-      </Pressable>
-    </View>;
+    return <CallSetup call={current.call} meId={meId} onHangUp={onHangUp}
+      status={secured?.token === current.join.token ? "Preparing audio…" : "Securing call…"} />;
   }
   return (
     // a new token (rejoin) remounts the room so it connects again with it (the old room disconnects as it unmounts,
@@ -190,6 +177,26 @@ export function CallRoom({ current, meId, canEndForAll, onHangUp, onEndForAll, o
         onEndForAll={() => { gone.current = true; onEndForAll(); }} />
     </LiveKitRoom>
   );
+}
+
+function CallSetup({ call, meId, onHangUp, status }: {
+  call: CallView; meId?: string; onHangUp: () => void; status: string;
+}) {
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const title = call.kind === "group" ? call.groupName ?? "Group call" : call.peer?.name ?? call.participants.find(p => p.userId !== meId)?.name ?? "Call";
+  return <View style={{flex:1,backgroundColor:"#0c141e",alignItems:"center",paddingTop:insets.top+16,paddingBottom:insets.bottom+24}}>
+    <CallPattern/>
+    <Text numberOfLines={1} style={{fontSize:20,fontWeight:"600",color:"white",maxWidth:"80%"}}>{title}</Text>
+    <Text style={{fontSize:14,color:"#c9d4df",marginTop:3}}>{status}</Text>
+    <View style={{flex:1,justifyContent:"center"}}>
+      <Avatar name={title} icon="person" size={Math.max(76,Math.min(228,width*0.5,height*0.29))}/>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel="End call" onPress={onHangUp}
+      style={{backgroundColor:"#e80043",borderRadius:32,padding:18}}>
+      <Ionicons name="call" size={26} color="white" style={{transform:[{rotate:"135deg"}]}}/>
+    </Pressable>
+  </View>;
 }
 
 const userOf = (p: Participant) => p.identity.split(":")[0];
@@ -257,11 +264,11 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
     try { await track.restartTrack({ facingMode: next }); setFacing(next); } catch {}
   };
 
-  const started = call.answeredAt ?? firstJoin;
+  const started = localCallStart(call.answeredAt, firstJoin);
   const status = conn === ConnectionState.Reconnecting || conn === ConnectionState.SignalReconnecting ? "Reconnecting…"
     : !connected ? "Connecting…"
     : ringing ? "Ringing…"
-    : alone ? (group ? "Waiting for others…" : "Connecting…")
+    : alone ? (group ? "Waiting for others…" : "Waiting for the other person…")
     : started ? callDuration(now - started) : "";
   const title = group ? call.groupName ?? "Group call" : call.peer?.name ?? call.participants.find((p) => p.userId !== meId)?.name ?? "Call";
 
@@ -283,7 +290,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
         {live(t) && isTrackReference(t)
           ? <VideoTrack trackRef={t} style={{ flex: 1 }} objectFit={t.source===Track.Source.ScreenShare?"contain":"cover"} mirror={p.isLocal && facing === "user"} zOrder={small ? 1 : 0} />
           : <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><Avatar name={nameOf(p)} size={small ? 44 : 72} /></View>}
-        {!small && (
+        {!small && (shared || remoteCams.length > 1) && (
           <View style={{ position: "absolute", left: 8, bottom: 6, flexDirection: "row", alignItems: "center", gap: 4 }}>
             {p.isMicrophoneEnabled === false && <Ionicons name="mic-off" size={13} color="#fff" />}
             <Text style={{ color: "#fff", fontSize: 12.5, fontWeight: "600", textShadowColor: "#000", textShadowRadius: 3 }} numberOfLines={1}>{nameOf(p)}</Text>
@@ -293,13 +300,34 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
     );
   };
 
+  const [selfLarge, setSelfLarge] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [controls] = useState(createVideoControls);
+  const videoStage = cameraLive && !shared;
+  const bottomSpace = 106;
+  const tileWidth = Math.min(expanded ? 164 : 110, width * 0.46,
+    Math.max(68, (height - insets.top - insets.bottom - bottomSpace - 76) * 0.7));
+  const inset = useCallWindow(tileWidth, Math.round(tileWidth / 0.7), 70, bottomSpace);
+  const canSwap = !shared && !!localCam && remoteCams.length === 1 && anyVideo;
+  const swap = () => { controls.reset(); setSelfLarge(value => !value); };
+  const resize = () => { controls.reset(); setExpanded(value => !value); };
+
   let body: React.ReactNode;
   if (shared) { body=tile(shared,{flex:1,marginTop:insets.top+64}); } else if (anyVideo && remoteCams.length <= 1) {
-    // 1:1 video: the other person full screen, me small in the corner
+    const main = canSwap && selfLarge ? localCam : remoteCams[0];
+    const small = canSwap && selfLarge ? remoteCams[0] : localCam;
     body = (
       <View style={{ flex: 1 }}>
-        {remoteCams[0] ? tile(remoteCams[0], { flex: 1, borderWidth: 0 }) : voice()}
-        {localCam && tile(localCam, { position: "absolute", top: insets.top + 70, right: 14, width: 110, height: 160, borderRadius: 14 }, true)}
+        {main ? tile(main, { flex: 1, borderWidth: 0 }) : voice()}
+        {small && <Animated.View {...inset.handlers} style={inset.style}>
+          <Pressable style={{ flex: 1 }} onPress={canSwap ? swap : resize} onLongPress={resize}
+            accessibilityRole="button" accessibilityLabel={canSwap ? "Swap videos" : "Resize video"}
+            accessibilityHint="Drag to move. Hold to change size.">
+            <View pointerEvents="none" style={{ flex: 1 }}>
+              {tile(small, { flex: 1, borderRadius: 16 }, true)}
+            </View>
+          </Pressable>
+        </Animated.View>}
       </View>
     );
   } else if (anyVideo) {
@@ -365,16 +393,16 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
   const [peopleOpen,setPeopleOpen] = useState(false);
   const sharing = localParticipant.isScreenShareEnabled;
   const short = height < 620;
-  const singleRow = width >= 600 || short;
-  const iconOnly = short && width < 600;
-  const size = singleRow || anyVideo ? 44 : 54;
+  const singleRow = videoStage || width >= 600 || short;
+  const iconOnly = videoStage || (short && width < 600);
+  const size = videoStage ? Math.min(52, Math.floor((width - 34) / 5)) : singleRow || anyVideo ? 44 : 54;
   const perform = (action:Promise<unknown>) => {
     void action.catch(()=>Alert.alert("Call control unavailable","Check permissions and the connection, then try again."));
   };
   const control = (icon: React.ComponentProps<typeof Ionicons>["name"], label:string, press:()=>void, active=false, end=false, menu=false) => (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={menu ? "Choose where to hear the call" : undefined} onPress={() => { controls.reset(); press(); }}
-      style={({pressed})=>({width:singleRow?"16.66%":"33.33%",alignItems:"center",gap:4,opacity:pressed?0.65:1})}>
-      <View style={{width:size,height:size,borderRadius:size/2,justifyContent:"center",alignItems:"center",backgroundColor:end?"#ed2349":active?"#cde7ff":"#26353f"}}>
+      style={({pressed})=>({width:videoStage?"20%":singleRow?"16.66%":"33.33%",alignItems:"center",gap:4,opacity:pressed?0.65:1})}>
+      <View style={{width:size,height:size,borderRadius:size/2,justifyContent:"center",alignItems:"center",backgroundColor:end?"#ed3546":active?"#f4f8fb":videoStage?"#ffffff26":"#26353f"}}>
         <Ionicons name={icon} size={short?21:25} color={active?"#101719":"#fff"} style={end?{transform:[{rotate:"135deg"}]}:undefined}/>
         {menu && <View style={{ position:"absolute", right:-3, bottom:-1, width:19, height:19, borderRadius:10,
           borderWidth:2, borderColor:"#142029", backgroundColor:"#cde7ff", alignItems:"center", justifyContent:"center" }}>
@@ -418,12 +446,21 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
     </Pressable>
   );
   const [floating,setFloating] = useState(false);
+  const enterPip = async () => {
+    controls.reset();
+    try {
+      if (await CallNotify?.enterFloatingVideo?.()) {
+        setFloating(true);
+        return;
+      }
+    } catch { /* The OS can reject PiP when its permission is disabled. */ }
+    Alert.alert("Picture-in-picture unavailable", "Check the app’s picture-in-picture permission.");
+  };
   useEffect(()=>{
     if (!floating) return;
     const check = setInterval(()=>{if(!CallNotify?.isFloatingVideo?.()) setFloating(false)},400);
     return ()=>clearInterval(check);
   },[floating]);
-  const [controls] = useState(createVideoControls);
   const visible = useSyncExternalStore(controls.subscribe, controls.snapshot, controls.snapshot);
   const [reader, setReader] = useState(false);
   useEffect(() => {
@@ -432,23 +469,40 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
     const listener = AccessibilityInfo.addEventListener("screenReaderChanged", setReader);
     return () => { live = false; listener.remove(); };
   }, []);
-  const videoStage = cameraLive && !shared;
+  // Arm Android Home only for a connected call with visible video.
+  const autoPip = !!(connected && !alone && anyVideo && !ringing && !sharing);
+  useEffect(() => {
+    const native = CallNotify;
+    if (!autoPip || !native?.setAutoFloatingVideo) return;
+    const events = native.addListener("onFloatingVideo", ({ active }) => {
+      if (active) setMinimized(false);
+      setFloating(active);
+    });
+    void native.setAutoFloatingVideo(true).catch(() => {});
+    return () => {
+      events.remove();
+      void native.setAutoFloatingVideo?.(false).catch(() => {});
+    };
+  }, [autoPip, setMinimized]);
+
   const autoHide = videoStage && connected && !alone && !ringing && !reader && !floating && !minimized &&
     !more && !peopleOpen && !shareOpen && !output.picker;
   useEffect(() => controls.run(autoHide), [controls, autoHide]);
   const showControls = !autoHide || visible;
+  const preview = shared ?? (canSwap && selfLarge && localCam && live(localCam) ? localCam : remoteCams.find(live) ?? localCam);
   if (floating) {
-    const preview = shared ?? remoteCams.find(live) ?? localCam;
     return <View style={{flex:1,backgroundColor:BG,justifyContent:"center"}}>
       {preview && live(preview) ? tile(preview,{flex:1},true) : <Text style={{color:"white",textAlign:"center"}}>{title}</Text>}
     </View>;
   }
   if (minimized) {
-    const preview = shared ?? remoteCams.find(live) ?? localCam;
     return <Pressable accessibilityLabel="Return to call" onPress={()=>setMinimized(false)} style={{flex:1,backgroundColor:"#182931",justifyContent:"center"}}>
       {preview && live(preview) && tile(preview,{flex:1},true)}
       <Text numberOfLines={1} style={{color:"white",padding:10,textAlign:"center"}}>{title} · {status}</Text>
     </Pressable>;
+  }
+  if (!connected && firstJoin === null && !anyVideo) {
+    return <CallSetup call={call} meId={meId} onHangUp={onHangUp} status={status} />;
   }
   return (
     <View style={{flex:1,backgroundColor:"#0c141e"}}>
@@ -456,22 +510,24 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
       {!anyVideo && <CallPattern/>}
       <Pressable accessible={false} onPress={autoHide ? controls.toggle : undefined} style={{flex:1,marginTop:anyVideo?0:insets.top+70}}>{body}</Pressable>
       {showControls && <>
-      <View style={{position:"absolute",top:insets.top+12,left:14,right:14,flexDirection:"row",alignItems:"center",gap:8}}>
-        {headerButton("contract-outline","Minimize call",()=>setMinimized(true))}
+      {videoStage && <View pointerEvents="none" style={{position:"absolute",top:0,left:0,right:0,height:insets.top+94,backgroundImage:"linear-gradient(180deg, rgba(0,0,0,0.70), rgba(0,0,0,0))"}}/>}
+      <View style={{position:"absolute",top:insets.top+12,left:12,right:12,flexDirection:"row",alignItems:"center",gap:6}}>
+        {headerButton("chevron-down","Minimize call",()=>setMinimized(true))}
         <View style={{flex:1,alignItems:"center"}}>
           <Text numberOfLines={1} style={{fontSize:20,fontWeight:"600",color:"#fff",textShadowColor:"#000",textShadowRadius:5}}>{title}</Text>
           <Text style={{fontSize:14,color:"#c9d4df",marginTop:3,textShadowColor:"#000",textShadowRadius:5}}>🔒 {status}{sharing?(mixing?" · Screen + audio":" · Sharing screen"):""}</Text>
         </View>
+        {anyVideo && width >= 380 && CallNotify?.enterFloatingVideo && headerButton("browsers-outline", "Picture-in-picture", () => void enterPip())}
         {isCameraEnabled && headerButton("camera-reverse-outline", "Switch camera", () => { controls.reset(); void flip(); })}
-        {headerButton("person-add-outline","Participants and add people",()=>setPeopleOpen(true))}
+        {(!videoStage || width >= 430) && headerButton("person-add-outline","Participants and add people",()=>setPeopleOpen(true))}
       </View>
-      <View style={{...(videoStage ? {position:"absolute" as const,left:0,right:0,bottom:0}:{}),marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:28,borderColor:"#2b3a45",borderWidth:1,backgroundColor:"#142029",paddingVertical:short?8:14,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
+      <View style={{...(videoStage ? {position:"absolute" as const,left:0,right:0,bottom:0}:{}),marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:videoStage?40:28,borderColor:videoStage?"#ffffff24":"#2b3a45",borderWidth:1,backgroundColor:videoStage?"#10161ee8":"#142029",paddingVertical:short?8:12,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
         {control(audioDevice?.icon ?? "volume-high", audioDevice?.shortLabel ?? "Speaker",
           ()=>void output.press(videoAudio), output.selected === "speaker", false, videoAudio)}
         {control(isCameraEnabled ? "videocam" : "videocam-off", isCameraEnabled ? "Stop video" : "Start video", () => perform(localParticipant.setCameraEnabled(!isCameraEnabled)), !isCameraEnabled)}
         {control(isMicrophoneEnabled?"mic":"mic-off",isMicrophoneEnabled?"Mute":"Unmute",()=>perform(localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)),!isMicrophoneEnabled)}
         {control("ellipsis-horizontal","More",()=>setMore(true))}
-        {control(sharing?"stop-circle":"share-outline",sharing?"Stop share":"Share",share,sharing)}
+        {!videoStage && control(sharing?"stop-circle":"share-outline",sharing?"Stop share":"Share",share,sharing)}
         {control("call",group?"Leave":"End",onHangUp,false,true)}
       </View>
       </>}
@@ -524,12 +580,14 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
             <View style={{flexDirection:"row",justifyContent:"space-between"}}>{reactions.map((emoji,i)=><Pressable key={emoji} accessibilityLabel={"React "+emoji} onPress={()=>{setMore(false);perform(localParticipant.publishData(Uint8Array.of(i),{reliable:true,topic:reactionTopic}));setReaction("You "+emoji);setTimeout(()=>setReaction(""),3000)}}><Text style={{fontSize:22,paddingVertical:12}}>{emoji}</Text></Pressable>)}</View>
             {mine && call.state==="active" && <Meetings callId={call.id}/>}
             <Pressable onPress={()=>{setMore(false);setPeopleOpen(true)}}><Text style={{color:"#fff",paddingVertical:16}}>Participants ({remotes.length+1})</Text></Pressable>
+            {videoStage && <Pressable onPress={() => { setMore(false); share(); }}><Text style={{color:"#fff",paddingVertical:16}}>{sharing ? "Stop sharing" : "Share screen"}</Text></Pressable>}
+            {canSwap && <>
+              <Pressable onPress={() => { setMore(false); swap(); }}><Text style={{color:"#fff",paddingVertical:16}}>Swap videos</Text></Pressable>
+              <Pressable onPress={() => { setMore(false); resize(); }}><Text style={{color:"#fff",paddingVertical:16}}>{expanded ? "Shrink video window" : "Enlarge video window"}</Text></Pressable>
+            </>}
             {anyVideo && CallNotify?.enterFloatingVideo && <Pressable onPress={()=>{
               setMore(false);
-              setTimeout(()=>void CallNotify?.enterFloatingVideo?.().then(ok=>{
-                if(ok) setFloating(true);
-                else Alert.alert("Picture-in-picture unavailable","Check the app’s picture-in-picture permission.");
-              }),250);
+              setTimeout(() => void enterPip(), 250);
             }}><Text style={{color:"#fff",paddingVertical:16}}>Picture-in-picture</Text></Pressable>}
             {group && canEndForAll && <Pressable onPress={()=>{setMore(false);onEndForAll()}}><Text style={{color:"#ff8995",paddingVertical:16}}>End call for everyone</Text></Pressable>}
           </ScrollView>}

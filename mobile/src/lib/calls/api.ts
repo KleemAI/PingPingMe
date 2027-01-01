@@ -1,4 +1,5 @@
 import type { Meeting, Details } from "@/shared/meetings";
+import { syncRingClock } from "@/shared/callTones";
 import type { CallJoin, CallMedia, CallTarget, CallView } from "../types";
 
 /** The store's signed fetch (useStore().api). */
@@ -20,6 +21,7 @@ async function send<R>(api: Fetch, path: string, method: "GET" | "POST", body?: 
   } catch {
     throw new CallApiError("No connection to the server", 0);
   }
+  if (res.ok) syncRingClock(res.headers.get("date"));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new CallApiError((data as { error?: string }).error ?? "Something went wrong", res.status);
   return data as R;

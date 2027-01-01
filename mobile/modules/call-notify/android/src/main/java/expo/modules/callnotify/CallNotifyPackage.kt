@@ -19,6 +19,10 @@ class CallNotifyPackage : Package {
  * screen, and keep what to do for the JS side (CallNotifyModule.takePendingAction).
  */
 object CallActivityListener : ReactActivityLifecycleListener {
+  var onLeave: ((Activity) -> Unit)? = null
+  override fun onUserLeaveHint(activity: Activity) {
+    onLeave?.invoke(activity)
+  }
   private var activity: WeakReference<Activity>? = null
   @Volatile var pending: Bundle? = null
   /** Set by the module while JS is running: tells it a new action is waiting. */

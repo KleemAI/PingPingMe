@@ -1,5 +1,8 @@
 package expo.modules.callnotify
 
+import androidx.activity.ComponentActivity
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
 import android.app.PictureInPictureParams
 import android.util.Rational
 import expo.modules.kotlin.functions.Queues
@@ -14,16 +17,54 @@ import java.io.File
 class CallNotifyModule : Module() {
   private val ctx get() = requireNotNull(appContext.reactContext).applicationContext
 
+  private var pipHost: ComponentActivity? = null
+  private val pipChanged = Consumer<PictureInPictureModeChangedInfo> {
+    sendEvent("onFloatingVideo", mapOf("active" to it.isInPictureInPictureMode))
+  }
+
+  @androidx.annotation.RequiresApi(26)
+  private fun pipParams(enabled: Boolean): PictureInPictureParams {
+    val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(3, 4))
+    if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(enabled)
+    return builder.build()
+  }
+
+  private fun detachPip() {
+    val host = pipHost ?: return
+    pipHost = null
+    CallActivityListener.onLeave = null
+    host.removeOnPictureInPictureModeChangedListener(pipChanged)
+    if (Build.VERSION.SDK_INT >= 31) runCatching { host.setPictureInPictureParams(pipParams(false)) }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("CallNotify")
-    Events("onCallAction")
+    Events("onCallAction", "onFloatingVideo")
 
     OnCreate {
       CallActivityListener.onAction = { sendEvent("onCallAction", mapOf<String, Any>()) }
     }
+    AsyncFunction("setAutoFloatingVideo") { enabled: Boolean ->
+      detachPip()
+      val host = appContext.currentActivity as? ComponentActivity
+      if (enabled && host != null && Build.VERSION.SDK_INT >= 26) {
+        pipHost = host
+        host.addOnPictureInPictureModeChangedListener(pipChanged)
+        if (Build.VERSION.SDK_INT >= 31) {
+          runCatching { host.setPictureInPictureParams(pipParams(true)) }
+        } else {
+          CallActivityListener.onLeave = { activity ->
+            if (activity === pipHost) runCatching {
+              activity.enterPictureInPictureMode(pipParams(true))
+            }
+          }
+        }
+      }
+      Unit
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("enterFloatingVideo") {
       if (Build.VERSION.SDK_INT < 26) false else runCatching {
-        val params = PictureInPictureParams.Builder().setAspectRatio(Rational(4, 3)).build()
+        val params = pipParams(pipHost != null)
         appContext.currentActivity?.enterPictureInPictureMode(params) == true
       }.getOrDefault(false)
     }.runOnQueue(Queues.MAIN)
@@ -33,6 +74,7 @@ class CallNotifyModule : Module() {
     AsyncFunction("startPlaybackMix") { id: String -> (appContext.reactContext as? com.facebook.react.bridge.ReactContext)?.let { PlaybackMix.start(it, id) } ?: false }
     Function("stopPlaybackMix") { PlaybackMix.stop() }
     OnDestroy {
+      pipHost?.runOnUiThread { detachPip() }
       PlaybackMix.stop()
       CallActivityListener.onAction = null
     }

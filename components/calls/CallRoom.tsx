@@ -14,7 +14,7 @@ import { callsApi } from "@/lib/client/calls/api";
 import { InvitePeople } from "./InvitePeople";
 import { callAudioPublishing, webConnectOptions, webSignal } from "../../mobile/src/shared/localCalls";
 import { createVideoControls } from "../../mobile/src/shared/videoControls";
-import { shouldRingBack } from "../../mobile/src/shared/callTones";
+import { localCallStart, shouldRingBack } from "../../mobile/src/shared/callTones";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ChevronLeft, ChevronRight, Mic, MicOff, Minimize2, PhoneOff, UserPlus, X, Ellipsis, ScreenShare, SwitchCamera, Video, VideoOff, Volume2,
@@ -341,7 +341,7 @@ export default function CallRoom(props: CallRoomProps) {
   const hangUp = () => { gone.current = true; closeRoom.current?.(); latest.current.onHangUp(); };
   const endForAll = () => { gone.current = true; closeRoom.current?.(); latest.current.onEndForAll(); };
 
-  const started = call.answeredAt ?? firstJoin;
+  const started = localCallStart(call.answeredAt, firstJoin);
   const status = conn === ConnectionState.Reconnecting || conn === ConnectionState.SignalReconnecting ? "Reconnecting…"
     : !connected ? "Connecting…"
     : ringing ? "Ringing…"

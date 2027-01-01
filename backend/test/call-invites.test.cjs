@@ -9,9 +9,20 @@ function fixture() {
   const [host, peer, guest] = people;
   const call = { id: "sim", state: "active", kind: "personal", media: "audio", createdBy: host.id,
     createdAt: 10, answeredAt: 20, maxParticipants: 2, groupId: null, personalChatId: "private" };
-  const parts = people.slice(0, 2).map(({id}, i) => ({ userId: id, callId: call.id, rung: true,
+  const parts = people.slice(0, 2).map(({id}, i) => ({ id: 'part-'+id, userId: id, callId: call.id, rung: true,
     state: "accepted", sessionId: id, joinedAt: i ? 20 : 10 }));
   const em = {
+    snapshots: 0, devices: [],
+    createQueryBuilder: () => ({
+      leftJoinAndMapMany(){return this}, where(){return this}, orderBy(){return this},
+      leftJoinAndMapOne(){this.devices=true;return this}, select(){return this},
+      async getOne(){
+        em.snapshots++;
+        return {...call, parts: parts.map(p => this.devices
+          ? {...p, device: em.devices.find(d => d.id === p.sessionId && d.userId === p.userId)} : p)};
+      },
+    }),
+    update: async (entity,id,fields) => Object.assign(entity === CallEntity ? call : parts.find(p => p.id === id), fields),
     findOne: async (entity, {where}) => entity === CallEntity ? call : parts.find(p => p.userId === where.userId),
     findOneBy: async (_, {id}) => people.find(p => p.id === id),
     find: async entity => entity === UserEntity ? people : parts,
@@ -28,6 +39,25 @@ function fixture() {
   const invite = (target = guest.id, session = host.id) => service.invite(host, session, call.id, target);
   return { service, call, parts, host, peer, guest, invite, notices, em, tx };
 }
+
+test("answer reads participants once and notifies each side only after commit", async () => {
+  const { service, call, parts, host, peer, em, tx } = fixture();
+  call.state = "ringing";
+  call.answeredAt = null;
+  Object.assign(parts[1], { state: "ringing", enteredAt: Date.now(), sessionId: null, joinedAt: null });
+  const jobs = [], updates = [];
+  tx.afterCommit = job => jobs.push(job);
+  service.push.send = async () => {};
+  service.limiter.refund = async () => {};
+  service.alerts.emit = (id, event, data) => updates.push([id, event, data.call.peer.id]);
+  const result = await service.accept(peer, peer.id, call.id, "localhost");
+  assert.equal(result.call.state, "active");
+  assert.equal(result.call.peer.id, host.id);
+  assert.equal(updates.length, 0);
+  for (const job of jobs) await job();
+  assert.equal(em.snapshots, 1);
+  assert.deepEqual(updates, [[host.id, "call:update", peer.id], [peer.id, "call:update", host.id]]);
+});
 
 test("adding a person keeps the existing room, hides the chat and allows independent leave", async () => {
   const { service, call, parts, host, guest, invite, notices } = fixture();
@@ -100,13 +130,12 @@ test("no invitation before answer or to someone already busy", async () => {
 
 test("only participating devices can fetch media envelopes and only the creator can seed", async () => {
   const { call, host, peer, guest, em, service, parts } = fixture();
-  const original = em.find;
   const devices = [host,peer].map((p,i)=>({
     id:p.id, userId:p.id, e2eKey:Buffer.alloc(32,i+1).toString("base64"), expiresAt:Date.now()+60000,
   }));
   const blob = Buffer.alloc(72,4).toString("base64");
   const envelope = {v:1,from:host.id,fromKey:devices[0].e2eKey,ct:blob,nonce:Buffer.alloc(24,1).toString("base64"),keys:{one:blob}};
-  em.find = async entity => entity.name==="SessionEntity" ? devices : original(entity);
+  em.devices = devices;
   const exchange = (u, packet, sid=u.id)=>service.keyExchange(u,sid,call.id,{envelope:packet});
   await assert.rejects(exchange(guest));
   await assert.rejects(exchange(host,undefined,"other"));

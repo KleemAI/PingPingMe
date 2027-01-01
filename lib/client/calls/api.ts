@@ -1,3 +1,4 @@
+import { syncRingClock } from "@/mobile/src/shared/callTones";
 import type { Meeting, Details } from "@/mobile/src/shared/meetings";
 import type { CallJoin, CallMedia, CallTarget, CallView } from "@/lib/types";
 
@@ -18,6 +19,7 @@ async function send<R>(path: string, method: "GET" | "POST", body?: object): Pro
   } catch {
     throw new CallApiError("No connection to the server", 0);
   }
+  if (res.ok) syncRingClock(res.headers.get("date"));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new CallApiError((data as { error?: string }).error ?? (res.status === 404 ? "Calls aren't available here" : "Something went wrong"), res.status);
   return data as R;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CallNotify } from "../../../modules/call-notify";
-import { BackHandler, View } from "react-native";
+import { useCallWindow } from "./useCallWindow";
+import { Animated, BackHandler, View } from "react-native";
 import { Text } from "@/components/Typography";
 import { usePersonalChats } from "@/lib/people";
 import { useCalls } from "./CallProvider";
@@ -26,6 +27,7 @@ function PrivacyCover() {
 
 function Overlay() {
   const {current, meId, minimized, setMinimized, leave, end, rejoin, settle} = useCalls();
+  const floatingWindow = useCallWindow(168, 170, 12, 90, true);
   const {groups} = usePersonalChats();
   useEffect(() => {
     if (minimized) return;
@@ -35,10 +37,10 @@ function Overlay() {
   if (!current) return null;
   const call = current.call;
   const admin = call.createdBy.id === meId || groups.some(g=>g.id===call.groupId && g.admin);
-  return <View accessibilityViewIsModal={!minimized}
-    style={minimized ? {position:"absolute",right:12,bottom:100,width:168,height:170,borderRadius:22,overflow:"hidden",elevation:8,zIndex:500}
+  return <Animated.View {...(minimized ? floatingWindow.handlers : {})} accessibilityViewIsModal={!minimized}
+    style={minimized ? {...floatingWindow.style,borderRadius:22,overflow:"hidden",elevation:8,zIndex:500}
       : {position:"absolute",top:0,right:0,bottom:0,left:0,zIndex:500}}>
     <CallRoom current={current} meId={meId} canEndForAll={call.kind==="group" && admin}
       onHangUp={leave} onEndForAll={end} onRejoin={rejoin} onRoomClosed={settle}/>
-  </View>;
+  </Animated.View>;
 }

@@ -16,7 +16,7 @@ import { ConfirmHost } from "@/components/Confirm";
 import { PdfProvider } from "@/components/PdfOpen";
 import { BusyBar } from "@/components/BusyBar";
 import { NewOrderAlert } from "@/components/NewOrderAlert";
-import { CallProvider } from "@/components/calls/CallProvider";
+import { CallProvider, useCalls } from "@/components/calls/CallProvider";
 import { ActiveCall } from "@/components/calls/ActiveCall";
 import { IncomingCall } from "@/components/calls/IncomingCall";
 import { FullScreenCallGate } from "@/components/calls/FullScreenCallPermission";
@@ -31,6 +31,11 @@ function NavigationViewport({ children }: { children: React.ReactNode }) {
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+
+function AppBusyBar() {
+  const { incoming, current, minimized } = useCalls();
+  return incoming || (current && !minimized) ? null : <BusyBar />;
 }
 
 function Root() {
@@ -92,7 +97,7 @@ function Root() {
       <IncomingCall />
       <ActiveCall />
       <ConfirmHost />
-      <BusyBar />
+      <AppBusyBar />
     </View>
     </CallProvider>
   );

@@ -256,7 +256,7 @@ function SwipeAction({ decline, icon, onSwipe, answering, light, pulse }: {
           {answering && !decline ? <ActivityIndicator color="white" /> : <Ionicons name={icon} size={32} color="white" style={decline ? { transform: [{ rotate: "135deg" }] } : undefined} />}
         </Animated.View>
       </View>
-      <Text style={{ color: light ? "white" : g.text, textAlign: "center", fontSize: 14, fontWeight: "600" }}>{decline ? "Swipe up to decline" : answering ? "Answering…" : "Swipe up to answer"}</Text>
+      <Text style={{ color: light ? "white" : g.text, textAlign: "center", fontSize: 14, fontWeight: "600" }}>{decline ? "Swipe up to decline" : answering ? "Answering…" : icon === "videocam" ? "Swipe up for video" : light ? "Swipe up for audio" : "Swipe up to answer"}</Text>
     </View>
   );
 }
