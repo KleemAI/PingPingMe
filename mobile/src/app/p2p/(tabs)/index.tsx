@@ -1,10 +1,8 @@
-import { useFocusEffect } from "expo-router";
-import { AppState } from "react-native";
 import { useCallback,useRef,useMemo, useState } from "react";
 import { savedShops } from "@/shared/sellerShop";
-import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { AppState, FlatList, Pressable, ScrollView, View } from "react-native";
 import { Text } from "@/components/Typography";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "@/lib/store";
@@ -54,14 +52,15 @@ export default function Market() {
   const feed=useFeed(api,s.meId,similar);
   const visible=useRef(new Map<string,(on:boolean)=>void>());
   const active=useRef(false);
-  const config=useRef({itemVisiblePercentThreshold:65}).current;
+  const config = useMemo(() => ({ itemVisiblePercentThreshold: 65 }), []);
+  const reloadFeed = feed.reload;
   useFocusEffect(useCallback(()=>{
-    feed.reload();
+    reloadFeed();
     const update=(on:boolean)=>{active.current=on;visible.current.forEach(fn=>fn(on));};
     update(AppState.currentState==="active");
     const sub=AppState.addEventListener("change",v=>update(v==="active"));
     return ()=>{update(false);sub.remove();};
-  },[feed.reload]));
+  },[reloadFeed]));
   const observe=useCallback(({changed}:{changed:{item:typeof list[number];isViewable:boolean}[]})=>{
     for(const {item:a,isViewable} of changed){
       visible.current.get(a.id)?.(false);
@@ -77,7 +76,15 @@ export default function Market() {
   return (
     <GlassScreen>
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 6, flexDirection: "row", alignItems: "center" }}>
-        <Text style={{ flex: 1, color: g.text, fontSize: 24, fontWeight: "600", letterSpacing: -0.4 }}>P2P market</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => router.canGoBack() ? router.back() : router.replace("/")}
+          style={{ width: 44, height: 44, marginLeft: -10, alignItems: "center", justifyContent: "center" }}
+        >
+          <Ionicons name="arrow-back" size={24} color={g.text} />
+        </Pressable>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, marginRight: 6, color: g.text, fontSize: 24, fontWeight: "600", letterSpacing: -0.4 }}>P2P market</Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginRight: 6 }}>
           <Text style={{ color: g.text, fontSize: 16, fontWeight: "600" }}>INR</Text>
         </View>
@@ -96,12 +103,12 @@ export default function Market() {
       <Sponsored context={context} slot="market" onPromotion={setPromotion} />
       {cats.length > 1 && <GlassChips items={cats} value={cat} onChange={v=>{setCat(v);marketInterest(s.meId,v,api,"category");}} />}
       <GlassChips items={feed.tabs} value={feed.mode} onChange={v=>{feed.select(v as typeof feed.mode);feed.reload();}} />
-      <FlatList viewabilityConfig={config} onViewableItemsChanged={observe}
+      <FlatList keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" viewabilityConfig={config} onViewableItemsChanged={observe}
         data={items}
         keyExtractor={(a) => a.id}
         refreshing={busy}
         onRefresh={async () => { setBusy(true); feed.reload(); await reload(); setBusy(false); }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: cats.length > 1 ? 0 : 12, gap: 12, paddingBottom: 56 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 0, gap: 12, paddingBottom: 56 }}
         ListEmptyComponent={<Empty icon="storefront-outline" title={feed.mode!=="All"?"No products in this view":term || cat !== "All" ? "Nothing matches" : "Nothing for sale yet"} text="Try All or change your filters." />}
         ListFooterComponent={<Pressable onPress={() => router.push("/p2p/new-ad")} style={{ alignSelf: "center", paddingVertical: 14 }}><Text style={{ color: g.accent, fontWeight: "600", fontSize: 15 }}>+ Sell a product</Text></Pressable>}
         renderItem={({ item }) => <ListingCard ad={item} m={merchant(item.merchantId)}

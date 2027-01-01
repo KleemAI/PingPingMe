@@ -80,7 +80,7 @@ export function GlassChips({ items, value, onChange }: { items: string[]; value:
       {items.map((it) => {
         const on = it === value;
         return (
-          <Pressable key={it} onPress={() => onChange(it)}
+          <Pressable key={it} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(it)}
             style={{ borderRadius: 12, minHeight: 40, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1, borderColor: on ? g.chipOn : g.fieldBorder, backgroundColor: on ? g.chipOn : g.field, boxShadow: on ? g.pillGlow : undefined }}>
             <Text style={{ color: on ? g.chipOnText : g.text, fontSize: 15, fontWeight: on ? "700" : "500" }}>{it}</Text>
           </Pressable>

@@ -130,17 +130,15 @@ function SellerLine({ m, category }: { m?: Merchant; category?: string }) {
   const { c } = useTheme();
   if (!m) return null;
   return (
-    <Pressable onPress={() => router.push({ pathname: "/p2p/merchant/[id]", params: { id: m.id } })} hitSlop={4} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+    <Pressable onPress={() => router.push({ pathname: "/p2p/merchant/[id]", params: { id: m.id } })} accessibilityRole="link" hitSlop={4} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: g.field, borderWidth: 1, borderColor: g.border, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name={categoryIcon(category)} size={18} color={g.text} />
         {m.verified && <View style={{ position: "absolute", right: -3, bottom: -3, backgroundColor: g.screen, borderRadius: 9 }}><Ionicons name="checkmark-circle" size={16} color={c.accentStrong} accessibilityLabel="Verified" /></View>}
       </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text numberOfLines={1} style={{ color: g.text, fontSize: 14.5 }}>{handle(m)}</Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-          <Text style={{ color: g.accent, fontSize: 13, fontWeight: "600" }}>Catalog</Text>
-          <Ionicons name="chevron-forward" size={14} color={g.accent} />
-        </View>
+      <Text style={{ flex: 1, minWidth: 0, color: g.text, fontSize: 14.5 }}>{handle(m) === "@" ? m.name : handle(m)}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+        <Text style={{ color: g.accent, fontSize: 13, fontWeight: "600" }}>Catalog</Text>
+        <Ionicons name="chevron-forward" size={14} color={g.accent} />
       </View>
     </Pressable>
   );
@@ -166,7 +164,7 @@ export function ListingCard({ ad, m, onSponsoredOpen }: { ad: P2PAd; m?: Merchan
     onSponsoredOpen?.();
     router.push({ pathname: "/p2p/trade/[id]", params: { id: ad.id } });
   };
-  const label = ad.featured ? "FEATURED:" : (ad.category ?? "Product").toUpperCase();
+  const label = ad.featured ? "FEATURED" : (ad.category ?? "Product").toUpperCase();
   return (
     <GlassCard onPress={open} radius={16} style={{ padding: 16, gap: 12, ...(onSponsoredOpen && {borderColor:g.accent}) }}>
       <View style={{ flexDirection: "row", gap: 14 }}>
@@ -185,11 +183,11 @@ export function ListingCard({ ad, m, onSponsoredOpen }: { ad: P2PAd; m?: Merchan
               {ad.autoDelivery && <InstantBadge />}
             </View>
           </View>
-          <SellerLine m={m} category={ad.category} />
           <View style={{ height: 1, backgroundColor: g.divider }} />
           <DeliveryLine m={m} size={12.5} />
         </View>
       </View>
+      <SellerLine m={m} category={ad.category} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", borderTopWidth: 1, borderColor: g.divider, paddingTop: 12 }}>
         <Text style={{ color: g.text, fontSize: 22, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{inr(fromPrice(ad))}</Text>
         {!!ad.unit && <Text style={{ color: g.muted, fontSize: 14.5 }}>{ad.unit}</Text>}
