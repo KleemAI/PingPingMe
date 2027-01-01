@@ -212,15 +212,22 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
   const { minimized, setMinimized } = useCalls();
   const room = requireLiveKit().useRoomContext();
   const [reaction, setReaction] = useState("");
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const reactionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function show(text: string) {
+    clearTimeout(reactionTimer.current);
+    setReaction(text);
+    reactionTimer.current = setTimeout(() => setReaction(""), 3000);
+  }
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const show = (text:string) => { clearTimeout(timer); setReaction(text); timer=setTimeout(()=>setReaction(""),3000); };
+    const timer = reactionTimer;
+
     const receive = (data:Uint8Array, from?:Participant, _kind?:unknown, topic?:string) => {
       if (from && topic===reactionTopic && data.length===1 && reactions[data[0]]) show((from.name||"Participant")+" "+reactions[data[0]]);
     };
     const joined = (p:Participant) => show((p.name || "Participant")+" joined");
     room.on(RoomEvent.DataReceived,receive).on(RoomEvent.ParticipantConnected,joined);
-    return ()=>{clearTimeout(timer);room.off(RoomEvent.DataReceived,receive).off(RoomEvent.ParticipantConnected,joined);};
+    return ()=>{clearTimeout(timer.current);room.off(RoomEvent.DataReceived,receive).off(RoomEvent.ParticipantConnected,joined);};
   },[room]);
   const remotes = [...useRemoteParticipants()].sort((a,b)=>Number(b.isSpeaking)-Number(a.isSpeaking));
   const speakingList = useSpeakingParticipants();
@@ -399,6 +406,22 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
   const perform = (action:Promise<unknown>) => {
     void action.catch(()=>Alert.alert("Call control unavailable","Check permissions and the connection, then try again."));
   };
+  function reactionButtons() {
+    return reactions.map((emoji, i) => (
+      <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={"React " + emoji}
+        onPress={() => {
+          setMore(false);
+          setEmojiOpen(false);
+          controls.reset();
+          perform(localParticipant.publishData(Uint8Array.of(i), { reliable: true, topic: reactionTopic }));
+          show("You " + emoji);
+        }}
+        style={({ pressed }) => ({ minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center",
+          borderRadius: 22, backgroundColor: pressed ? "#ffffff25" : "transparent" })}>
+        <Text style={{ fontSize: 24 }}>{emoji}</Text>
+      </Pressable>
+    ));
+  }
   const control = (icon: React.ComponentProps<typeof Ionicons>["name"], label:string, press:()=>void, active=false, end=false, menu=false) => (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={menu ? "Choose where to hear the call" : undefined} onPress={() => { controls.reset(); press(); }}
       style={({pressed})=>({width:videoStage?"20%":singleRow?"16.66%":"33.33%",alignItems:"center",gap:4,opacity:pressed?0.65:1})}>
@@ -485,8 +508,10 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
     };
   }, [autoPip, setMinimized]);
 
+  const canReact = connected && !alone && (media === "video" || anyVideo);
+  if (emojiOpen && (!canReact || floating || minimized)) setEmojiOpen(false);
   const autoHide = videoStage && connected && !alone && !ringing && !reader && !floating && !minimized &&
-    !more && !peopleOpen && !shareOpen && !output.picker;
+    !emojiOpen && !more && !peopleOpen && !shareOpen && !output.picker;
   useEffect(() => controls.run(autoHide), [controls, autoHide]);
   const showControls = !autoHide || visible;
   const preview = shared ?? (canSwap && selfLarge && localCam && live(localCam) ? localCam : remoteCams.find(live) ?? localCam);
@@ -519,6 +544,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
         </View>
         {anyVideo && width >= 380 && CallNotify?.enterFloatingVideo && headerButton("browsers-outline", "Picture-in-picture", () => void enterPip())}
         {isCameraEnabled && headerButton("camera-reverse-outline", "Switch camera", () => { controls.reset(); void flip(); })}
+        {canReact && headerButton("happy-outline", "React with emoji", () => setEmojiOpen(true))}
         {(!videoStage || width >= 430) && headerButton("person-add-outline","Participants and add people",()=>setPeopleOpen(true))}
       </View>
       <View style={{...(videoStage ? {position:"absolute" as const,left:0,right:0,bottom:0}:{}),marginBottom:insets.bottom+10,marginTop:8,marginHorizontal:width<340?4:12,borderRadius:videoStage?40:28,borderColor:videoStage?"#ffffff24":"#2b3a45",borderWidth:1,backgroundColor:videoStage?"#10161ee8":"#142029",paddingVertical:short?8:12,flexDirection:"row",flexWrap:"wrap",rowGap:14}}>
@@ -531,6 +557,17 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
         {control("call",group?"Leave":"End",onHangUp,false,true)}
       </View>
       </>}
+      {emojiOpen && canReact && (
+        <View accessibilityViewIsModal style={{ position: "absolute", inset: 0, zIndex: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close reactions"
+            onPress={() => setEmojiOpen(false)} style={{ position: "absolute", inset: 0 }} />
+          <View style={{ marginTop: insets.top + 68, marginHorizontal: 10, alignSelf: "center",
+            flexDirection: "row", flexWrap: "wrap", justifyContent: "center", padding: 5,
+            borderRadius: 28, borderWidth: 1, borderColor: "#ffffff36", backgroundColor: "#142029", elevation: 6 }}>
+            {reactionButtons()}
+          </View>
+        </View>
+      )}
       {output.picker}
       <Modal visible={shareOpen} transparent animationType="fade" onRequestClose={()=>setShareOpen(false)}>
         <Pressable accessibilityLabel="Cancel screen sharing" style={{flex:1,backgroundColor:"#0009"}} onPress={()=>setShareOpen(false)}/>
@@ -577,7 +614,7 @@ function InCall({ code, call, media, meId, canEndForAll, onHangUp, onEndForAll }
             {canEndForAll && !p.isLocal && userOf(p)!==call.createdBy.id && <Pressable accessibilityLabel={"Manage "+nameOf(p)} onPress={()=>Alert.alert(nameOf(p),"Manage participant",[{text:"Mute mic",onPress:()=>perform(calls.moderate(call.id,userOf(p),"mute"))},{text:"Remove from call",style:"destructive",onPress:()=>perform(calls.moderate(call.id,userOf(p),"remove"))},{text:"Cancel",style:"cancel"}])}><Ionicons name="ellipsis-horizontal" size={24} color="white"/></Pressable>}
           </View>)}</InvitePeople> : <ScrollView>
             <Text style={{color:"#afe0ff",paddingVertical:10}}>Compare this code · {code}</Text>
-            <View style={{flexDirection:"row",justifyContent:"space-between"}}>{reactions.map((emoji,i)=><Pressable key={emoji} accessibilityLabel={"React "+emoji} onPress={()=>{setMore(false);perform(localParticipant.publishData(Uint8Array.of(i),{reliable:true,topic:reactionTopic}));setReaction("You "+emoji);setTimeout(()=>setReaction(""),3000)}}><Text style={{fontSize:22,paddingVertical:12}}>{emoji}</Text></Pressable>)}</View>
+            <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-evenly"}}>{reactionButtons()}</View>
             {mine && call.state==="active" && <Meetings callId={call.id}/>}
             <Pressable onPress={()=>{setMore(false);setPeopleOpen(true)}}><Text style={{color:"#fff",paddingVertical:16}}>Participants ({remotes.length+1})</Text></Pressable>
             {videoStage && <Pressable onPress={() => { setMore(false); share(); }}><Text style={{color:"#fff",paddingVertical:16}}>{sharing ? "Stop sharing" : "Share screen"}</Text></Pressable>}
