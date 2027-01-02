@@ -10,7 +10,7 @@ const inter: FontFamilyDefinition[] = [{
   ],
 }];
 
-const FontFamily = createContext<string | undefined>(undefined);
+export const FontFamily = createContext<string | undefined>(undefined);
 export const useAppFont = () => useContext(FontFamily);
 
 // Let session restoration and navigation start while Expo reads the bundled fonts.
